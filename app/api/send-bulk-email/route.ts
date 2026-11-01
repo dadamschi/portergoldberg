@@ -114,6 +114,27 @@ export async function POST(request: Request) {
       )
     }
 
+    // Filter out contacts with invalid email addresses
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const validContacts = contacts.filter(contact => {
+      const isValid = contact.email && emailRegex.test(contact.email.trim())
+      if (!isValid) {
+        console.warn(`Skipping contact with invalid email: ${contact.email || '(empty)'}`, {
+          id: contact.id,
+          firstname: contact.firstname,
+          lastname: contact.lastname,
+        })
+      }
+      return isValid
+    })
+
+    if (validContacts.length === 0) {
+      return NextResponse.json(
+        { error: 'No valid email addresses found in contacts list' },
+        { status: 400 }
+      )
+    }
+
     // Fetch template
     const template = await client.fetch<EmailTemplate>(EMAIL_TEMPLATE_BY_ID_QUERY, {
       id: templateId,
@@ -128,12 +149,13 @@ export async function POST(request: Request) {
 
     const resend = getResend()
     const results: Array<{ success: boolean; email: string; error?: string }> = []
+    const skippedCount = contacts.length - validContacts.length
 
     // Process in batches of 100 (Resend batch API limit)
     const BATCH_SIZE = 100
 
-    for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
-      const batch = contacts.slice(i, i + BATCH_SIZE)
+    for (let i = 0; i < validContacts.length; i += BATCH_SIZE) {
+      const batch = validContacts.slice(i, i + BATCH_SIZE)
 
       // Prepare emails for this batch with contact metadata
       const emailsWithMetadata = batch.map(contact => {
@@ -213,6 +235,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       totalContacts: contacts.length,
+      validContacts: validContacts.length,
+      skippedCount,
       successCount,
       failureCount,
       results,
