@@ -127,6 +127,7 @@ export const structure = (S, context) =>
             .documentId("halcyonPage")
         ),
       S.documentTypeListItem("halcyonNewsletter").title("Halcyon Seasonal Newsletters"),
+      S.documentTypeListItem("flipbook").title("Flip Books"),
 
       S.divider(),
 

@@ -1,25 +1,47 @@
 'use client'
 
-import { useRef, useState, useCallback, forwardRef } from 'react'
+import { useRef, useState, useCallback, useEffect, forwardRef } from 'react'
+import type { CSSProperties, KeyboardEvent } from 'react'
 import HTMLFlipBook from 'react-pageflip'
-import type { FlipbookImage } from '@/types'
+import type { FlipbookPage } from '@/types'
 import Image from 'next/image'
 
 type FlipbookProps = {
-  images: FlipbookImage[]
+  pages: FlipbookPage[]
+  pdfUrl: string
+  title: string
+}
+
+/**
+ * react-pageflip types its ref as `any`. This is the subset of the `page-flip`
+ * PageFlip class (node_modules/page-flip/src/PageFlip.ts) that we call.
+ */
+type PageFlipApi = {
+  flip(page: number): void
+  flipPrev(): void
+  flipNext(): void
+}
+
+type FlipBookHandle = {
+  pageFlip(): PageFlipApi
 }
 
 type PageProps = {
-  image: FlipbookImage
+  page: FlipbookPage
   pageNumber: number
 }
 
-const Page = forwardRef<HTMLDivElement, PageProps>(({ image, pageNumber }, ref) => {
+const BASE_PAGE_WIDTH = 550
+const MIN_PAGE_WIDTH = 315
+const MAX_PAGE_WIDTH = 1000
+const THUMB_WIDTH = 100
+
+const Page = forwardRef<HTMLDivElement, PageProps>(({ page, pageNumber }, ref) => {
   return (
     <div ref={ref} className="pg-flipbook-page" style={{ position: 'relative' }}>
       <Image
-        src={image.asset.url}
-        alt={image.alt}
+        src={page.asset.url}
+        alt={page.alt}
         className="pg-flipbook-image"
         fill
         sizes="(max-width: 768px) 100vw, 550px"
@@ -31,52 +53,108 @@ const Page = forwardRef<HTMLDivElement, PageProps>(({ image, pageNumber }, ref) 
 
 Page.displayName = 'Page'
 
-export function Flipbook({ images }: FlipbookProps) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const flipBookRef = useRef<any>(null)
+function getAspectRatio(page: FlipbookPage): number {
+  const dimensions = page.asset.metadata?.dimensions
+  if (!dimensions) {
+    throw new Error(`Flipbook page "${page.alt}" is missing image dimensions`)
+  }
+  return dimensions.height / dimensions.width
+}
+
+export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
+  const flipBookRef = useRef<FlipBookHandle | null>(null)
+  const containerRef = useRef<HTMLDivElement | null>(null)
   const [currentPage, setCurrentPage] = useState(0)
-  const totalPages = images.length
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const totalPages = pages.length
+
+  if (totalPages === 0) {
+    throw new Error(`Flipbook "${title}" has no pages`)
+  }
+  if (!pdfUrl) {
+    throw new Error(`Flipbook "${title}" is missing its PDF`)
+  }
+
+  const ratio = getAspectRatio(pages[0])
+  const pageWidth = BASE_PAGE_WIDTH
+  const pageHeight = Math.round(BASE_PAGE_WIDTH * ratio)
+
+  useEffect(() => {
+    const onChange = () => {
+      setIsFullscreen(document.fullscreenElement === containerRef.current)
+      // page-flip only re-measures its parent on window resize
+      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+    }
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+
+  const getApi = useCallback((): PageFlipApi => {
+    if (!flipBookRef.current) throw new Error('Flipbook is not initialized')
+    return flipBookRef.current.pageFlip()
+  }, [])
 
   const onFlip = useCallback((e: { data: number }) => {
     setCurrentPage(e.data)
   }, [])
 
-  const goToPage = useCallback((pageIndex: number) => {
-    if (flipBookRef.current) {
-      flipBookRef.current.pageFlip().flip(pageIndex)
+  const goToPage = useCallback((pageIndex: number) => getApi().flip(pageIndex), [getApi])
+  const goToPrev = useCallback(() => getApi().flipPrev(), [getApi])
+  const goToNext = useCallback(() => getApi().flipNext(), [getApi])
+
+  const toggleFullscreen = useCallback(async () => {
+    const container = containerRef.current
+    if (!container) throw new Error('Flipbook container is not mounted')
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+    } else {
+      await container.requestFullscreen()
     }
   }, [])
 
-  const goToPrev = useCallback(() => {
-    if (flipBookRef.current) {
-      flipBookRef.current.pageFlip().flipPrev()
-    }
-  }, [])
+  const onKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        goToPrev()
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        goToNext()
+      }
+    },
+    [goToPrev, goToNext],
+  )
 
-  const goToNext = useCallback(() => {
-    if (flipBookRef.current) {
-      flipBookRef.current.pageFlip().flipNext()
-    }
-  }, [])
-
-  if (images.length === 0) {
-    return <div className="pg-flipbook-empty">No images available</div>
-  }
+  const containerStyle = { '--pg-flip-ratio': String(1 / ratio) } as CSSProperties
 
   return (
-    <div className="pg-flipbook-container">
+    <div
+      ref={containerRef}
+      className={`pg-flipbook-container ${isFullscreen ? 'pg-flipbook-container--fullscreen' : ''}`}
+      style={containerStyle}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      role="group"
+      aria-label={`${title} flip book`}
+    >
       {/* Thumbnail Sidebar */}
       <div className="pg-flipbook-sidebar">
-        {images.map((image, index) => (
+        {pages.map((page, index) => (
           <button
-            key={image.asset._id}
+            key={page.asset._id}
+            type="button"
             className={`pg-flipbook-thumbnail ${currentPage === index ? 'pg-flipbook-thumbnail--active' : ''}`}
             onClick={() => goToPage(index)}
             aria-label={`Go to page ${index + 1}`}
           >
-            <Image src={image.asset.url} alt={image.alt} width={100} height={133} />
-            <span className="pg-flipbook-thumbnail-number">{image.alt}</span>
-            {/* <span className="pg-flipbook-thumbnail-overlay">{image.alt}</span> */}
+            <Image
+              src={page.asset.url}
+              alt={page.alt}
+              width={THUMB_WIDTH}
+              height={Math.round(THUMB_WIDTH * ratio)}
+              sizes="100px"
+            />
+            <span className="pg-flipbook-thumbnail-number">{index + 1}</span>
           </button>
         ))}
       </div>
@@ -86,13 +164,13 @@ export function Flipbook({ images }: FlipbookProps) {
         <div className="pg-flipbook-wrapper">
           <HTMLFlipBook
             ref={flipBookRef}
-            width={550}
-            height={733}
+            width={pageWidth}
+            height={pageHeight}
             size="stretch"
-            minWidth={315}
-            maxWidth={1000}
-            minHeight={400}
-            maxHeight={1533}
+            minWidth={MIN_PAGE_WIDTH}
+            maxWidth={MAX_PAGE_WIDTH}
+            minHeight={Math.round(MIN_PAGE_WIDTH * ratio)}
+            maxHeight={Math.round(MAX_PAGE_WIDTH * ratio)}
             maxShadowOpacity={0.5}
             showCover={true}
             mobileScrollSupport={true}
@@ -111,14 +189,15 @@ export function Flipbook({ images }: FlipbookProps) {
             showPageCorners={true}
             disableFlipByClick={false}
           >
-            {images.map((image, index) => (
-              <Page key={image.asset._id} image={image} pageNumber={index + 1} />
+            {pages.map((page, index) => (
+              <Page key={page.asset._id} page={page} pageNumber={index + 1} />
             ))}
           </HTMLFlipBook>
         </div>
 
         <div className="pg-flipbook-controls">
           <button
+            type="button"
             className="pg-flipbook-btn"
             onClick={goToPrev}
             disabled={currentPage === 0}
@@ -134,6 +213,7 @@ export function Flipbook({ images }: FlipbookProps) {
           </span>
 
           <button
+            type="button"
             className="pg-flipbook-btn"
             onClick={goToNext}
             disabled={currentPage >= totalPages - 1}
@@ -143,6 +223,15 @@ export function Flipbook({ images }: FlipbookProps) {
               <path d="M9 18l6-6-6-6" />
             </svg>
           </button>
+        </div>
+
+        <div className="pg-flipbook-actions">
+          <button type="button" className="pg-flipbook-action" onClick={toggleFullscreen}>
+            {isFullscreen ? 'Exit full screen' : 'Full screen'}
+          </button>
+          <a className="pg-flipbook-action" href={pdfUrl} download target="_blank" rel="noopener noreferrer">
+            Download PDF
+          </a>
         </div>
       </div>
     </div>

@@ -110,6 +110,8 @@ Chicago, IL 60610
 - [About Us](https://www.portergoldberg.com/about-us): Detailed team bios for Samantha Porter and Lauren Goldberg
 - [Buying](https://www.portergoldberg.com/buying): Buyer services and home buying guide
 - [Selling Process](https://www.portergoldberg.com/selling/our-process): Selling process and marketing services
+- [Buyer's Book](https://www.portergoldberg.com/buyer-book): Interactive flip book guide to the PorterGoldberg home buying process
+- [Plan of Action](https://www.portergoldberg.com/plan-of-action): Interactive flip book of the PorterGoldberg listing marketing plan
 - [Property Preparation](https://www.portergoldberg.com/selling/property-prep): Property preparation guidance
 - [Staging Services](https://www.portergoldberg.com/selling/staging-services): Staging consultation and services
 - [Properties](https://www.portergoldberg.com/inventory): Current property listings

@@ -265,10 +265,24 @@ export const PAST_EVENTS_QUERY = defineQuery(/* groq */ `
 export const BUY_PAGE_QUERY = defineQuery(/* groq */ `
   *[_type == "buyPage"][0] {
     title,
-    headline,
-    "flipbookImages": flipbookImages[] {
+    headline
+  }
+`)
+
+// =============================================================================
+// FLIPBOOKS
+// =============================================================================
+
+export const FLIPBOOK_BY_SLUG_QUERY = defineQuery(/* groq */ `
+  *[_type == "flipbook" && slug.current == $slug][0] {
+    _id,
+    title,
+    description,
+    "slug": slug.current,
+    "pages": pages[] {
       ${imageFragment}
-    }
+    },
+    "pdfUrl": pdfFile.asset->url
   }
 `)
 

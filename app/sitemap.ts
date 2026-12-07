@@ -18,6 +18,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { route: '', priority: 1, changeFrequency: 'daily' as const },
     { route: '/about-us', priority: 0.8, changeFrequency: 'monthly' as const },
     { route: '/buying', priority: 0.9, changeFrequency: 'weekly' as const },
+    { route: '/buyer-book', priority: 0.7, changeFrequency: 'monthly' as const },
+    { route: '/plan-of-action', priority: 0.7, changeFrequency: 'monthly' as const },
     { route: '/selling', priority: 0.9, changeFrequency: 'weekly' as const },
     { route: '/inventory', priority: 0.95, changeFrequency: 'daily' as const },
     { route: '/halcyon-development', priority: 0.85, changeFrequency: 'weekly' as const },

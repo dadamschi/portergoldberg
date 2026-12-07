@@ -1,4 +1,5 @@
 import { client } from '@/lib/client'
+import { getFlipbook } from '@/lib/flipbook'
 import { BUY_PAGE_QUERY } from '@/lib/queries'
 import { Flipbook } from '@/components/Flipbook'
 import { BuyingFAQ } from '@/components/BuyingFAQ'
@@ -24,6 +25,7 @@ type BuyPageProps = {
 
 export default async function BuyPage({ searchParams }: BuyPageProps) {
   const data = await getBuyPageData()
+  const flipbook = await getFlipbook('buyer-book')
   const params = await searchParams
   const showFAQToUsers = params.showfaq === 'true'
 
@@ -53,7 +55,7 @@ export default async function BuyPage({ searchParams }: BuyPageProps) {
       />
       <ContentTemplate title={data.title} heroData={templateData}>
         <section className="pg-buy-flipbook">
-          <Flipbook images={data.flipbookImages} />
+          <Flipbook pages={flipbook.pages} pdfUrl={flipbook.pdfUrl} title={flipbook.title} />
         </section>
         <BuyingFAQ visibleToUsers={showFAQToUsers} />
       </ContentTemplate>
