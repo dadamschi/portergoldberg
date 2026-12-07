@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState, useCallback, useEffect, forwardRef } from 'react'
-import type { CSSProperties, KeyboardEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, TouchEvent } from 'react'
 import HTMLFlipBook from 'react-pageflip'
 import type { FlipbookPage } from '@/types'
 import Image from 'next/image'
@@ -35,10 +35,24 @@ const BASE_PAGE_WIDTH = 550
 const MIN_PAGE_WIDTH = 315
 const MAX_PAGE_WIDTH = 1000
 const THUMB_WIDTH = 100
+const LOUPE_ZOOM = 2.5
+const LOUPE_SIZE = 180
+// Lift the lens above a fingertip so it isn't hidden under it
+const LOUPE_TOUCH_OFFSET = 90
+
+type Loupe = {
+  x: number
+  y: number
+  src: string
+  bgWidth: number
+  bgHeight: number
+  bgX: number
+  bgY: number
+}
 
 const Page = forwardRef<HTMLDivElement, PageProps>(({ page, pageNumber }, ref) => {
   return (
-    <div ref={ref} className="pg-flipbook-page" style={{ position: 'relative' }}>
+    <div ref={ref} className="pg-flipbook-page" data-zoom-src={page.asset.url} style={{ position: 'relative' }}>
       <Image
         src={page.asset.url}
         alt={page.alt}
@@ -66,6 +80,9 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [currentPage, setCurrentPage] = useState(0)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isMagnifying, setIsMagnifying] = useState(false)
+  const [loupe, setLoupe] = useState<Loupe | null>(null)
+  const wrapperRef = useRef<HTMLDivElement | null>(null)
   const totalPages = pages.length
 
   if (totalPages === 0) {
@@ -112,6 +129,63 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
     }
   }, [])
 
+  const toggleMagnifier = useCallback(() => {
+    setIsMagnifying((on) => !on)
+    setLoupe(null)
+  }, [])
+
+  /** Find the visible page under the pointer and point the lens at that spot. */
+  const updateLoupe = useCallback((clientX: number, clientY: number, lensY: number) => {
+    const wrapper = wrapperRef.current
+    if (!wrapper) throw new Error('Flipbook wrapper is not mounted')
+    const wrapperRect = wrapper.getBoundingClientRect()
+
+    const pageEls = Array.from(wrapper.querySelectorAll<HTMLElement>('.pg-flipbook-page'))
+    const pageEl = pageEls.reverse().find((el) => {
+      if (getComputedStyle(el).display === 'none') return false
+      const r = el.getBoundingClientRect()
+      return r.width > 0 && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+    })
+    if (!pageEl) {
+      setLoupe(null)
+      return
+    }
+
+    const src = pageEl.dataset.zoomSrc
+    if (!src) throw new Error('Flipbook page is missing data-zoom-src')
+    const r = pageEl.getBoundingClientRect()
+    const bgWidth = r.width * LOUPE_ZOOM
+    const bgHeight = r.height * LOUPE_ZOOM
+    setLoupe({
+      x: clientX - wrapperRect.left,
+      y: lensY - wrapperRect.top,
+      src,
+      bgWidth,
+      bgHeight,
+      bgX: -((clientX - r.left) * LOUPE_ZOOM - LOUPE_SIZE / 2),
+      bgY: -((clientY - r.top) * LOUPE_ZOOM - LOUPE_SIZE / 2),
+    })
+  }, [])
+
+  // Stop propagation so page-flip's window listeners don't fold page corners.
+  const onLoupeMouseMove = useCallback(
+    (e: MouseEvent<HTMLDivElement>) => {
+      e.stopPropagation()
+      updateLoupe(e.clientX, e.clientY, e.clientY)
+    },
+    [updateLoupe],
+  )
+
+  const onLoupeTouch = useCallback(
+    (e: TouchEvent<HTMLDivElement>) => {
+      e.stopPropagation()
+      const t = e.touches[0]
+      if (!t) return
+      updateLoupe(t.clientX, t.clientY, t.clientY - LOUPE_TOUCH_OFFSET)
+    },
+    [updateLoupe],
+  )
+
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (e.key === 'ArrowLeft') {
@@ -124,6 +198,18 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
     },
     [goToPrev, goToNext],
   )
+
+  // Escape turns the magnifier off wherever focus is
+  useEffect(() => {
+    if (!isMagnifying) return
+    const onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setIsMagnifying(false)
+      setLoupe(null)
+    }
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }, [isMagnifying])
 
   const containerStyle = { '--pg-flip-ratio': String(1 / ratio) } as CSSProperties
 
@@ -161,7 +247,7 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
 
       {/* Main Flipbook Area */}
       <div className="pg-flipbook-main">
-        <div className="pg-flipbook-wrapper">
+        <div ref={wrapperRef} className="pg-flipbook-wrapper">
           <HTMLFlipBook
             ref={flipBookRef}
             width={pageWidth}
@@ -193,6 +279,38 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
               <Page key={page.asset._id} page={page} pageNumber={index + 1} />
             ))}
           </HTMLFlipBook>
+
+          {isMagnifying && (
+            <div
+              className="pg-flipbook-loupe-layer"
+              onMouseMove={onLoupeMouseMove}
+              onMouseLeave={() => setLoupe(null)}
+              onMouseDown={(e) => e.stopPropagation()}
+              onMouseUp={(e) => e.stopPropagation()}
+              onTouchStart={onLoupeTouch}
+              onTouchMove={onLoupeTouch}
+              onTouchEnd={(e) => {
+                e.stopPropagation()
+                setLoupe(null)
+              }}
+            >
+              {loupe && (
+                <div
+                  className="pg-flipbook-loupe"
+                  aria-hidden="true"
+                  style={{
+                    width: LOUPE_SIZE,
+                    height: LOUPE_SIZE,
+                    left: loupe.x - LOUPE_SIZE / 2,
+                    top: loupe.y - LOUPE_SIZE / 2,
+                    backgroundImage: `url("${loupe.src}")`,
+                    backgroundSize: `${loupe.bgWidth}px ${loupe.bgHeight}px`,
+                    backgroundPosition: `${loupe.bgX}px ${loupe.bgY}px`,
+                  }}
+                />
+              )}
+            </div>
+          )}
         </div>
 
         <div className="pg-flipbook-controls">
@@ -226,6 +344,18 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
         </div>
 
         <div className="pg-flipbook-actions">
+          <button
+            type="button"
+            className={`pg-flipbook-action ${isMagnifying ? 'pg-flipbook-action--active' : ''}`}
+            onClick={toggleMagnifier}
+            aria-pressed={isMagnifying}
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35M11 8v6M8 11h6" />
+            </svg>
+            {isMagnifying ? 'Magnifier on' : 'Magnify'}
+          </button>
           <button type="button" className="pg-flipbook-action" onClick={toggleFullscreen}>
             {isFullscreen ? 'Exit full screen' : 'Full screen'}
           </button>

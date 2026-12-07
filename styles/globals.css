@@ -3830,6 +3830,7 @@ body {
 }
 
 .pg-flipbook-wrapper {
+  position: relative;
   display: flex;
   justify-content: center;
   margin: 0 auto 24px;
@@ -3876,6 +3877,49 @@ body {
 .pg-flipbook-action:hover {
   background: var(--pg-gold);
   color: #fff;
+}
+
+.pg-flipbook-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .pg-flipbook-actions {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .pg-flipbook-action {
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+}
+
+.pg-flipbook-action--active {
+  background: var(--pg-gold);
+  color: #fff;
+}
+
+/* Magnifier: covers the book so clicks magnify instead of flipping */
+.pg-flipbook-loupe-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  cursor: zoom-in;
+  touch-action: none;
+}
+
+.pg-flipbook-loupe {
+  position: absolute;
+  border-radius: 50%;
+  border: 3px solid var(--pg-gold);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  background-color: #fff;
+  background-repeat: no-repeat;
+  pointer-events: none;
 }
 .pg-flipbook-page {
   width: 100%;
