@@ -3776,6 +3776,7 @@ body {
   position: relative;
   background: #fff;
   padding: 0;
+  flex-shrink: 0;
   aspect-ratio: var(--pg-flip-ratio, 612 / 792);
 }
 

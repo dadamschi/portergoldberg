@@ -29,6 +29,7 @@ export default async function Page() {
       <BreadcrumbJsonLd
         items={[
           { name: 'Home', item: 'https://www.portergoldberg.com' },
+          { name: 'Buying a Home in Chicago', item: 'https://www.portergoldberg.com/buying' },
           { name: "Buyer's Book", item: 'https://www.portergoldberg.com/buyer-book' },
         ]}
       />
