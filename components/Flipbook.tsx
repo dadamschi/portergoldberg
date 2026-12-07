@@ -36,13 +36,18 @@ const MIN_PAGE_WIDTH = 315
 const MAX_PAGE_WIDTH = 1000
 const THUMB_WIDTH = 100
 const LOUPE_ZOOM = 2.5
-const LOUPE_SIZE = 180
-// Lift the lens above a fingertip so it isn't hidden under it
-const LOUPE_TOUCH_OFFSET = 90
+// Lens is a band as wide as the page; its height is a share of the page height
+const LOUPE_HEIGHT_RATIO = 0.28
+const LOUPE_MIN_HEIGHT = 110
+const LOUPE_MAX_HEIGHT = 220
+// Gap between a fingertip and the lens so the finger doesn't cover it
+const LOUPE_TOUCH_GAP = 24
 
 type Loupe = {
-  x: number
-  y: number
+  left: number
+  top: number
+  width: number
+  height: number
   src: string
   bgWidth: number
   bgHeight: number
@@ -135,7 +140,7 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
   }, [])
 
   /** Find the visible page under the pointer and point the lens at that spot. */
-  const updateLoupe = useCallback((clientX: number, clientY: number, lensY: number) => {
+  const updateLoupe = useCallback((clientX: number, clientY: number, isTouch: boolean) => {
     const wrapper = wrapperRef.current
     if (!wrapper) throw new Error('Flipbook wrapper is not mounted')
     const wrapperRect = wrapper.getBoundingClientRect()
@@ -154,16 +159,32 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
     const src = pageEl.dataset.zoomSrc
     if (!src) throw new Error('Flipbook page is missing data-zoom-src')
     const r = pageEl.getBoundingClientRect()
+    const width = r.width
+    const height = Math.min(LOUPE_MAX_HEIGHT, Math.max(LOUPE_MIN_HEIGHT, r.height * LOUPE_HEIGHT_RATIO))
     const bgWidth = r.width * LOUPE_ZOOM
     const bgHeight = r.height * LOUPE_ZOOM
+    const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
+
+    // Mouse: band centered on the pointer. Touch: band just above the finger,
+    // or just below it when there's no room above.
+    let top = clientY - height / 2
+    if (isTouch) {
+      top = clientY - LOUPE_TOUCH_GAP - height
+      if (top < r.top) top = clientY + LOUPE_TOUCH_GAP
+    }
+    top = clamp(top, r.top, r.bottom - height)
+
     setLoupe({
-      x: clientX - wrapperRect.left,
-      y: lensY - wrapperRect.top,
+      left: r.left - wrapperRect.left,
+      top: top - wrapperRect.top,
+      width,
+      height,
       src,
       bgWidth,
       bgHeight,
-      bgX: -((clientX - r.left) * LOUPE_ZOOM - LOUPE_SIZE / 2),
-      bgY: -((clientY - r.top) * LOUPE_ZOOM - LOUPE_SIZE / 2),
+      // Keep the magnified spot centered in the band, without running past the page edges
+      bgX: clamp(width / 2 - (clientX - r.left) * LOUPE_ZOOM, width - bgWidth, 0),
+      bgY: clamp(height / 2 - (clientY - r.top) * LOUPE_ZOOM, height - bgHeight, 0),
     })
   }, [])
 
@@ -171,7 +192,7 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
   const onLoupeMouseMove = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
       e.stopPropagation()
-      updateLoupe(e.clientX, e.clientY, e.clientY)
+      updateLoupe(e.clientX, e.clientY, false)
     },
     [updateLoupe],
   )
@@ -181,7 +202,7 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
       e.stopPropagation()
       const t = e.touches[0]
       if (!t) return
-      updateLoupe(t.clientX, t.clientY, t.clientY - LOUPE_TOUCH_OFFSET)
+      updateLoupe(t.clientX, t.clientY, true)
     },
     [updateLoupe],
   )
@@ -299,10 +320,10 @@ export function Flipbook({ pages, pdfUrl, title }: FlipbookProps) {
                   className="pg-flipbook-loupe"
                   aria-hidden="true"
                   style={{
-                    width: LOUPE_SIZE,
-                    height: LOUPE_SIZE,
-                    left: loupe.x - LOUPE_SIZE / 2,
-                    top: loupe.y - LOUPE_SIZE / 2,
+                    width: loupe.width,
+                    height: loupe.height,
+                    left: loupe.left,
+                    top: loupe.top,
                     backgroundImage: `url("${loupe.src}")`,
                     backgroundSize: `${loupe.bgWidth}px ${loupe.bgHeight}px`,
                     backgroundPosition: `${loupe.bgX}px ${loupe.bgY}px`,
