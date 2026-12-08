@@ -1,0 +1,918 @@
+{
+  "enabled": true,
+  "heroImage": {
+    "_type": "image",
+    "asset": {
+      "_type": "reference",
+      "_ref": "image-13d5c42ffe4ff3f78174b60048ab40bb13af8e3d-1600x1240-jpg"
+    },
+    "alt": "Evening rendering of 1658 North Burling: a four-story light brick building with black metal balconies and a dark standing-seam roofline, lit from within",
+    "label": "Rendering"
+  },
+  "postalCode": "60614",
+  "tagline": "New construction by Halcyon Development",
+  "deliveryDate": "Spring 2027",
+  "facts": [
+    {
+      "_key": "f1",
+      "_type": "labelValue",
+      "value": "8",
+      "label": "boutique residences"
+    },
+    {
+      "_key": "f2",
+      "_type": "labelValue",
+      "value": "3",
+      "label": "bedrooms in every home"
+    },
+    {
+      "_key": "f3",
+      "_type": "labelValue",
+      "value": "Elevator",
+      "label": "& indoor garage parking"
+    },
+    {
+      "_key": "f4",
+      "_type": "labelValue",
+      "value": "Spring 2027",
+      "label": "expected delivery"
+    }
+  ],
+  "seoDescription": "1658 N. Burling: eight new-construction three-bedroom condominiums by Halcyon Development in Lincoln Park, Chicago. Duplex, simplex and penthouse plans; delivering spring 2027.",
+  "introHeading": "An Exclusive Collection On One Of Lincoln Park’s Most Coveted Streets",
+  "introParagraphs": [
+    "Halcyon Development presents 1658 N. Burling: eight expansive three-bedroom residences in a boutique elevator building, each with garage parking, private outdoor space and floor plans designed for both everyday living and effortless entertaining.",
+    "Sophisticated interiors include floor-to-ceiling windows, wide-plank white oak flooring, custom cabinetry, integrated appliances and luxurious primary suites with radiant-heated floors, heated towel bars and custom vanities. Penthouse residences offer private rooftop terraces with sweeping skyline views, while duplex homes feature private entrances and covered outdoor living spaces complete with fireplaces and infrared heaters.",
+    "Built with lasting quality, each home incorporates enhanced sound attenuation, energy-efficient windows, high-performance mechanical systems, whole-house humidifiers, smart thermostats, integrated LED lighting and pre-wiring for audio, security and smart-home technology. Residents enjoy secure video entry, a heated snow-melt entry and a fully sprinklered building."
+  ],
+  "glance": [
+    {
+      "_key": "g1",
+      "_type": "labelValue",
+      "label": "Residences",
+      "value": "8"
+    },
+    {
+      "_key": "g2",
+      "_type": "labelValue",
+      "label": "Bedrooms",
+      "value": "3 in every home"
+    },
+    {
+      "_key": "g3",
+      "_type": "labelValue",
+      "label": "Residence types",
+      "value": "Duplex, Simplex, Penthouse"
+    },
+    {
+      "_key": "g4",
+      "_type": "labelValue",
+      "label": "Parking",
+      "value": "Indoor garage"
+    },
+    {
+      "_key": "g5",
+      "_type": "labelValue",
+      "label": "Delivery",
+      "value": "Spring 2027"
+    }
+  ],
+  "residencesHeading": "Eight Distinct New Residences",
+  "residencesIntro": "Every home has three bedrooms. Choose a unit to open its floor plan.",
+  "residenceTypes": [
+    {
+      "_key": "rt1",
+      "_type": "residenceType",
+      "name": "Duplex Residences",
+      "summary": "Units 1N & 1S · 3 bed · 3.5 bath",
+      "highlights": [
+        "Separate walk-up entrances with their own street addresses, 1654 and 1660 N. Burling",
+        "Private covered rear terrace with fireplace and infrared heaters",
+        "Lower-level bedrooms and rec room",
+        "35′ × 18′ garage roof deck"
+      ]
+    },
+    {
+      "_key": "rt2",
+      "_type": "residenceType",
+      "name": "Simplex Residences",
+      "summary": "Units 2N, 2S, 3N & 3S · 3 bed · 2.5 bath",
+      "highlights": [
+        "Open 25′ × 13′ living and dining room with media console and fireplace",
+        "15′ × 9′ kitchen with island",
+        "Primary suite with walk-in closet",
+        "26′ × 9′ front terrace and rear balcony"
+      ]
+    },
+    {
+      "_key": "rt3",
+      "_type": "residenceType",
+      "name": "Penthouse Residences",
+      "summary": "Units 4N & 4S · 3 bed · 2.5 bath",
+      "highlights": [
+        "In-unit staircase to a massive private roof deck with skyline views",
+        "Gas, electric and speaker pre-wire on the roof",
+        "Front terrace and rear balcony",
+        "Elevator access to the home"
+      ]
+    }
+  ],
+  "units": [
+    {
+      "_key": "u1n",
+      "_type": "propertyUnit",
+      "name": "1N",
+      "residenceType": "Duplex Residence",
+      "summary": "3 bed · 3.5 bath · two levels",
+      "floorPlan": {
+        "_type": "image",
+        "asset": {
+          "_type": "reference",
+          "_ref": "image-7a44151b63d760752c715034d3753498171aba87-770x750-jpg"
+        },
+        "alt": "Floor plan of unit 1N"
+      },
+      "dimensions": [
+        {
+          "_key": "d1",
+          "_type": "roomDimension",
+          "room": "Living / dining room",
+          "size": "16′ × 20′"
+        },
+        {
+          "_key": "d2",
+          "_type": "roomDimension",
+          "room": "Kitchen",
+          "size": "10′ × 16′"
+        },
+        {
+          "_key": "d3",
+          "_type": "roomDimension",
+          "room": "Family room",
+          "size": "17′ × 15′"
+        },
+        {
+          "_key": "d4",
+          "_type": "roomDimension",
+          "room": "Primary bedroom",
+          "size": "13′ × 16′"
+        },
+        {
+          "_key": "d5",
+          "_type": "roomDimension",
+          "room": "Bedroom 2",
+          "size": "16′ × 11′"
+        },
+        {
+          "_key": "d6",
+          "_type": "roomDimension",
+          "room": "Bedroom 3",
+          "size": "12′ × 11′"
+        },
+        {
+          "_key": "d7",
+          "_type": "roomDimension",
+          "room": "Rec room",
+          "size": "18′ × 12′"
+        },
+        {
+          "_key": "d8",
+          "_type": "roomDimension",
+          "room": "Laundry",
+          "size": "7′ × 9′"
+        },
+        {
+          "_key": "d9",
+          "_type": "roomDimension",
+          "room": "Rear terrace",
+          "size": "26′ × 19′"
+        },
+        {
+          "_key": "d10",
+          "_type": "roomDimension",
+          "room": "Front terrace",
+          "size": "26′ × 9′"
+        },
+        {
+          "_key": "d11",
+          "_type": "roomDimension",
+          "room": "Garage roof deck",
+          "size": "35′ × 18′"
+        }
+      ]
+    },
+    {
+      "_key": "u1s",
+      "_type": "propertyUnit",
+      "name": "1S",
+      "residenceType": "Duplex Residence",
+      "summary": "3 bed · 3.5 bath · two levels",
+      "floorPlan": {
+        "_type": "image",
+        "asset": {
+          "_type": "reference",
+          "_ref": "image-f18cff6272e4e524757ef68b8763d59f92df0985-770x750-jpg"
+        },
+        "alt": "Floor plan of unit 1S"
+      },
+      "dimensions": [
+        {
+          "_key": "d1",
+          "_type": "roomDimension",
+          "room": "Living room",
+          "size": "17′ × 19′"
+        },
+        {
+          "_key": "d2",
+          "_type": "roomDimension",
+          "room": "Dining room",
+          "size": "12′ × 13′"
+        },
+        {
+          "_key": "d3",
+          "_type": "roomDimension",
+          "room": "Kitchen",
+          "size": "10′ × 19′"
+        },
+        {
+          "_key": "d4",
+          "_type": "roomDimension",
+          "room": "Family room",
+          "size": "17′ × 14′"
+        },
+        {
+          "_key": "d5",
+          "_type": "roomDimension",
+          "room": "Primary bedroom",
+          "size": "13′ × 16′"
+        },
+        {
+          "_key": "d6",
+          "_type": "roomDimension",
+          "room": "Bedroom 2",
+          "size": "15′ × 11′"
+        },
+        {
+          "_key": "d7",
+          "_type": "roomDimension",
+          "room": "Bedroom 3",
+          "size": "11′ × 11′"
+        },
+        {
+          "_key": "d8",
+          "_type": "roomDimension",
+          "room": "Rec room",
+          "size": "15′ × 12′"
+        },
+        {
+          "_key": "d9",
+          "_type": "roomDimension",
+          "room": "Private rear terrace",
+          "size": "24′ × 24′"
+        },
+        {
+          "_key": "d10",
+          "_type": "roomDimension",
+          "room": "Front terrace",
+          "size": "26′ × 9′"
+        },
+        {
+          "_key": "d11",
+          "_type": "roomDimension",
+          "room": "Garage roof deck",
+          "size": "35′ × 18′"
+        }
+      ]
+    },
+    {
+      "_key": "u2n",
+      "_type": "propertyUnit",
+      "name": "2N",
+      "residenceType": "Simplex Residence",
+      "summary": "3 bed · 2.5 bath · second floor",
+      "floorPlan": {
+        "_type": "image",
+        "asset": {
+          "_type": "reference",
+          "_ref": "image-40e25f286bd932ad1a751a3073a9a0a6ec302937-770x750-jpg"
+        },
+        "alt": "Floor plan of unit 2N"
+      },
+      "dimensions": [
+        {
+          "_key": "d1",
+          "_type": "roomDimension",
+          "room": "Living / dining room",
+          "size": "25′ × 13′"
+        },
+        {
+          "_key": "d2",
+          "_type": "roomDimension",
+          "room": "Kitchen",
+          "size": "15′ × 9′"
+        },
+        {
+          "_key": "d3",
+          "_type": "roomDimension",
+          "room": "Primary bedroom",
+          "size": "13′ × 15′"
+        },
+        {
+          "_key": "d4",
+          "_type": "roomDimension",
+          "room": "Walk-in closet",
+          "size": "6′ × 8′"
+        },
+        {
+          "_key": "d5",
+          "_type": "roomDimension",
+          "room": "Bedroom 2",
+          "size": "10′ × 11′"
+        },
+        {
+          "_key": "d6",
+          "_type": "roomDimension",
+          "room": "Bedroom 3",
+          "size": "11′ × 11′"
+        },
+        {
+          "_key": "d7",
+          "_type": "roomDimension",
+          "room": "Front terrace",
+          "size": "26′ × 9′"
+        },
+        {
+          "_key": "d8",
+          "_type": "roomDimension",
+          "room": "Rear balcony",
+          "size": "Included"
+        }
+      ]
+    },
+    {
+      "_key": "u2s",
+      "_type": "propertyUnit",
+      "name": "2S",
+      "residenceType": "Simplex Residence",
+      "summary": "3 bed · 2.5 bath · second floor",
+      "floorPlan": {
+        "_type": "image",
+        "asset": {
+          "_type": "reference",
+          "_ref": "image-f4a67c6ae30f5d873bf79af8f154efece3e7763d-770x750-jpg"
+        },
+        "alt": "Floor plan of unit 2S"
+      },
+      "dimensions": [
+        {
+          "_key": "d1",
+          "_type": "roomDimension",
+          "room": "Living / dining room",
+          "size": "25′ × 13′"
+        },
+        {
+          "_key": "d2",
+          "_type": "roomDimension",
+          "room": "Kitchen",
+          "size": "15′ × 9′"
+        },
+        {
+          "_key": "d3",
+          "_type": "roomDimension",
+          "room": "Primary bedroom",
+          "size": "13′ × 15′"
+        },
+        {
+          "_key": "d4",
+          "_type": "roomDimension",
+          "room": "Walk-in closet",
+          "size": "6′ × 8′"
+        },
+        {
+          "_key": "d5",
+          "_type": "roomDimension",
+          "room": "Bedroom 2",
+          "size": "10′ × 11′"
+        },
+        {
+          "_key": "d6",
+          "_type": "roomDimension",
+          "room": "Bedroom 3",
+          "size": "11′ × 11′"
+        },
+        {
+          "_key": "d7",
+          "_type": "roomDimension",
+          "room": "Front terrace",
+          "size": "26′ × 9′"
+        },
+        {
+          "_key": "d8",
+          "_type": "roomDimension",
+          "room": "Rear balcony",
+          "size": "Included"
+        }
+      ]
+    },
+    {
+      "_key": "u3n",
+      "_type": "propertyUnit",
+      "name": "3N",
+      "residenceType": "Simplex Residence",
+      "summary": "3 bed · 2.5 bath · third floor",
+      "floorPlan": {
+        "_type": "image",
+        "asset": {
+          "_type": "reference",
+          "_ref": "image-561465550eef8f5576c18fd19a9ab991d8f9acc9-770x750-jpg"
+        },
+        "alt": "Floor plan of unit 3N"
+      },
+      "dimensions": [
+        {
+          "_key": "d1",
+          "_type": "roomDimension",
+          "room": "Living / dining room",
+          "size": "25′ × 13′"
+        },
+        {
+          "_key": "d2",
+          "_type": "roomDimension",
+          "room": "Kitchen",
+          "size": "15′ × 9′"
+        },
+        {
+          "_key": "d3",
+          "_type": "roomDimension",
+          "room": "Primary bedroom",
+          "size": "13′ × 15′"
+        },
+        {
+          "_key": "d4",
+          "_type": "roomDimension",
+          "room": "Walk-in closet",
+          "size": "6′ × 8′"
+        },
+        {
+          "_key": "d5",
+          "_type": "roomDimension",
+          "room": "Bedroom 2",
+          "size": "10′ × 11′"
+        },
+        {
+          "_key": "d6",
+          "_type": "roomDimension",
+          "room": "Bedroom 3",
+          "size": "11′ × 11′"
+        },
+        {
+          "_key": "d7",
+          "_type": "roomDimension",
+          "room": "Front terrace",
+          "size": "26′ × 9′"
+        },
+        {
+          "_key": "d8",
+          "_type": "roomDimension",
+          "room": "Rear balcony",
+          "size": "Included"
+        }
+      ]
+    },
+    {
+      "_key": "u3s",
+      "_type": "propertyUnit",
+      "name": "3S",
+      "residenceType": "Simplex Residence",
+      "summary": "3 bed · 2.5 bath · third floor",
+      "floorPlan": {
+        "_type": "image",
+        "asset": {
+          "_type": "reference",
+          "_ref": "image-fc00548bbc55aaa15e38d0c41ba2257ba299e175-770x750-jpg"
+        },
+        "alt": "Floor plan of unit 3S"
+      },
+      "dimensions": [
+        {
+          "_key": "d1",
+          "_type": "roomDimension",
+          "room": "Living / dining room",
+          "size": "25′ × 13′"
+        },
+        {
+          "_key": "d2",
+          "_type": "roomDimension",
+          "room": "Kitchen",
+          "size": "15′ × 9′"
+        },
+        {
+          "_key": "d3",
+          "_type": "roomDimension",
+          "room": "Primary bedroom",
+          "size": "13′ × 15′"
+        },
+        {
+          "_key": "d4",
+          "_type": "roomDimension",
+          "room": "Walk-in closet",
+          "size": "6′ × 8′"
+        },
+        {
+          "_key": "d5",
+          "_type": "roomDimension",
+          "room": "Bedroom 2",
+          "size": "10′ × 11′"
+        },
+        {
+          "_key": "d6",
+          "_type": "roomDimension",
+          "room": "Bedroom 3",
+          "size": "11′ × 11′"
+        },
+        {
+          "_key": "d7",
+          "_type": "roomDimension",
+          "room": "Front terrace",
+          "size": "26′ × 9′"
+        },
+        {
+          "_key": "d8",
+          "_type": "roomDimension",
+          "room": "Rear balcony",
+          "size": "Included"
+        }
+      ]
+    },
+    {
+      "_key": "u4n",
+      "_type": "propertyUnit",
+      "name": "4N",
+      "residenceType": "Penthouse Residence",
+      "summary": "3 bed · 2.5 bath · private roof deck",
+      "floorPlan": {
+        "_type": "image",
+        "asset": {
+          "_type": "reference",
+          "_ref": "image-602cf57c5070b0034a1e90eeb3964c9e258082e9-770x750-jpg"
+        },
+        "alt": "Floor plan of unit 4N"
+      },
+      "dimensions": [
+        {
+          "_key": "d1",
+          "_type": "roomDimension",
+          "room": "Living / dining room",
+          "size": "25′ × 13′"
+        },
+        {
+          "_key": "d2",
+          "_type": "roomDimension",
+          "room": "Kitchen",
+          "size": "15′ × 9′"
+        },
+        {
+          "_key": "d3",
+          "_type": "roomDimension",
+          "room": "Primary bedroom",
+          "size": "13′ × 15′"
+        },
+        {
+          "_key": "d4",
+          "_type": "roomDimension",
+          "room": "Walk-in closet",
+          "size": "6′ × 8′"
+        },
+        {
+          "_key": "d5",
+          "_type": "roomDimension",
+          "room": "Bedroom 2",
+          "size": "10′ × 11′"
+        },
+        {
+          "_key": "d6",
+          "_type": "roomDimension",
+          "room": "Bedroom 3",
+          "size": "12′ × 11′"
+        },
+        {
+          "_key": "d7",
+          "_type": "roomDimension",
+          "room": "Front terrace",
+          "size": "26′ × 9′"
+        },
+        {
+          "_key": "d8",
+          "_type": "roomDimension",
+          "room": "Rear balcony",
+          "size": "Included"
+        },
+        {
+          "_key": "d9",
+          "_type": "roomDimension",
+          "room": "Private roof deck",
+          "size": "Full roof"
+        }
+      ]
+    },
+    {
+      "_key": "u4s",
+      "_type": "propertyUnit",
+      "name": "4S",
+      "residenceType": "Penthouse Residence",
+      "summary": "3 bed · 2.5 bath · private roof deck",
+      "floorPlan": {
+        "_type": "image",
+        "asset": {
+          "_type": "reference",
+          "_ref": "image-7571aff10a7f9e8f6c42fa16e18d2aa85e64bbf4-770x750-jpg"
+        },
+        "alt": "Floor plan of unit 4S"
+      },
+      "dimensions": [
+        {
+          "_key": "d1",
+          "_type": "roomDimension",
+          "room": "Living / dining room",
+          "size": "25′ × 13′"
+        },
+        {
+          "_key": "d2",
+          "_type": "roomDimension",
+          "room": "Kitchen",
+          "size": "15′ × 9′"
+        },
+        {
+          "_key": "d3",
+          "_type": "roomDimension",
+          "room": "Primary bedroom",
+          "size": "13′ × 15′"
+        },
+        {
+          "_key": "d4",
+          "_type": "roomDimension",
+          "room": "Walk-in closet",
+          "size": "6′ × 8′"
+        },
+        {
+          "_key": "d5",
+          "_type": "roomDimension",
+          "room": "Bedroom 2",
+          "size": "10′ × 11′"
+        },
+        {
+          "_key": "d6",
+          "_type": "roomDimension",
+          "room": "Bedroom 3",
+          "size": "12′ × 11′"
+        },
+        {
+          "_key": "d7",
+          "_type": "roomDimension",
+          "room": "Front terrace",
+          "size": "26′ × 9′"
+        },
+        {
+          "_key": "d8",
+          "_type": "roomDimension",
+          "room": "Rear balcony",
+          "size": "Included"
+        },
+        {
+          "_key": "d9",
+          "_type": "roomDimension",
+          "room": "Private roof deck",
+          "size": "Full roof"
+        }
+      ]
+    }
+  ],
+  "floorPlanNote": "Room dimensions are approximate and for marketing purposes only. Depicted floor plans are an artist’s impression. Square footage on request.",
+  "featureGroups": [
+    {
+      "_key": "fg1",
+      "_type": "featureGroup",
+      "title": "The Building",
+      "items": [
+        "New-construction eight-unit condominium building with elevator",
+        "Fully sprinklered for the safety of all homeowners",
+        "Floor-to-ceiling windows bring the tree-lined street indoors",
+        "Front terraces off every living room",
+        "Natural gas lines for grills on upper-unit front terraces and duplex rear terraces",
+        "Automated snow-melt at the concrete front entrance and stairs",
+        "Secure indoor garage parking for every unit",
+        "Closed-cell spray-foam insulation on all exterior walls",
+        "Insulated bathroom and utility walls for soundproofing",
+        "Double-paned, thermal-sealed, Low-E coated windows",
+        "Eight-foot solid-core doors with lever hardware",
+        "In-unit full-size, front-loading washer and dryer",
+        "Extra-wide white oak floors in a satin finish"
+      ]
+    },
+    {
+      "_key": "fg2",
+      "_type": "featureGroup",
+      "title": "Kitchens",
+      "items": [
+        "Premium solid-wood custom cabinetry with soft-close, full-extension drawers and full-overlay frameless design",
+        "Quartz stone countertops",
+        "Fully integrated, custom-paneled appliances where applicable",
+        "Built-in stainless and glass beverage centers where applicable",
+        "Single-hole faucets with pull-out sprayers"
+      ]
+    },
+    {
+      "_key": "fg3",
+      "_type": "featureGroup",
+      "title": "Appliances",
+      "items": [
+        "Range: Viking Professional Series",
+        "Refrigerator: Dacor Contemporary panel-ready built-in French door",
+        "Microwave drawer: Viking",
+        "Dishwasher: Bosch built-in, custom paneled",
+        "Vent hood: GE 36″ stainless steel smart designer insert",
+        "Laundry: Samsung front-loading, high-efficiency, full-size"
+      ]
+    },
+    {
+      "_key": "fg4",
+      "_type": "featureGroup",
+      "title": "Primary Baths",
+      "items": [
+        "Custom solid-wood cabinetry with soft-close, full-extension drawers",
+        "Showers with frameless glass and linear drains",
+        "Radiant-heated floors throughout, including the shower, with thermostatic control",
+        "Heated towel bars",
+        "Pre-wired for speakers"
+      ]
+    },
+    {
+      "_key": "fg5",
+      "_type": "featureGroup",
+      "title": "Duplexes & Penthouses",
+      "items": [
+        "Duplexes: private walk-up entrances and addresses, covered rear terraces with fireplaces and infrared heat",
+        "Penthouses: in-unit stair to a private rooftop terrace, plumbed for gas, wired for electric and speakers"
+      ]
+    },
+    {
+      "_key": "fg6",
+      "_type": "featureGroup",
+      "title": "Technology & Security",
+      "items": [
+        "Electronic video and phone entry intercom",
+        "Hybrid alarm system with smartphone arm and disarm",
+        "Pre-wired for IP security cameras at the front, rear, lobby and garage",
+        "Smart thermostats with smartphone and Wi-Fi control",
+        "Pre-wired for 5.1 surround sound and speakers throughout",
+        "Remote media closets for audio/video equipment",
+        "Integrated LED lighting throughout",
+        "Data outlets and high-bandwidth cable throughout"
+      ]
+    },
+    {
+      "_key": "fg7",
+      "_type": "featureGroup",
+      "title": "Mechanicals",
+      "items": [
+        "High-efficiency gas forced-air furnaces with central air",
+        "Honeywell whole-house humidifiers",
+        "High-efficiency power-vent and instant water heaters where applicable",
+        "Hardwired smoke and carbon monoxide detectors"
+      ]
+    }
+  ],
+  "galleryHeading": "Interior Craftsmanship",
+  "galleryIntro": "Renderings of the living, kitchen and bath spaces at 1658 N. Burling. Final selections may vary by residence.",
+  "gallery": [
+    {
+      "_type": "image",
+      "asset": {
+        "_type": "reference",
+        "_ref": "image-68e8c8fe261ac5b583a722ea5aac5d257766bca0-1086x1448-jpg"
+      },
+      "alt": "Living room with a limestone-surround fireplace, lit niches with oak shelving, abstract art and two cream lounge chairs",
+      "_key": "gi1",
+      "caption": "Living room · Rendering"
+    },
+    {
+      "_type": "image",
+      "asset": {
+        "_type": "reference",
+        "_ref": "image-f9310c624df4e62ce952afec383cbc3429a47f9f-1448x1086-jpg"
+      },
+      "alt": "Kitchen with cream shaker cabinetry, walnut island with stone top and four bouclé stools, brass linear pendant, marble backsplash and professional range",
+      "_key": "gi2",
+      "caption": "Kitchen · Rendering"
+    },
+    {
+      "_type": "image",
+      "asset": {
+        "_type": "reference",
+        "_ref": "image-89f81a58192cdea1dcefeb5e628429265dec0991-932x1400-jpg"
+      },
+      "alt": "Powder room with deep plum paneled walls, floating marble sink, wall-mounted brass faucet, brass mirror and pendant",
+      "_key": "gi3",
+      "caption": "Powder room · Rendering"
+    },
+    {
+      "_type": "image",
+      "asset": {
+        "_type": "reference",
+        "_ref": "image-9f32734d2349004e4f9b3db9b0717586b8d724b9-1002x1400-jpg"
+      },
+      "alt": "Bath with arched glass shower, white subway tile and marble pebble mosaic floor",
+      "_key": "gi4",
+      "caption": "Secondary bath · Rendering"
+    },
+    {
+      "_type": "image",
+      "asset": {
+        "_type": "reference",
+        "_ref": "image-24d7b60767ec70f3e4e5a23cf45d2dedd706a882-1025x1400-jpg"
+      },
+      "alt": "Bath with arched tub alcove, white subway tile and blue and white penny-round floor",
+      "_key": "gi5",
+      "caption": "Secondary bath · Rendering"
+    },
+    {
+      "_type": "image",
+      "asset": {
+        "_type": "reference",
+        "_ref": "image-baeb9de9fc7afcf54efc828ec1dc52661cf84c56-1400x933-jpg"
+      },
+      "alt": "Primary bath with double floating vanity, marble wainscot, basketweave marble floor and freestanding tub",
+      "_key": "gi6",
+      "caption": "Primary bath · Rendering"
+    },
+    {
+      "_type": "image",
+      "asset": {
+        "_type": "reference",
+        "_ref": "image-0a4fe1ac99301d86da2e048849dec93fe85f20e4-1145x1373-jpg"
+      },
+      "alt": "Frameless glass shower with marble walls, rain head and basketweave floor",
+      "_key": "gi7",
+      "caption": "Primary shower · Rendering"
+    }
+  ],
+  "galleryNote": "Renderings are artist’s impressions for illustration only. Finishes, materials, fixtures and design are subject to change without notice.",
+  "locationHeading": "Lincoln Park, At Your Door",
+  "locationIntro": "1658 N. Burling Street, Chicago, IL 60614. A picturesque, tree-lined block steps from Lincoln Park’s premier dining, schools and the park itself.",
+  "mapImage": {
+    "_type": "image",
+    "asset": {
+      "_type": "reference",
+      "_ref": "image-bc5dfbb3ab50b38efc611e2bab858a376b4ed6d8-1344x1141-jpg"
+    },
+    "alt": "Neighborhood map of Lincoln Park showing 1658 North Burling with nearby restaurants, schools, Lincoln Park Zoo, Steppenwolf Theatre, North Avenue and the Armitage Brown and North/Clybourn Red Line stations",
+    "credit": "Map data © OpenStreetMap contributors"
+  },
+  "legendGroups": [
+    {
+      "_key": "lg1",
+      "_type": "legendGroup",
+      "title": "Dining",
+      "color": "gold",
+      "places": [
+        "Summer House Santa Monica",
+        "Sushi-san",
+        "Cafe Ba-Ba-Reeba",
+        "Gemini",
+        "Mon Ami Gabi"
+      ]
+    },
+    {
+      "_key": "lg2",
+      "_type": "legendGroup",
+      "title": "Schools",
+      "color": "navy",
+      "places": [
+        "Lincoln Park High School",
+        "Oscar Mayer Elementary",
+        "Francis W. Parker School",
+        "St. Clement School"
+      ]
+    },
+    {
+      "_key": "lg3",
+      "_type": "legendGroup",
+      "title": "Around the Corner",
+      "color": "green",
+      "places": [
+        "Lincoln Park Zoo",
+        "Steppenwolf Theatre",
+        "Armitage Brown Line",
+        "North/Clybourn Red Line"
+      ]
+    }
+  ],
+  "developerName": "Halcyon Development",
+  "developerBio": [
+    "Chris DeLeeuw founded Halcyon Development and Design Group in Chicago in 2001, after six years of travelling and living in Europe; his brother Paul joined in 2009. Halcyon homes are known for open floor plans, sophisticated finishes and generous natural light, and the brothers are involved in every step of each building.",
+    "Halcyon has completed more than 110 developments in Bucktown, Wicker Park, Lakeview, Lincoln Park and Logan Square. It received the ALA Award of Merit in 2011, 2014, 2016 and 2018, and is a member of the U.S. Green Building Council."
+  ],
+  "developerQuote": "Building a lifestyle, that’s the way we see it. Our business is about creating quality homes for people who enjoy living in a real community, close to where they work and play.",
+  "developerQuoteAttribution": "Chris DeLeeuw, founder, Halcyon Development",
+  "showDeveloperGallery": true
+}
