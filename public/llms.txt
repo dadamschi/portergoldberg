@@ -120,6 +120,12 @@ Chicago, IL 60610
 - [Staging Services](https://www.portergoldberg.com/selling/staging-services): Staging consultation and services
 - [Properties](https://www.portergoldberg.com/inventory): Current property listings
 - [Halcyon Development](https://www.portergoldberg.com/halcyon-development): Halcyon new construction projects
+
+### Property Websites
+Selected listings have their own property website at /properties/<slug>, with residence types, floor plans and room dimensions, features and finishes, renderings, a neighborhood map and listing agent contacts.
+- [1658 N. Burling](https://www.portergoldberg.com/properties/1658-n-burling): Eight three-bedroom condominium residences (duplex, simplex and penthouse) by Halcyon Development in Lincoln Park, Chicago 60614; elevator building with indoor garage parking; delivering spring 2027
+- [2481 N. Milwaukee](https://www.portergoldberg.com/properties/2481-n-milwaukee): Halcyon Development residences in Logan Square, Chicago
+- [1604 N. Hermitage](https://www.portergoldberg.com/properties/1604-n-hermitage): Halcyon Development residences in Bucktown, Chicago (coming soon)
 - [Testimonials](https://www.portergoldberg.com/testimonials): Client reviews and testimonials
 - [Contact](https://www.portergoldberg.com/contact): Contact form and office information
 

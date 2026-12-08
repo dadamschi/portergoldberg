@@ -4,6 +4,12 @@ import { client } from '@/lib/client'
 // Revalidate sitemap once a day
 export const revalidate = 86400
 
+type PropertySitemapData = {
+  slug: string
+  _updatedAt: string
+  hasBrochure: boolean
+}
+
 type NewsletterSitemapData = {
   slug: string
   publishedAt: string
@@ -53,6 +59,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       events?: string
       latestNewsletter?: string
       newsletters: NewsletterSitemapData[]
+      properties: PropertySitemapData[]
     }>(`{
       "listings": *[_type == "listing"] | order(_updatedAt desc)[0]._updatedAt,
       "events": *[_type == "event"] | order(_updatedAt desc)[0]._updatedAt,
@@ -61,6 +68,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         "slug": slug.current,
         publishedAt,
         _updatedAt
+      },
+      "properties": *[_type == "listing" && propertySite.enabled == true && defined(slug.current)] {
+        "slug": slug.current,
+        _updatedAt,
+        "hasBrochure": defined(propertySite.brochure)
       }
     }`)
 
@@ -88,7 +100,25 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.6,
     }))
 
-    return [...staticEntries, ...newsletterEntries]
+    // Property websites (and their brochure flip books)
+    const propertyEntries: MetadataRoute.Sitemap = dynamicData.properties.flatMap((property) => [
+      {
+        url: `${baseUrl}/properties/${property.slug}`,
+        lastModified: new Date(property._updatedAt),
+        changeFrequency: 'weekly' as const,
+        priority: 0.85,
+      },
+      ...(property.hasBrochure
+        ? [{
+            url: `${baseUrl}/properties/${property.slug}/brochure`,
+            lastModified: new Date(property._updatedAt),
+            changeFrequency: 'monthly' as const,
+            priority: 0.6,
+          }]
+        : []),
+    ])
+
+    return [...staticEntries, ...propertyEntries, ...newsletterEntries]
   } catch (error) {
     console.error('Failed to fetch Sanity data for sitemap:', error)
     return staticEntries
