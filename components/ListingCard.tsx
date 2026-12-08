@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import type { Listing } from '@/types'
 import { addUtmParams } from '@/lib/utils/utm'
 import { openContactForm } from '@/lib/utils/contact'
@@ -20,7 +21,7 @@ type ListingCardProps = {
 
 export function ListingCard({ listing }: ListingCardProps) {
   const [isActive, setIsActive] = useState(false)
-  const { address, neighborhood, city, price, beds, baths, sqft, status, statusType, image, brochureUrl, units } = listing
+  const { address, neighborhood, city, price, beds, baths, sqft, status, statusType, image, brochureUrl, units, propertySlug } = listing
 
   const statusText = status ?? statusType
   const contactMessage = `I'm interested in the property at ${address} ${neighborhood}.`
@@ -80,7 +81,11 @@ export function ListingCard({ listing }: ListingCardProps) {
           )} */}
         </div>
         <div className="pg-listing-actions">
-          {brochureUrl && (
+          {propertySlug ? (
+            <Link href={`/properties/${propertySlug}`} className="pg-listing-btn">
+              View Property
+            </Link>
+          ) : brochureUrl && (
             <a
               href={addUtmParams(brochureUrl, { campaign: 'listing-brochure' })}
               target="_blank"
