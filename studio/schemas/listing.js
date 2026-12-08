@@ -1,5 +1,5 @@
 import { defineType, defineField } from "sanity";
-import { listingSlugField, propertySiteField } from "./listingPropertySite";
+import { listingBrochureField, listingSlugField, propertySiteField } from "./listingPropertySite";
 
 export const listing = defineType({
   name: "listing",
@@ -7,6 +7,7 @@ export const listing = defineType({
   type: "document",
   groups: [
     { name: "propertySite", title: "Property Website" },
+    { name: "brochure", title: "Brochure" },
   ],
   fields: [
     defineField({
@@ -208,6 +209,7 @@ export const listing = defineType({
     }),
     listingSlugField,
     propertySiteField,
+    listingBrochureField,
   ],
   preview: {
     select: {

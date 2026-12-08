@@ -330,20 +330,72 @@ export const propertySiteField = defineField({
       of: [defineArrayMember({ type: "reference", to: [{ type: "agent" }] })],
     }),
     defineField({
-      name: "brochure",
-      title: "Brochure Flip Book",
-      type: "reference",
-      fieldset: "contact",
-      to: [{ type: "flipbook" }],
-      description: "Shown at /properties/<slug>/brochure and linked from the page.",
-    }),
-    defineField({
       name: "legalDisclaimer",
       title: "Legal Disclaimer",
       type: "text",
       rows: 4,
       fieldset: "contact",
       description: "Leave empty to use the standard disclaimer.",
+    }),
+  ],
+});
+
+/**
+ * The listing's own brochure flip book (pages + PDF), shown at /properties/<slug>/brochure.
+ * General-purpose books (Buyer's Book, Plan of Action) stay as separate `flipbook` documents.
+ */
+export const listingBrochureField = defineField({
+  name: "brochure",
+  title: "Brochure Flip Book",
+  type: "object",
+  group: "brochure",
+  description: "Upload the brochure as page images (in order) plus the PDF. Shown at /properties/<slug>/brochure when the property website is enabled.",
+  options: { collapsible: true, collapsed: false },
+  fields: [
+    defineField({
+      name: "pages",
+      title: "Pages",
+      type: "array",
+      options: { layout: "grid" },
+      of: [
+        defineArrayMember({
+          type: "image",
+          options: { hotspot: true },
+          fields: [
+            defineField({
+              name: "alt",
+              title: "Alt Text",
+              type: "string",
+              validation: (rule) => rule.required(),
+            }),
+          ],
+          preview: {
+            select: { alt: "alt", media: "asset" },
+            prepare({ alt, media }) {
+              return { title: alt || "No alt text", media };
+            },
+          },
+        }),
+      ],
+    }),
+    defineField({
+      name: "pdfFile",
+      title: "PDF Download",
+      type: "file",
+      options: { accept: "application/pdf" },
+      validation: (rule) =>
+        rule.custom((value, context) => {
+          const pages = context.parent?.pages;
+          if (pages?.length && !value?.asset) return "Add the PDF when the brochure has pages";
+          return true;
+        }),
+    }),
+    defineField({
+      name: "description",
+      title: "Description",
+      type: "text",
+      rows: 3,
+      description: "Optional intro shown above the flip book.",
     }),
   ],
 });

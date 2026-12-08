@@ -758,7 +758,7 @@ export const PROPERTY_PAGE_QUERY = defineQuery(/* groq */ `
         _id, name, phone, email, "photo": photo { ${imageFragment} }
       }
     ),
-    "brochure": propertySite.brochure-> { "slug": slug.current, title },
+    "brochure": select(count(brochure.pages) > 0 => { "pageCount": count(brochure.pages) }),
     "developerProjects": select(
       propertySite.showDeveloperGallery == true && isHalcyonProject == true =>
         *[_type == "listing" && isHalcyonProject == true && _id != ^._id && !(_id in path("drafts.**"))
@@ -779,6 +779,10 @@ export const PROPERTY_BROCHURE_QUERY = defineQuery(/* groq */ `
     "slug": slug.current,
     address,
     neighborhood,
-    "brochure": propertySite.brochure-> { "slug": slug.current, title }
+    "brochure": select(count(brochure.pages) > 0 => brochure {
+      description,
+      "pages": pages[] { ${imageFragment} },
+      "pdfUrl": pdfFile.asset->url
+    })
   }
 `)
