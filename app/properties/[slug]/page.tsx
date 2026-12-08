@@ -11,10 +11,14 @@ import {
   PropertyHero,
   PropertyIntro,
   PropertyLocation,
-  PropertyNav,
   PropertyResidences,
+  getPropertyNavLinks,
   getPropertySections,
+  getPropertyTabs,
+  type PropertyTab,
+  type PropertyTabId,
 } from '@/components/property/PropertySections'
+import { PropertyTabNav } from '@/components/property/PropertyTabNav'
 import { PropertyJsonLd } from '@/components/property/PropertyJsonLd'
 import { SITE_URL } from '@/lib/constants'
 import { createMetadata } from '@/lib/metadata'
@@ -73,6 +77,29 @@ export default async function PropertyPage({ params }: PageProps) {
   if (!property) notFound()
 
   const sections = getPropertySections(property)
+  const tabs = getPropertyTabs(property, sections)
+  const firstTab = tabs[0]
+  if (!firstTab) {
+    throw new Error(`Property "${property.address}" has no sections to show`)
+  }
+  const brochureHref = property.brochure ? `${propertyPath(slug)}/brochure` : null
+
+  // On mobile only the active panel shows (see PropertyTabNav); desktop shows every panel as one long page.
+  const Panel = ({ id, children }: { id: PropertyTabId; children: React.ReactNode }) => {
+    if (!tabs.some((t: PropertyTab) => t.id === id)) return null
+    return (
+      <div
+        className="pg-prop-panel"
+        id={`pg-prop-panel-${id}`}
+        role="tabpanel"
+        aria-labelledby={`pg-prop-tab-${id}`}
+        data-tab-panel={id}
+        data-active={id === firstTab.id ? '' : undefined}
+      >
+        {children}
+      </div>
+    )
+  }
 
   return (
     <div className="pg-prop">
@@ -84,17 +111,29 @@ export default async function PropertyPage({ params }: PageProps) {
         ]}
       />
       <PropertyJsonLd property={property} />
-      <PropertyNav property={property} sections={sections} />
+      <PropertyTabNav title={property.address} links={getPropertyNavLinks(sections)} tabs={tabs} brochureHref={brochureHref} />
       <PropertyHero property={property} />
-      <PropertyIntro property={property} />
-      <PropertyResidences property={property} />
-      <PropertyFloorPlans property={property} />
-      <PropertyFeatures property={property} />
-      <PropertyGallery property={property} />
-      <PropertyDeveloperProjects property={property} />
-      <PropertyLocation property={property} />
-      <PropertyDeveloper property={property} />
-      <PropertyContact property={property} />
+      <Panel id="overview">
+        <PropertyIntro property={property} />
+      </Panel>
+      <Panel id="homes">
+        <PropertyResidences property={property} />
+        <PropertyFloorPlans property={property} />
+      </Panel>
+      <Panel id="features">
+        <PropertyFeatures property={property} />
+      </Panel>
+      <Panel id="gallery">
+        <PropertyGallery property={property} />
+        <PropertyDeveloperProjects property={property} />
+      </Panel>
+      <Panel id="location">
+        <PropertyLocation property={property} />
+      </Panel>
+      <Panel id="contact">
+        <PropertyDeveloper property={property} />
+        <PropertyContact property={property} />
+      </Panel>
     </div>
   )
 }

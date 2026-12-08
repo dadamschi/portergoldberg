@@ -63,27 +63,51 @@ export function getPropertySections(property: PropertyPage): PropertySectionId[]
   return sections
 }
 
-export function PropertyNav({ property, sections }: SectionProps & { sections: PropertySectionId[] }) {
-  const links = sections.filter((id) => !NAV_HIDDEN.includes(id))
-  return (
-    <nav className="pg-prop-nav" aria-label={`${property.address} sections`}>
-      <a href="#top" className="pg-prop-nav-title">
-        {property.address}
-      </a>
-      <ul>
-        {links.map((id) => (
-          <li key={id}>
-            <a href={`#${id}`}>{NAV_LABELS[id]}</a>
-          </li>
-        ))}
-        {property.brochure && (
-          <li>
-            <Link href={`${propertyPath(property.slug)}/brochure`}>Brochure</Link>
-          </li>
-        )}
-      </ul>
-    </nav>
-  )
+export type PropertyTabId = 'overview' | 'homes' | 'features' | 'gallery' | 'location' | 'contact'
+
+export type PropertyTab = { id: PropertyTabId; label: string; sections: string[] }
+
+const TAB_LABELS: Record<PropertyTabId, string> = {
+  overview: 'Overview',
+  homes: 'Residences',
+  features: 'Features',
+  gallery: 'Gallery',
+  location: 'Location',
+  contact: 'Contact',
+}
+
+const TAB_OF_SECTION: Record<PropertySectionId, PropertyTabId> = {
+  residences: 'homes',
+  plans: 'homes',
+  features: 'features',
+  design: 'gallery',
+  craftsmanship: 'gallery',
+  location: 'location',
+  developer: 'contact',
+  contact: 'contact',
+}
+
+export function hasPropertyIntro(property: PropertyPage): boolean {
+  const { introHeading, introParagraphs, glance } = property.site
+  return Boolean(introHeading || introParagraphs?.length || glance?.length)
+}
+
+/** Mobile tabs: sections grouped so each tab is a short, self-contained screen. */
+export function getPropertyTabs(property: PropertyPage, sections: PropertySectionId[]): PropertyTab[] {
+  const tabs: PropertyTab[] = []
+  if (hasPropertyIntro(property)) tabs.push({ id: 'overview', label: TAB_LABELS.overview, sections: ['overview'] })
+  for (const section of sections) {
+    const id = TAB_OF_SECTION[section]
+    const existing = tabs.find((t) => t.id === id)
+    if (existing) existing.sections.push(section)
+    else tabs.push({ id, label: TAB_LABELS[id], sections: [section] })
+  }
+  return tabs
+}
+
+/** Desktop section links (scroll anchors), in page order. */
+export function getPropertyNavLinks(sections: PropertySectionId[]): { id: PropertySectionId; label: string }[] {
+  return sections.filter((id) => !NAV_HIDDEN.includes(id)).map((id) => ({ id, label: NAV_LABELS[id] }))
 }
 
 export function PropertyHero({ property }: SectionProps) {
@@ -111,6 +135,7 @@ export function PropertyHero({ property }: SectionProps) {
         {property.site.heroImage?.label && <span className="pg-prop-tag">{property.site.heroImage.label}</span>}
       </div>
       <div className="pg-prop-hero-in">
+        <p className="pg-prop-hero-status">{PROPERTY_STATUS_LABEL[property.statusType]}</p>
         <h1>
           {number ?? street}
           {number && <span>{street.toUpperCase()}</span>}
@@ -134,11 +159,11 @@ export function PropertyHero({ property }: SectionProps) {
 
 export function PropertyIntro({ property }: SectionProps) {
   const { introHeading, introParagraphs, glance } = property.site
-  if (!introHeading && !introParagraphs?.length && !glance?.length) return null
+  if (!hasPropertyIntro(property)) return null
   const [lead, ...rest] = introParagraphs ?? []
 
   return (
-    <section className="pg-prop-band pg-prop-band--plain">
+    <section className="pg-prop-band pg-prop-band--plain" id="overview">
       <div className="pg-prop-wrap pg-prop-intro">
         <div>
           {introHeading && <h2>{introHeading}</h2>}
