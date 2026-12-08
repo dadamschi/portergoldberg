@@ -763,7 +763,7 @@ export const PROPERTY_PAGE_QUERY = defineQuery(/* groq */ `
       propertySite.showDeveloperGallery == true && isHalcyonProject == true =>
         *[_type == "listing" && isHalcyonProject == true && _id != ^._id && !(_id in path("drafts.**"))
           && defined(image.asset) && image.asset->metadata.dimensions.width >= 900]
-          | order(statusType == "sold" asc, halcyonOrder asc)[0...12] {
+          | order((statusType == "sold") asc, halcyonOrder asc)[0...12] {
             _id,
             address,
             neighborhood,
