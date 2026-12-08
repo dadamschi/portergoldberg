@@ -7644,7 +7644,7 @@ ul {
 /* Hero */
 .pg-prop-hero {
   position: relative;
-  min-height: min(calc(100svh - 80px - var(--pg-prop-nav-h)), 820px);
+  min-height: clamp(440px, 42vw, 600px);
   display: grid;
   align-items: start;
   color: #fff;
@@ -7660,7 +7660,7 @@ ul {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(34, 37, 43, 0.88) 0%, rgba(34, 37, 43, 0.7) 32%, rgba(34, 37, 43, 0.25) 62%, rgba(34, 37, 43, 0) 80%);
+  background: linear-gradient(180deg, rgba(34, 37, 43, 0.88) 0%, rgba(34, 37, 43, 0.72) 45%, rgba(34, 37, 43, 0.4) 75%, rgba(34, 37, 43, 0.2) 100%);
 }
 
 .pg-prop-tag {
@@ -7678,7 +7678,7 @@ ul {
 .pg-prop-hero-in {
   position: relative;
   z-index: 1;
-  padding: clamp(28px, 4vw, 56px) max(5vw, 18px) clamp(36px, 6vw, 72px);
+  padding: clamp(28px, 3.5vw, 48px) max(5vw, 18px) clamp(28px, 3vw, 44px);
   max-width: 1340px;
   width: 100%;
   margin: 0 auto;
@@ -8370,7 +8370,7 @@ ul {
   }
 
   .pg-prop-hero {
-    min-height: min(calc(100svh - 80px - var(--pg-prop-nav-h)), 560px);
+    min-height: 0;
   }
 
   .pg-prop-hero-media::after {
@@ -8378,7 +8378,13 @@ ul {
   }
 
   .pg-prop-hero-in {
-    padding: 22px 18px 56px;
+    padding: 20px 18px 28px;
+  }
+
+  .pg-prop-tag {
+    top: 12px;
+    bottom: auto;
+    right: 12px;
   }
 
   .pg-prop-hero-status {
