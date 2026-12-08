@@ -1,9 +1,13 @@
 import { defineType, defineField } from "sanity";
+import { listingSlugField, propertySiteField } from "./listingPropertySite";
 
 export const listing = defineType({
   name: "listing",
   title: "Listing",
   type: "document",
+  groups: [
+    { name: "propertySite", title: "Property Website" },
+  ],
   fields: [
     defineField({
       name: "address",
@@ -202,6 +206,8 @@ export const listing = defineType({
       type: "number",
       description: "Number of units in the development",
     }),
+    listingSlugField,
+    propertySiteField,
   ],
   preview: {
     select: {
