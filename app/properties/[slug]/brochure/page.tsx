@@ -1,13 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { redirect } from 'next/navigation'
 import { BreadcrumbJsonLd } from '@/components/JsonLd'
 import { ContentTemplate } from '@/components/contentTemplate'
 import { Flipbook } from '@/components/Flipbook'
 import { SITE_URL } from '@/lib/constants'
 import { getFlipbook, getFlipbookOgImage } from '@/lib/flipbook'
 import { createMetadata } from '@/lib/metadata'
-import { getPropertyBrochurePage, getPropertySlugs, propertyPath, propertyUrl } from '@/lib/property'
+import { getPropertyBrochurePage, propertyPath, propertyUrl } from '@/lib/property'
 
 export const revalidate = 86400
 
@@ -15,17 +15,14 @@ type PageProps = {
   params: Promise<{ slug: string }>
 }
 
-export async function generateStaticParams(): Promise<{ slug: string }[]> {
-  const slugs = await getPropertySlugs()
-  const withBrochure = await Promise.all(
-    slugs.map(async ({ slug }) => ((await getPropertyBrochurePage(slug))?.brochure ? slug : null))
-  )
-  return withBrochure.filter((slug): slug is string => slug !== null).map((slug) => ({ slug }))
-}
+// No generateStaticParams: brochures render on first request and are cached for `revalidate`.
+// (An empty static params list would make Next treat the route as fully static, and the
+// redirect for listings without a brochure would then fail at runtime.)
 
 async function getBrochure(slug: string) {
   const property = await getPropertyBrochurePage(slug)
-  if (!property?.brochure) notFound()
+  // No brochure (or no property): send visitors to the property page, which 404s if it doesn't exist
+  if (!property?.brochure) redirect(propertyPath(slug))
   const flipbook = await getFlipbook(property.brochure.slug)
   return { property, flipbook }
 }
