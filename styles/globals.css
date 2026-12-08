@@ -8452,7 +8452,11 @@ ul {
   .pg-prop *::after {
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
 
+
+/* ============================================================
    SELLER QUESTIONNAIRE (/seller-questionnaire)
    ============================================================ */
 
