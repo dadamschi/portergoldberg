@@ -33,7 +33,8 @@ export const LISTINGS_QUERY = defineQuery(/* groq */ `
     statusType,
     units,
     "image": image { ${imageFragment} },
-    brochureUrl
+    brochureUrl,
+    "propertySlug": select(propertySite.enabled == true => slug.current)
   }
 `)
 
@@ -52,6 +53,7 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           units,
           "image": image { ${imageFragment} },
           brochureUrl,
+          "propertySlug": select(propertySite.enabled == true => slug.current),
           featured,
           featuredOrder
         },
@@ -69,6 +71,7 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           units,
           "image": image { ${imageFragment} },
           brochureUrl,
+          "propertySlug": select(propertySite.enabled == true => slug.current),
           featured,
           featuredOrder
         }
@@ -304,6 +307,7 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     statusType,
     "image": image { ${imageFragment} },
     brochureUrl,
+    "propertySlug": select(propertySite.enabled == true => slug.current),
     units
   },
   "sold": *[_type == "listing" && isHalcyonProject == true && statusType == "sold"] | order(halcyonOrder asc) {
@@ -319,6 +323,7 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     statusType,
     "image": image { ${imageFragment} },
     brochureUrl,
+    "propertySlug": select(propertySite.enabled == true => slug.current),
     units
   }
 }`)
@@ -369,6 +374,7 @@ export const HOME_PAGE_QUERY = defineQuery(/* groq */ `{
     units,
     "image": image { ${imageFragment} },
     brochureUrl,
+    "propertySlug": select(propertySite.enabled == true => slug.current),
     featured,
     featuredOrder
   },
@@ -674,5 +680,105 @@ export const EMAIL_TEMPLATE_BY_ID_QUERY = defineQuery(/* groq */ `
     htmlContent,
     _createdAt,
     _updatedAt
+  }
+`)
+
+// =============================================================================
+// PROPERTY WEBSITES (/properties/[slug])
+// =============================================================================
+
+export const PROPERTY_SLUGS_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && propertySite.enabled == true && defined(slug.current)] {
+    "slug": slug.current,
+    _updatedAt
+  }
+`)
+
+export const PROPERTY_PAGE_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && propertySite.enabled == true && slug.current == $slug][0] {
+    _id,
+    _updatedAt,
+    "slug": slug.current,
+    address,
+    neighborhood,
+    city,
+    price,
+    beds,
+    baths,
+    sqft,
+    status,
+    statusType,
+    units,
+    isHalcyonProject,
+    brochureUrl,
+    "image": image { ${imageFragment} },
+    "site": propertySite {
+      "heroImage": heroImage { ${imageFragment}, label },
+      postalCode,
+      tagline,
+      deliveryDate,
+      facts[] { _key, label, value },
+      seoDescription,
+      introHeading,
+      introParagraphs,
+      glance[] { _key, label, value },
+      residencesHeading,
+      residencesIntro,
+      residenceTypes[] { _key, name, summary, highlights },
+      units[] {
+        _key,
+        name,
+        residenceType,
+        summary,
+        "floorPlan": floorPlan { ${imageFragment} },
+        dimensions[] { _key, room, size }
+      },
+      floorPlanNote,
+      featureGroups[] { _key, title, items },
+      galleryHeading,
+      galleryIntro,
+      gallery[] { _key, ${imageFragment}, caption },
+      galleryNote,
+      locationHeading,
+      locationIntro,
+      "mapImage": mapImage { ${imageFragment}, credit },
+      legendGroups[] { _key, title, color, places },
+      developerName,
+      developerBio,
+      developerQuote,
+      developerQuoteAttribution,
+      showDeveloperGallery,
+      legalDisclaimer
+    },
+    "agents": select(
+      count(propertySite.agents) > 0 => propertySite.agents[]-> {
+        _id, name, phone, email, "photo": photo { ${imageFragment} }
+      },
+      *[_type == "agent"] | order(order asc) {
+        _id, name, phone, email, "photo": photo { ${imageFragment} }
+      }
+    ),
+    "brochure": propertySite.brochure-> { "slug": slug.current, title },
+    "developerProjects": select(
+      propertySite.showDeveloperGallery == true && isHalcyonProject == true =>
+        *[_type == "listing" && isHalcyonProject == true && _id != ^._id && !(_id in path("drafts.**"))
+          && defined(image.asset) && image.asset->metadata.dimensions.width >= 900]
+          | order(statusType == "sold" asc, halcyonOrder asc)[0...12] {
+            _id,
+            address,
+            neighborhood,
+            statusType,
+            "image": image { ${imageFragment} }
+          }
+    )
+  }
+`)
+
+export const PROPERTY_BROCHURE_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && propertySite.enabled == true && slug.current == $slug][0] {
+    "slug": slug.current,
+    address,
+    neighborhood,
+    "brochure": propertySite.brochure-> { "slug": slug.current, title }
   }
 `)

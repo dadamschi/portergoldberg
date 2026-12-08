@@ -32,6 +32,147 @@ export type Listing = {
   units?: number
   featured?: boolean
   featuredOrder?: number
+  /** Set only when the listing's property website is enabled */
+  propertySlug?: string | null
+}
+
+// =============================================================================
+// PROPERTY WEBSITE (/properties/[slug])
+// =============================================================================
+
+export type LabelValue = {
+  _key: string
+  label: string
+  value: string
+}
+
+export type PropertyResidenceType = {
+  _key: string
+  name: string
+  summary?: string
+  highlights?: string[]
+}
+
+export type PropertyRoomDimension = {
+  _key: string
+  room: string
+  size: string
+}
+
+export type PropertyUnit = {
+  _key: string
+  name: string
+  residenceType?: string
+  summary?: string
+  floorPlan?: SanityImage
+  dimensions?: PropertyRoomDimension[]
+}
+
+export type PropertyFeatureGroup = {
+  _key: string
+  title: string
+  items?: string[]
+}
+
+export type PropertyGalleryImage = SanityImage & {
+  _key: string
+  caption?: string
+}
+
+export type PropertyLegendColor = 'gold' | 'navy' | 'green'
+
+export type PropertyLegendGroup = {
+  _key: string
+  title: string
+  color?: PropertyLegendColor
+  places?: string[]
+}
+
+export type PropertyHeroImage = SanityImage & {
+  label?: string
+}
+
+export type PropertyMapImage = SanityImage & {
+  credit?: string
+}
+
+export type PropertyAgent = {
+  _id: string
+  name: string
+  phone: string
+  email: string
+  photo?: SanityImage
+}
+
+export type PropertyDeveloperProject = {
+  _id: string
+  address: string
+  neighborhood?: string
+  statusType: 'active' | 'coming' | 'sold' | 'underContract'
+  image: SanityImage
+}
+
+export type PropertySite = {
+  heroImage?: PropertyHeroImage
+  postalCode?: string
+  tagline?: string
+  deliveryDate?: string
+  facts?: LabelValue[]
+  seoDescription?: string
+  introHeading?: string
+  introParagraphs?: string[]
+  glance?: LabelValue[]
+  residencesHeading?: string
+  residencesIntro?: string
+  residenceTypes?: PropertyResidenceType[]
+  units?: PropertyUnit[]
+  floorPlanNote?: string
+  featureGroups?: PropertyFeatureGroup[]
+  galleryHeading?: string
+  galleryIntro?: string
+  gallery?: PropertyGalleryImage[]
+  galleryNote?: string
+  locationHeading?: string
+  locationIntro?: string
+  mapImage?: PropertyMapImage
+  legendGroups?: PropertyLegendGroup[]
+  developerName?: string
+  developerBio?: string[]
+  developerQuote?: string
+  developerQuoteAttribution?: string
+  showDeveloperGallery?: boolean
+  legalDisclaimer?: string
+}
+
+export type PropertyPage = {
+  _id: string
+  _updatedAt: string
+  slug: string
+  address: string
+  neighborhood?: string
+  city?: string
+  price?: string
+  beds?: string
+  baths?: string
+  sqft?: string
+  status?: string
+  statusType: 'active' | 'coming' | 'sold' | 'underContract'
+  units?: number
+  isHalcyonProject?: boolean
+  brochureUrl?: string
+  image?: SanityImage
+  site: PropertySite
+  /** Selected agents, or all agents when none are selected */
+  agents: PropertyAgent[]
+  brochure: { slug: string; title: string } | null
+  developerProjects: PropertyDeveloperProject[] | null
+}
+
+export type PropertyBrochurePage = {
+  slug: string
+  address: string
+  neighborhood?: string
+  brochure: { slug: string; title: string } | null
 }
 
 export type ClosingHighlight = {
