@@ -963,3 +963,43 @@ export async function createEmailEngagement(
     }
   }
 }
+
+/**
+ * Attach a note to a contact's timeline. Notes need no custom properties.
+ * hs_note_body accepts basic HTML (max 65,536 characters).
+ */
+export async function createContactNote(contactId: string, htmlBody: string): Promise<{ id: string }> {
+  if (htmlBody.length > 65536) {
+    throw new Error(`HubSpot note body too long (${htmlBody.length} characters)`)
+  }
+
+  const response = await fetch(`${HUBSPOT_API_BASE}/crm/v3/objects/notes`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({
+      properties: {
+        hs_timestamp: new Date().toISOString(),
+        hs_note_body: htmlBody,
+      },
+      associations: [
+        {
+          to: { id: contactId },
+          types: [
+            {
+              associationCategory: 'HUBSPOT_DEFINED',
+              associationTypeId: 202, // Note to contact
+            },
+          ],
+        },
+      ],
+    }),
+  })
+
+  if (!response.ok) {
+    const errorText = await response.text()
+    throw new Error(`HubSpot note creation failed (${response.status}): ${errorText}`)
+  }
+
+  const data: { id: string } = await response.json()
+  return { id: data.id }
+}

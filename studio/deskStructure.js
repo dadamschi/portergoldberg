@@ -5,6 +5,43 @@ export const structure = (S, context) =>
     .title("Content")
     .items([
       // === FREQUENTLY UPDATED ===
+      // Private submissions (dotted _id, hidden from the public API). Created only by the website.
+      S.listItem()
+        .title("Seller Questionnaires")
+        .id("sellerQuestionnaires")
+        .icon(() => "📝")
+        .child(
+          S.list()
+            .title("Seller Questionnaires")
+            .items([
+              S.listItem()
+                .title("New")
+                .id("sellerQuestionnairesNew")
+                .icon(() => "●")
+                .child(
+                  S.documentList()
+                    .title("New Questionnaires")
+                    .apiVersion('2024-01-01')
+                    .schemaType("sellerQuestionnaire")
+                    .filter('_type == "sellerQuestionnaire" && status == "new"')
+                    .defaultOrdering([{ field: "submittedAt", direction: "desc" }])
+                    .initialValueTemplates([])
+                ),
+              S.listItem()
+                .title("All")
+                .id("sellerQuestionnairesAll")
+                .icon(() => "📋")
+                .child(
+                  S.documentList()
+                    .title("All Questionnaires")
+                    .apiVersion('2024-01-01')
+                    .schemaType("sellerQuestionnaire")
+                    .filter('_type == "sellerQuestionnaire"')
+                    .defaultOrdering([{ field: "submittedAt", direction: "desc" }])
+                    .initialValueTemplates([])
+                ),
+            ])
+        ),
       S.documentTypeListItem("testimonial").title("Testimonials"),
       S.documentTypeListItem("newsletter").title("Newsletters"),
 

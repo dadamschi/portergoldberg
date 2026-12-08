@@ -4,6 +4,7 @@
 
 export const SITE_URL = 'https://www.portergoldberg.com'
 export const HUBSPOT_CLIENT_ID='46095216'
+export const SANITY_STUDIO_URL = 'https://portergoldberg.sanity.studio'
 
 // =============================================================================
 // EMAIL ADDRESSES

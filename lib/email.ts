@@ -20,6 +20,13 @@ type SendEmailOptions = {
   replyTo?: string
   subject: string
   html: string
+  attachments?: EmailAttachment[]
+}
+
+export type EmailAttachment = {
+  filename: string
+  content: Buffer
+  contentType?: string
 }
 
 type SendEmailResult = {
@@ -27,7 +34,7 @@ type SendEmailResult = {
 }
 
 export async function sendEmail(options: SendEmailOptions): Promise<SendEmailResult> {
-  const { from = FROM_EMAIL, to = NOTIFY_EMAILS, replyTo, subject, html } = options
+  const { from = FROM_EMAIL, to = NOTIFY_EMAILS, replyTo, subject, html, attachments } = options
 
   try {
     const resend = getResend()
@@ -37,6 +44,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
       replyTo,
       subject,
       html,
+      attachments,
     })
 
     if (error) {

@@ -1,6 +1,12 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
+  experimental: {
+    serverActions: {
+      // Seller questionnaire accepts up to 4 MB of condo PDFs (Vercel caps bodies at 4.5 MB)
+      bodySizeLimit: '4.5mb',
+    },
+  },
   images: {
     remotePatterns: [
       {
@@ -56,6 +62,11 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      {
+        source: '/sq',
+        destination: '/seller-questionnaire',
+        permanent: false,
+      },
       {
         source: '/buy',
         destination: '/buying',

@@ -264,6 +264,17 @@ Internal tool for sending personalized emails to HubSpot contact lists.
 RESEND_API_KEY=              # Resend API key (required for both systems)
 ```
 
+## Seller Questionnaire
+
+Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (short link `/sq`, noindex). Agents build prefilled links at `/client/seller-questionnaire-link` (`?agent=samantha|lauren&address=&unit=`).
+
+- **Form definition**: `lib/seller-questionnaire.ts` (sections, fields, validation, masking). Studio schema `studio/schemas/sellerQuestionnaire.js` mirrors it.
+- **Server action**: `app/seller-questionnaire/actions.ts` → Sanity → HubSpot (find/create contact + note) → Resend email with Studio link.
+- **PRIVACY**: `production` is a public dataset. Questionnaires MUST use a dotted `_id` (`sellerQuestionnaire.<uuid>`) — sub-path IDs are never returned to unauthenticated queries. Never query them from client-side code or expose them via a public route.
+- **Condo PDFs** are emailed as Resend attachments only (≤4 MB total), never uploaded to Sanity (asset URLs are public).
+- **Not collected online**: alarm code (get by phone). Utility account numbers are optional, masked in HubSpot/email, never saved to localStorage.
+- **Env**: `SANITY_API_WRITE_TOKEN`, `HUBSPOT_API_KEY`, `RESEND_API_KEY` — the action throws if any is missing.
+
 ## API Routes
 
 | Route | Method | Purpose |
@@ -402,6 +413,7 @@ Configured in `next.config.ts`:
 | `/eblasts` | `/newsletters` |
 | `/active-listings` | `/inventory` |
 | `/listings` | `/inventory` |
+| `/sq` | `/seller-questionnaire` (temporary; keeps `?agent=&address=`) |
 
 ## Environment Variables
 

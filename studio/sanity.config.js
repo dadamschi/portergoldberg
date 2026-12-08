@@ -18,5 +18,15 @@ export default defineConfig({
 
   schema: {
     types: schemaTypes,
+    // Seller questionnaires are created only by the website (with a private dotted _id).
+    templates: (prev) => prev.filter((template) => template.schemaType !== "sellerQuestionnaire"),
+  },
+
+  document: {
+    // Studio-created copies would get a public root-path _id — never allow them.
+    actions: (prev, { schemaType }) =>
+      schemaType === "sellerQuestionnaire"
+        ? prev.filter((action) => action.action !== "duplicate")
+        : prev,
   },
 });
