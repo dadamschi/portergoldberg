@@ -14,6 +14,7 @@ import { clientPage } from "./clientPage";
 import { zillowReview } from "./zillowReview";
 import emailTemplate from "./emailTemplate";
 import { halcyonNewsletter } from "./halcyonNewsletter";
+import { sellerQuestionnaire } from "./sellerQuestionnaire";
 
 export const schemaTypes = [
   listing,
@@ -32,4 +33,5 @@ export const schemaTypes = [
   zillowReview,
   emailTemplate,
   halcyonNewsletter,
+  sellerQuestionnaire,
 ];
