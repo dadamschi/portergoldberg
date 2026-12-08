@@ -72,7 +72,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       "properties": *[_type == "listing" && propertySite.enabled == true && defined(slug.current)] {
         "slug": slug.current,
         _updatedAt,
-        "hasBrochure": defined(propertySite.brochure)
+        "hasBrochure": count(brochure.pages) > 0
       }
     }`)
 

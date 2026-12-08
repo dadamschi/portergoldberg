@@ -164,7 +164,7 @@ export type PropertyPage = {
   site: PropertySite
   /** Selected agents, or all agents when none are selected */
   agents: PropertyAgent[]
-  brochure: { slug: string; title: string } | null
+  brochure: { pageCount: number } | null
   developerProjects: PropertyDeveloperProject[] | null
 }
 
@@ -172,7 +172,7 @@ export type PropertyBrochurePage = {
   slug: string
   address: string
   neighborhood?: string
-  brochure: { slug: string; title: string } | null
+  brochure: { description?: string; pages: FlipbookPage[]; pdfUrl: string | null } | null
 }
 
 export type ClosingHighlight = {

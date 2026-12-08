@@ -5,7 +5,6 @@ import { BreadcrumbJsonLd } from '@/components/JsonLd'
 import { ContentTemplate } from '@/components/contentTemplate'
 import { Flipbook } from '@/components/Flipbook'
 import { SITE_URL } from '@/lib/constants'
-import { getFlipbook, getFlipbookOgImage } from '@/lib/flipbook'
 import { createMetadata } from '@/lib/metadata'
 import { getPropertyBrochurePage, propertyPath, propertyUrl } from '@/lib/property'
 
@@ -23,26 +22,44 @@ async function getBrochure(slug: string) {
   const property = await getPropertyBrochurePage(slug)
   // No brochure (or no property): send visitors to the property page, which 404s if it doesn't exist
   if (!property?.brochure) redirect(propertyPath(slug))
-  const flipbook = await getFlipbook(property.brochure.slug)
-  return { property, flipbook }
+  const { brochure } = property
+  if (!brochure.pdfUrl) {
+    throw new Error(`Brochure for "${property.address}" has pages but no PDF`)
+  }
+  const cover = brochure.pages[0]
+  if (!cover) {
+    throw new Error(`Brochure for "${property.address}" has no pages`)
+  }
+  return { property, brochure: { ...brochure, pdfUrl: brochure.pdfUrl, cover } }
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
-  const { property, flipbook } = await getBrochure(slug)
+  const { property, brochure } = await getBrochure(slug)
   const title = `${property.address} Brochure`
   const description = `Flip through the ${property.address}${property.neighborhood ? `, ${property.neighborhood}` : ''} property brochure from PorterGoldberg Residential.`
   return createMetadata({
     title,
     description,
     path: `${propertyPath(slug)}/brochure`,
-    openGraph: { title: `${title} | PorterGoldberg Residential`, description, images: [getFlipbookOgImage(flipbook)] },
+    openGraph: {
+      title: `${title} | PorterGoldberg Residential`,
+      description,
+      images: [
+        {
+          url: `${brochure.cover.asset.url}?w=1200&h=630&fit=crop&crop=top`,
+          width: 1200,
+          height: 630,
+          alt: brochure.cover.alt,
+        },
+      ],
+    },
   })
 }
 
 export default async function PropertyBrochurePage({ params }: PageProps) {
   const { slug } = await params
-  const { property, flipbook } = await getBrochure(slug)
+  const { property, brochure } = await getBrochure(slug)
 
   return (
     <>
@@ -56,10 +73,10 @@ export default async function PropertyBrochurePage({ params }: PageProps) {
       />
       <ContentTemplate
         title={`${property.address} Brochure`}
-        heroData={{ heroIntro: flipbook.description ?? `The ${property.address} property brochure.` }}
+        heroData={{ heroIntro: brochure.description ?? `The ${property.address} property brochure.` }}
       >
         <section className="pg-buy-flipbook">
-          <Flipbook pages={flipbook.pages} pdfUrl={flipbook.pdfUrl} title={flipbook.title} />
+          <Flipbook pages={brochure.pages} pdfUrl={brochure.pdfUrl} title={`${property.address} Brochure`} />
           <p className="pg-prop-brochure-back">
             <Link href={propertyPath(slug)}>← Back to {property.address}</Link>
           </p>

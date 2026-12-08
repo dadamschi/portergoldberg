@@ -7,7 +7,7 @@
  * - 1658 N. Burling: full content from scripts/property-sites/1658-n-burling.json
  *   (image assets are already uploaded to the production dataset).
  * - 2481 N. Milwaukee and 1604 N. Hermitage: enabled with listing data already in Sanity only.
- * - A brochure flip book is linked when a flipbook document `flipbook-<slug>-brochure` exists.
+ * - Brochure flip books live on the listing (`brochure` field); add them in Studio's Brochure tab.
  *
  * Usage:
  *   npx tsx scripts/populate-property-sites.ts --dry-run
@@ -84,20 +84,12 @@ async function main() {
     }
 
     const content = loadContent(seed)
-    const brochureId = `flipbook-${seed.slug}-brochure`
-    const brochureExists = await client.fetch<boolean>(`defined(*[_type == "flipbook" && _id == $id][0]._id)`, {
-      id: brochureId,
-    })
-
     const patch = client
       .patch(seed.listingId)
       .setIfMissing({ slug: { _type: 'slug', current: seed.slug } })
       .setIfMissing({ propertySite: content })
-    if (brochureExists) {
-      patch.setIfMissing({ 'propertySite.brochure': { _type: 'reference', _ref: brochureId } })
-    }
 
-    console.log(`${listing.address}: slug ${seed.slug}, ${Object.keys(content).length} fields, brochure ${brochureExists ? brochureId : 'none'}`)
+    console.log(`${listing.address}: slug ${seed.slug}, ${Object.keys(content).length} fields`)
     if (dryRun) continue
     await patch.commit({ autoGenerateArrayKeys: true })
     console.log(`  patched ${seed.listingId}`)
