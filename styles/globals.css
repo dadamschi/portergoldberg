@@ -7660,7 +7660,7 @@ ul {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(34, 37, 43, 0.88) 0%, rgba(34, 37, 43, 0.72) 45%, rgba(34, 37, 43, 0.4) 75%, rgba(34, 37, 43, 0.2) 100%);
+  background: linear-gradient(180deg, rgba(28, 30, 35, 0.92) 0%, rgba(28, 30, 35, 0.85) 50%, rgba(28, 30, 35, 0.78) 80%, rgba(28, 30, 35, 0.6) 100%);
 }
 
 .pg-prop-tag {
@@ -7678,6 +7678,7 @@ ul {
 .pg-prop-hero-in {
   position: relative;
   z-index: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 18px rgba(0, 0, 0, 0.35);
   padding: clamp(28px, 3.5vw, 48px) max(5vw, 18px) clamp(28px, 3vw, 44px);
   max-width: 1340px;
   width: 100%;
@@ -7734,7 +7735,7 @@ ul {
 
 .pg-prop-facts div {
   font-size: 14px;
-  color: #D8D2C5;
+  color: #ECE7DD;
 }
 
 .pg-prop-facts b {
@@ -8374,7 +8375,7 @@ ul {
   }
 
   .pg-prop-hero-media::after {
-    background: linear-gradient(180deg, rgba(34, 37, 43, 0.9) 0%, rgba(34, 37, 43, 0.78) 55%, rgba(34, 37, 43, 0.35) 85%, rgba(34, 37, 43, 0.15) 100%);
+    background: linear-gradient(180deg, rgba(28, 30, 35, 0.92) 0%, rgba(28, 30, 35, 0.86) 60%, rgba(28, 30, 35, 0.8) 100%);
   }
 
   .pg-prop-hero-in {
