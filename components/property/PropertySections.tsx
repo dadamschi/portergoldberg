@@ -138,7 +138,7 @@ export function PropertyIntro({ property }: SectionProps) {
   const [lead, ...rest] = introParagraphs ?? []
 
   return (
-    <section className="pg-prop-band">
+    <section className="pg-prop-band pg-prop-band--plain">
       <div className="pg-prop-wrap pg-prop-intro">
         <div>
           {introHeading && <h2>{introHeading}</h2>}
@@ -204,7 +204,7 @@ export function PropertyFloorPlans({ property }: SectionProps) {
   const units = property.site.units?.filter((u) => u.floorPlan?.asset || u.dimensions?.length)
   if (!units?.length) return null
   return (
-    <section className="pg-prop-band" id="plans">
+    <section className="pg-prop-band pg-prop-band--plain" id="plans">
       <div className="pg-prop-wrap">
         <h2>Floor Plans</h2>
         <FloorPlanViewer units={units} note={property.site.floorPlanNote} />
@@ -243,10 +243,11 @@ export function PropertyGallery({ property }: SectionProps) {
   const { gallery, galleryHeading, galleryIntro, galleryNote } = property.site
   if (!gallery?.length) return null
   return (
-    <section className="pg-prop-band" id="design">
+    <section className="pg-prop-band pg-prop-band--plain" id="design">
       <div className="pg-prop-wrap">
         <h2>{galleryHeading || 'Gallery'}</h2>
         {galleryIntro && <p className="pg-prop-lede">{galleryIntro}</p>}
+        <div className="pg-prop-mosaic-frame">
         <div className="pg-prop-mosaic">
           {gallery.map((image) => {
             const portrait = isPortrait(image)
@@ -264,6 +265,7 @@ export function PropertyGallery({ property }: SectionProps) {
             )
           })}
         </div>
+        </div>
         {galleryNote && <p className="pg-prop-note">{galleryNote}</p>}
       </div>
     </section>
@@ -274,7 +276,7 @@ export function PropertyDeveloperProjects({ property }: SectionProps) {
   const projects = property.developerProjects
   if (!projects?.length) return null
   return (
-    <section className="pg-prop-band" id="craftsmanship">
+    <section className="pg-prop-band pg-prop-band--plain" id="craftsmanship">
       <div className="pg-prop-wrap">
         <DeveloperGallery
           heading={
@@ -388,7 +390,7 @@ export function PropertyDeveloper({ property }: SectionProps) {
   const { developerName, developerBio, developerQuote, developerQuoteAttribution } = property.site
   if (!developerName || (!developerBio?.length && !developerQuote)) return null
   return (
-    <section className="pg-prop-band" id="developer">
+    <section className="pg-prop-band pg-prop-band--plain" id="developer">
       <div className="pg-prop-wrap pg-prop-dev">
         <div>
           <h2>{developerName}</h2>
