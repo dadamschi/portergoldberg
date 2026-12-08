@@ -7636,14 +7636,19 @@ ul {
   color: var(--pg-prop-gold-l);
 }
 
+/* Mobile tabs are hidden on desktop (see max-width: 768px block) */
+.pg-prop-sectabs {
+  display: none;
+}
+
 /* Hero */
 .pg-prop-hero {
   position: relative;
   min-height: min(calc(100svh - 80px - var(--pg-prop-nav-h)), 820px);
   display: grid;
-  align-items: end;
+  align-items: start;
   color: #fff;
-  background: #0B1527;
+  background: #2A2E35;
 }
 
 .pg-prop-hero-media {
@@ -7655,13 +7660,13 @@ ul {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(8, 16, 32, 0) 35%, rgba(8, 16, 32, 0.55) 70%, rgba(8, 16, 32, 0.85));
+  background: linear-gradient(180deg, rgba(34, 37, 43, 0.88) 0%, rgba(34, 37, 43, 0.7) 32%, rgba(34, 37, 43, 0.25) 62%, rgba(34, 37, 43, 0) 80%);
 }
 
 .pg-prop-tag {
   position: absolute;
-  z-index: 1;
-  top: 16px;
+  z-index: 2;
+  bottom: 16px;
   right: 18px;
   font-size: 12px;
   color: #E6E2D8;
@@ -7673,14 +7678,26 @@ ul {
 .pg-prop-hero-in {
   position: relative;
   z-index: 1;
-  padding: 120px max(5vw, 18px) clamp(36px, 6vw, 72px);
+  padding: clamp(28px, 4vw, 56px) max(5vw, 18px) clamp(36px, 6vw, 72px);
   max-width: 1340px;
   width: 100%;
   margin: 0 auto;
 }
 
+.pg-prop-hero-status {
+  display: inline-block;
+  margin: 0 0 14px !important;
+  padding: 5px 12px;
+  font: 600 12px/1.2 var(--pg-prop-sans), sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(156, 123, 76, 0.9);
+  border-radius: 2px;
+}
+
 .pg-prop .pg-prop-hero h1 {
-  font-size: clamp(56px, 10vw, 124px);
+  font-size: clamp(56px, 8vw, 108px);
   font-weight: 400;
   letter-spacing: 0.01em;
   color: #fff;
@@ -8353,31 +8370,99 @@ ul {
   }
 
   .pg-prop-hero {
-    display: block;
-    min-height: 0;
-  }
-
-  .pg-prop-hero-media {
-    position: relative;
-    inset: auto;
-    aspect-ratio: var(--pg-prop-hero-ratio, 4 / 3);
+    min-height: min(calc(100svh - 80px - var(--pg-prop-nav-h)), 560px);
   }
 
   .pg-prop-hero-media::after {
-    display: none;
+    background: linear-gradient(180deg, rgba(34, 37, 43, 0.9) 0%, rgba(34, 37, 43, 0.78) 55%, rgba(34, 37, 43, 0.35) 85%, rgba(34, 37, 43, 0.15) 100%);
   }
 
   .pg-prop-hero-in {
-    padding-top: 26px;
-    padding-bottom: 34px;
+    padding: 22px 18px 56px;
+  }
+
+  .pg-prop-hero-status {
+    margin-bottom: 10px !important;
+    font-size: 11px;
   }
 
   .pg-prop .pg-prop-hero h1 {
-    font-size: clamp(52px, 16vw, 76px);
+    font-size: clamp(44px, 13vw, 60px);
+  }
+
+  .pg-prop-hero-loc {
+    margin-top: 10px !important;
+    font-size: 15px;
+  }
+
+  .pg-prop-hero-tagline {
+    font-size: 18px;
   }
 
   .pg-prop-facts {
-    gap: 14px 24px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+
+  .pg-prop-facts div {
+    font-size: 13px;
+  }
+
+  .pg-prop-facts b {
+    font-size: 21px;
+  }
+
+  /* Tabs replace the anchor links; only the active panel shows */
+  .pg-prop-nav-links {
+    display: none !important;
+  }
+
+  .pg-prop-sectabs {
+    display: flex;
+    width: 100%;
+    overflow-x: auto;
+    gap: 6px;
+    padding: 8px 0;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pg-prop-sectabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pg-prop-sectabs button,
+  .pg-prop-sectabs-link {
+    flex: none;
+    min-height: 38px;
+    padding: 0 14px;
+    border: 1px solid rgba(200, 174, 133, 0.5);
+    border-radius: 19px;
+    background: transparent;
+    color: #E6E2D8 !important;
+    font: 500 14px/36px var(--pg-prop-sans), sans-serif;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .pg-prop-sectabs button[aria-selected="true"] {
+    background: var(--pg-prop-gold-l);
+    border-color: var(--pg-prop-gold-l);
+    color: var(--pg-prop-navy) !important;
+  }
+
+  .pg-prop-sectabs button:focus-visible,
+  .pg-prop-sectabs-link:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+
+  .pg-prop-panel:not([data-active]) {
+    display: none;
   }
 
   .pg-prop-mosaic {
