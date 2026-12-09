@@ -1,29 +1,29 @@
 /**
  * Server-only: reads unit floor plan images with a vision model.
  *
- * Every model-specific detail (endpoint, model, prompt, reply parsing, error mapping) is in this file,
- * behind readFloorPlan(). Today it calls the dedicated Hermes "vision" profile
- * (HERMES_VISION_URL + HERMES_API_KEY), sending each plan as a base64 JPEG data URL
- * (the provider rejects plain image URLs).
+ * Every model-specific detail (model, prompt, reply parsing, error mapping) is in this file, behind
+ * readFloorPlan(). It calls Gemini Flash through the Vercel AI Gateway with the AI SDK. Auth: Vercel OIDC
+ * on deployments; AI_GATEWAY_API_KEY for local development.
+ * (The Hermes vision profile was tried first: 76-133s per plan, 3-4 of 11 sizes right, and Cloudflare 524s.)
  */
 
-import { HermesError, hermesChatCompletion, type HermesContentPart, type HermesProfile } from '@/lib/hermes'
-import { hermesProviderError, trimReply } from '@/lib/hermes-reply'
+import { generateText, jsonSchema, NoObjectGeneratedError, Output } from 'ai'
+import { trimReply } from '@/lib/hermes-reply'
 import {
   FloorPlanReadError,
   MAX_FLOOR_PLAN_IMAGES,
   parseFloorPlanReading,
   type FloorPlanReadResult,
+  type FloorPlanUsage,
 } from '@/lib/floor-plan-reading'
 
-const HERMES_VISION: HermesProfile = {
-  urlEnv: 'HERMES_VISION_URL',
-  model: 'vision',
-  displayName: 'The Hermes vision model',
-  // Agent runs have taken 60-75s; the route's maxDuration is 300s.
-  timeoutMs: 240_000,
-}
-const CANNOT_READ = "The Hermes vision model couldn't read the floor plan image"
+/** Must be an id from https://ai-gateway.vercel.sh/v1/models with the "vision" and "structured-output" tags. */
+const MODEL = 'google/gemini-2.5-flash'
+/** USD per token from the Gateway model list (2026-12-08), used only to show an estimate. */
+const PRICE_PER_INPUT_TOKEN = 0.0000003
+const PRICE_PER_OUTPUT_TOKEN = 0.0000025
+const TIMEOUT_MS = 120_000
+const CANNOT_READ = "Gemini couldn't read the floor plan"
 const IMAGE_WIDTH = 2000
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
@@ -42,7 +42,7 @@ export function floorPlanImageUrl(assetId: string): string {
   return `https://cdn.sanity.io/images/${projectId}/${dataset}/${hash}-${dims}.${ext}?fit=max&w=${IMAGE_WIDTH}&fm=jpg&q=85`
 }
 
-async function fetchImageDataUrl(image: FloorPlanImage, signal: AbortSignal): Promise<string> {
+async function fetchImage(image: FloorPlanImage, signal: AbortSignal): Promise<Buffer> {
   let res: Response
   try {
     res = await fetch(floorPlanImageUrl(image.assetId), { signal })
@@ -65,11 +65,11 @@ async function fetchImageDataUrl(image: FloorPlanImage, signal: AbortSignal): Pr
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) {
     throw new FloorPlanReadError(`The "${image.label}" floor plan image is ${bytes.byteLength} bytes, which is not usable`, 502, 'image_fetch_failed')
   }
-  return `data:image/jpeg;base64,${bytes.toString('base64')}`
+  return bytes
 }
 
 const SYSTEM_PROMPT = `You read residential floor plan images for a Chicago real estate website.
-Do not use any tools. Look only at the attached images and reply with ONE JSON object and nothing else: no prose, no markdown.
+Look only at the attached images. Read every printed label and dimension carefully; small digits are easy to misread, so check each one.
 
 JSON shape (every key required, every value a string unless noted):
 {
@@ -88,37 +88,30 @@ Rooms: every room or outdoor space with printed dimensions, in plan order (lower
 Sizes: width × depth as printed, in feet with the prime ′ and times × characters, e.g. "16′ × 20′"; keep inches when printed, e.g. "11′4″ × 12′".
 Never guess values that are not on the plans: use "" and explain in notes.`
 
-/** Parses the model's text reply. Exported for tests. Throws FloorPlanReadError with the reply shown. */
-export function parseFloorPlanReply(text: string): FloorPlanReadResult {
-  const provider = hermesProviderError(text)
-  if (provider) {
-    if (provider.status === 429) {
-      throw new FloorPlanReadError(`The Hermes vision model is rate limited right now. It replied: "${provider.message}"`, 429, 'rate_limited')
-    }
-    throw new FloorPlanReadError(`${CANNOT_READ}. The provider returned an error: "${provider.message}"`, 502, 'upstream_error')
-  }
+const STRING = { type: 'string' } as const
+const READING_SCHEMA = jsonSchema<Record<string, unknown>>({
+  type: 'object',
+  properties: {
+    canReadImages: { type: 'boolean' },
+    residenceType: STRING,
+    beds: STRING,
+    baths: STRING,
+    levels: STRING,
+    summary: STRING,
+    interiorSqft: STRING,
+    rooms: {
+      type: 'array',
+      items: { type: 'object', properties: { room: STRING, size: STRING }, required: ['room', 'size'] },
+    },
+    notes: STRING,
+  },
+  required: ['canReadImages', 'residenceType', 'beds', 'baths', 'levels', 'summary', 'interiorSqft', 'rooms', 'notes'],
+})
 
-  // One JSON object, optionally wrapped in a single ```json fence.
-  const fenced = /^```(?:json)?\s*\n([\s\S]*)\n```$/.exec(text.trim())
-  const body = fenced ? fenced[1] : text.trim()
-  let json: unknown
-  try {
-    json = JSON.parse(body)
-  } catch {
-    throw new FloorPlanReadError(`${CANNOT_READ}. It replied: "${trimReply(text) || '(empty reply)'}"`, 502, 'invalid_model_output')
-  }
-  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
-    throw new FloorPlanReadError(`${CANNOT_READ}. It replied: "${trimReply(text)}"`, 502, 'invalid_model_output')
-  }
-
-  const { canReadImages, error, ...reading } = json as Record<string, unknown>
-  if (error !== undefined) {
-    throw new FloorPlanReadError(`${CANNOT_READ}. It replied: ${trimReply(JSON.stringify(error))}`, 422, 'model_cannot_read')
-  }
-  if (typeof canReadImages !== 'boolean') {
-    throw new FloorPlanReadError(`${CANNOT_READ}. Its answer was missing "canReadImages": "${trimReply(text)}"`, 502, 'invalid_model_output')
-  }
-  if (!canReadImages) {
+/** Validates the model's structured output. Exported for tests. Throws FloorPlanReadError with the output shown. */
+export function parseFloorPlanOutput(output: Record<string, unknown>): FloorPlanReadResult {
+  const { canReadImages, ...reading } = output
+  if (canReadImages === false) {
     const notes = typeof reading.notes === 'string' && reading.notes.trim() ? reading.notes.trim() : 'no reason given'
     throw new FloorPlanReadError(`${CANNOT_READ}: ${trimReply(notes)}`, 422, 'model_cannot_read')
   }
@@ -126,23 +119,38 @@ export function parseFloorPlanReply(text: string): FloorPlanReadResult {
     return parseFloorPlanReading(reading)
   } catch (problem) {
     throw new FloorPlanReadError(
-      `${CANNOT_READ}: ${problem instanceof Error ? problem.message : String(problem)}. It replied: "${trimReply(text, 300)}"`,
+      `${CANNOT_READ}: ${problem instanceof Error ? problem.message : String(problem)}. It replied: "${trimReply(JSON.stringify(output), 300)}"`,
       502,
       'invalid_model_output'
     )
   }
 }
 
-/** Text content of a non-streaming chat completion. */
-function replyText(json: unknown): string {
-  if (typeof json !== 'object' || json === null || !('choices' in json) || !Array.isArray(json.choices)) {
-    throw new FloorPlanReadError(`${CANNOT_READ}: the response had no choices`, 502, 'invalid_model_output')
+function statusOf(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) return undefined
+  if ('statusCode' in error && typeof error.statusCode === 'number') return error.statusCode
+  if ('status' in error && typeof error.status === 'number') return error.status
+  return undefined
+}
+
+function toReadError(error: unknown, signal: AbortSignal): FloorPlanReadError {
+  if (error instanceof FloorPlanReadError) return error
+  const message = error instanceof Error ? error.message : String(error)
+  if (NoObjectGeneratedError.isInstance(error)) {
+    return new FloorPlanReadError(`${CANNOT_READ}: it did not return a reading. It replied: "${trimReply(error.text ?? '')}"`, 502, 'invalid_model_output')
   }
-  const choice: unknown = json.choices[0]
-  const message = typeof choice === 'object' && choice !== null && 'message' in choice ? choice.message : null
-  const content = typeof message === 'object' && message !== null && 'content' in message ? message.content : null
-  if (typeof content !== 'string') throw new FloorPlanReadError(`${CANNOT_READ}: the response had no text`, 502, 'invalid_model_output')
-  return content
+  if (signal.aborted) return new FloorPlanReadError(`${CANNOT_READ}: it took longer than ${TIMEOUT_MS / 1000}s`, 504, 'upstream_unavailable')
+  const status = statusOf(error)
+  if (status === 401 || status === 403 || /authenticat|api key|oidc/i.test(message)) {
+    return new FloorPlanReadError(
+      `The Vercel AI Gateway rejected the request (${message}). Deployments use Vercel OIDC; locally set AI_GATEWAY_API_KEY.`,
+      500,
+      'not_configured'
+    )
+  }
+  if (status === 429) return new FloorPlanReadError(`The AI Gateway is rate limiting requests: ${message}`, 429, 'rate_limited')
+  if (status === 402) return new FloorPlanReadError(`The AI Gateway has no credits left: ${message}`, 502, 'upstream_error')
+  return new FloorPlanReadError(`${CANNOT_READ}: ${message}`, 502, 'upstream_error')
 }
 
 /**
@@ -154,47 +162,52 @@ export async function readFloorPlan(input: {
   unitKey: string
   images: FloorPlanImage[]
   signal: AbortSignal
-}): Promise<FloorPlanReadResult> {
-  const { images, signal } = input
+}): Promise<FloorPlanReadResult & { usage: FloorPlanUsage }> {
+  const { images } = input
   if (images.length === 0) throw new FloorPlanReadError('The unit has no floor plan image', 400, 'bad_request')
   if (images.length > MAX_FLOOR_PLAN_IMAGES) {
     throw new FloorPlanReadError(`At most ${MAX_FLOOR_PLAN_IMAGES} floor plan images can be read at once`, 400, 'bad_request')
   }
+  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(TIMEOUT_MS)])
+  const started = Date.now()
 
-  const dataUrls = await Promise.all(images.map((image) => fetchImageDataUrl(image, signal)))
-  const content: HermesContentPart[] = [
-    {
-      type: 'text',
-      text: `Read this unit's floor plan${images.length > 1 ? `s (${images.length} images, labelled below)` : ''}. Reply with the JSON object only.`,
-    },
-    ...images.flatMap((image, i): HermesContentPart[] => [
-      { type: 'text', text: `Image ${i + 1}: ${image.label}` },
-      { type: 'image_url', image_url: { url: dataUrls[i] } },
-    ]),
-  ]
-
-  let res: Response
   try {
-    res = await hermesChatCompletion(HERMES_VISION, {
+    const bytes = await Promise.all(images.map((image) => fetchImage(image, signal)))
+    const result = await generateText({
+      model: MODEL,
+      system: SYSTEM_PROMPT,
+      output: Output.object({ schema: READING_SCHEMA }),
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `Read this unit's floor plan${images.length > 1 ? `s (${images.length} images, labelled below)` : ''}.`,
+            },
+            ...images.flatMap((image, i) => [
+              { type: 'text' as const, text: `Image ${i + 1}: ${image.label}` },
+              { type: 'file' as const, mediaType: 'image/jpeg', data: bytes[i] },
+            ]),
+          ],
+        },
       ],
-      // Unique per request so no conversation history carries over between reads.
-      sessionKey: `floorplan:${input.listingId}:${input.unitKey}:${Date.now()}`,
-      stream: false,
-      signal,
+      abortSignal: signal,
+      providerOptions: { gateway: { tags: ['floor-plan-reader'] } },
     })
-  } catch (error) {
-    if (error instanceof HermesError) throw new FloorPlanReadError(error.message, error.status, error.code)
-    throw error
-  }
 
-  let json: unknown
-  try {
-    json = await res.json()
-  } catch {
-    throw new FloorPlanReadError(`${CANNOT_READ}: the response was not JSON`, 502, 'invalid_model_output')
+    const inputTokens = result.usage.inputTokens ?? 0
+    const outputTokens = result.usage.outputTokens ?? 0
+    const usage: FloorPlanUsage = {
+      model: MODEL,
+      seconds: Math.round((Date.now() - started) / 100) / 10,
+      inputTokens,
+      outputTokens,
+      estimatedCostUsd: inputTokens * PRICE_PER_INPUT_TOKEN + outputTokens * PRICE_PER_OUTPUT_TOKEN,
+    }
+    console.info(`Floor plan read (${input.listingId}/${input.unitKey}):`, JSON.stringify(usage), JSON.stringify(result.providerMetadata?.gateway ?? {}))
+    return { ...parseFloorPlanOutput(result.output), usage }
+  } catch (error) {
+    throw toReadError(error, signal)
   }
-  return parseFloorPlanReply(replyText(json))
 }

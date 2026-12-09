@@ -25,7 +25,7 @@ export class HermesError extends Error {
 
 export type HermesProfile = {
   /** Env var holding the profile's base URL, e.g. https://hermes-api.example.com/p/interview */
-  urlEnv: 'HERMES_LISTING_API_URL' | 'HERMES_VISION_URL'
+  urlEnv: 'HERMES_LISTING_API_URL'
   model: string
   /** For error messages, e.g. "The interview assistant" */
   displayName: string

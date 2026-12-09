@@ -28,6 +28,18 @@ export type FloorPlanReading = {
 
 export type FloorPlanReadResult = { reading: FloorPlanReading; warnings: string[] }
 
+/** What one reading cost; estimatedCostUsd is tokens × the Gateway's list price. */
+export type FloorPlanUsage = { model: string; seconds: number; inputTokens: number; outputTokens: number; estimatedCostUsd: number }
+
+export function parseFloorPlanUsage(raw: unknown): FloorPlanUsage {
+  if (!isRecord(raw)) throw new Error('The floor plan response was missing usage')
+  const { model, seconds, inputTokens, outputTokens, estimatedCostUsd } = raw
+  if (typeof model !== 'string' || [seconds, inputTokens, outputTokens, estimatedCostUsd].some((n) => typeof n !== 'number')) {
+    throw new Error('The floor plan response had malformed usage')
+  }
+  return { model, seconds: seconds as number, inputTokens: inputTokens as number, outputTokens: outputTokens as number, estimatedCostUsd: estimatedCostUsd as number }
+}
+
 export type FloorPlanReadErrorCode =
   | 'bad_request'
   | 'not_configured'

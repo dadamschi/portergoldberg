@@ -300,7 +300,7 @@ Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (sho
 | `/api/listings/images` | POST | Listing editor image upload to Sanity (session required) |
 | `/api/listings/files` | POST | Listing editor brochure PDF upload to Sanity, max 4MB (session required) |
 | `/api/listings/[id]/interview` | POST | Listing interview assistant, streams the Hermes chat (`HERMES_LISTING_API_URL`, `HERMES_API_KEY`; session required) |
-| `/api/listings/[id]/floor-plan` | POST | Reads a unit's floor plans with the Hermes vision profile (`HERMES_VISION_URL`, `lib/floor-plan-reader.ts`; session required) |
+| `/api/listings/[id]/floor-plan` | POST | Reads a unit's floor plans with Gemini on the Vercel AI Gateway (`lib/floor-plan-reader.ts`; OIDC on Vercel, `AI_GATEWAY_API_KEY` locally; session required) |
 
 ## SEO & Schema Markup
 

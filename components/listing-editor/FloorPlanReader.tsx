@@ -7,13 +7,15 @@ import {
   floorPlanOverwrites,
   parseFloorPlanReading,
   type FloorPlanReadResult,
+  type FloorPlanUsage,
+  parseFloorPlanUsage,
 } from '@/lib/floor-plan-reading'
 
 type State =
   | { kind: 'idle' }
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'result'; result: FloorPlanReadResult }
+  | { kind: 'result'; result: FloorPlanReadResult; usage: FloorPlanUsage }
 
 /** The plans sent to the reader: the main floor plan, then the extra plans with their labels. */
 function unitPlans(unit: UnitRow) {
@@ -49,8 +51,10 @@ export function FloorPlanReader({ listingId, unit, onApply }: { listingId: strin
         const message = typeof data === 'object' && data !== null && 'error' in data ? data.error : null
         throw new Error(typeof message === 'string' ? message : `Reading the floor plan failed (HTTP ${res.status})`)
       }
-      if (typeof data !== 'object' || data === null || !('reading' in data)) throw new Error('The floor plan response was missing the reading')
-      setState({ kind: 'result', result: parseFloorPlanReading(data.reading) })
+      if (typeof data !== 'object' || data === null || !('reading' in data) || !('usage' in data)) {
+        throw new Error('The floor plan response was missing the reading')
+      }
+      setState({ kind: 'result', result: parseFloorPlanReading(data.reading), usage: parseFloorPlanUsage(data.usage) })
     } catch (error) {
       if (controller.signal.aborted) return
       setState({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -68,7 +72,7 @@ export function FloorPlanReader({ listingId, unit, onApply }: { listingId: strin
     <div className="pg-le-fpr" data-testid="floor-plan-reader">
       <div className="pg-le-row">
         <button type="button" className="pg-le-btn pg-le-btn--sm" onClick={read} disabled={state.kind === 'loading'} aria-describedby={`${id}-hint`}>
-          {state.kind === 'loading' ? 'Reading floor plan… this can take a minute' : state.kind === 'result' ? 'Read floor plan again' : 'Read floor plan'}
+          {state.kind === 'loading' ? 'Reading floor plan… usually under a minute' : state.kind === 'result' ? 'Read floor plan again' : 'Read floor plan'}
         </button>
         {state.kind === 'loading' && (
           <button type="button" className="pg-le-btn pg-le-btn--sm" onClick={cancel}>
@@ -91,6 +95,7 @@ export function FloorPlanReader({ listingId, unit, onApply }: { listingId: strin
         <FloorPlanPreview
           unit={unit}
           result={state.result}
+          usage={state.usage}
           onApply={() => {
             onApply(applyFloorPlanReading(unit, state.result.reading))
             setState({ kind: 'idle' })
@@ -105,11 +110,13 @@ export function FloorPlanReader({ listingId, unit, onApply }: { listingId: strin
 function FloorPlanPreview({
   unit,
   result,
+  usage,
   onApply,
   onDiscard,
 }: {
   unit: UnitRow
   result: FloorPlanReadResult
+  usage: FloorPlanUsage
   onApply: () => void
   onDiscard: () => void
 }) {
@@ -185,6 +192,10 @@ function FloorPlanPreview({
           Discard
         </button>
         <span className="pg-le-hint">Applied values are saved with the editor&apos;s Save button.</span>
+        <span className="pg-le-hint" data-testid="floor-plan-usage">
+          Read by {usage.model} in {usage.seconds}s · {(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens · about $
+          {usage.estimatedCostUsd.toFixed(4)}
+        </span>
       </div>
     </div>
   )
