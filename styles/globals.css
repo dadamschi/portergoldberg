@@ -10027,3 +10027,341 @@ ul {
   font: inherit;
   font-size: 15px;
 }
+
+/* -----------------------------------------------------------------------------
+   Listing editor: interview assistant panel and floor plan reader
+   ----------------------------------------------------------------------------- */
+
+.pg-le-container--wide {
+  max-width: 1400px;
+}
+
+.pg-le-workspace {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  /* Room for the site-wide "Let's Connect" tab on the right edge */
+  padding-right: 36px;
+}
+
+.pg-le-workspace > .pg-le-form {
+  flex: 1;
+  min-width: 0;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.pg-le-btn--primary {
+  background: var(--pg-navy);
+  color: var(--pg-white);
+}
+
+.pg-le-btn--primary:hover:not(:disabled) {
+  background: var(--pg-charcoal);
+}
+
+.pg-le-ai {
+  flex: none;
+  position: sticky;
+  /* Below the fixed 80px site nav */
+  top: 96px;
+  z-index: 30;
+}
+
+.pg-le-ai--open {
+  width: 400px;
+}
+
+.pg-le-ai-toggle {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--pg-navy);
+  background: var(--pg-navy);
+  color: var(--pg-white);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  writing-mode: vertical-rl;
+}
+
+.pg-le-ai--open .pg-le-ai-toggle {
+  display: none;
+}
+
+.pg-le-ai-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 112px);
+  padding: 12px;
+  border: 1px solid var(--pg-border-light);
+  border-top: 3px solid var(--pg-navy);
+  background: var(--pg-white);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+}
+
+.pg-le-ai-body[hidden] {
+  display: none;
+}
+
+.pg-le-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--pg-navy);
+}
+
+.pg-le-ai-progress {
+  margin: 0;
+  font-size: 13px;
+  color: var(--pg-mid);
+}
+
+.pg-le-ai-messages {
+  flex: 1;
+  min-height: 160px;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pg-le-ai-empty {
+  font-size: 14px;
+  color: var(--pg-mid);
+}
+
+.pg-le-ai-msg {
+  max-width: 92%;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.pg-le-ai-msg p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pg-le-ai-msg--user {
+  align-self: flex-end;
+  background: var(--pg-navy);
+  color: var(--pg-white);
+}
+
+.pg-le-ai-msg--assistant {
+  align-self: flex-start;
+  background: var(--pg-cream);
+  color: var(--pg-charcoal);
+}
+
+.pg-le-ai-patch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pg-border-light);
+}
+
+.pg-le-ai-changes {
+  width: 100%;
+  margin: 0;
+}
+
+.pg-le-ai-changes > div {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--pg-border-light);
+}
+
+.pg-le-ai-changes dt {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pg-le-ai-changes dd {
+  margin: 2px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pg-le-ai-before {
+  color: var(--pg-mid);
+  text-decoration: line-through;
+}
+
+.pg-le-ai-after {
+  color: #2c6e1f;
+  font-weight: 600;
+}
+
+.pg-le-ai-problems {
+  font-size: 13px;
+  color: #8a5a00;
+}
+
+.pg-le-ai-problems ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+
+.pg-le-ai-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  border-left: 4px solid #c28a00;
+  background: #fff3cd;
+}
+
+.pg-le-ai-notice--error {
+  border-left-color: #b3261e;
+  background: #fdecea;
+}
+
+.pg-le-ai-dismiss {
+  border: 0;
+  background: none;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.pg-le-ai-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pg-le-fpr {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pg-le-fpr-alert {
+  margin-bottom: 0;
+}
+
+.pg-le-fpr-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed var(--pg-navy);
+  background: var(--pg-cream);
+}
+
+.pg-le-fpr-sub {
+  margin: 0;
+  color: var(--pg-gold);
+  font-weight: 700;
+}
+
+.pg-le-fpr-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.pg-le-fpr-facts dt {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pg-mid);
+}
+
+.pg-le-fpr-facts dd {
+  margin: 0;
+}
+
+.pg-le-fpr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  background: var(--pg-white);
+}
+
+.pg-le-fpr-table th,
+.pg-le-fpr-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--pg-border-light);
+  text-align: left;
+}
+
+.pg-le-fpr-table td:last-child {
+  white-space: nowrap;
+}
+
+.pg-le-fpr-overwrites {
+  font-size: 14px;
+}
+
+.pg-le-fpr-overwrites ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+
+@media (max-width: 1100px) {
+  .pg-le-ai--open {
+    width: 340px;
+  }
+}
+
+@media (max-width: 768px) {
+  .pg-le-workspace {
+    flex-direction: column;
+    align-items: stretch;
+    padding-right: 0;
+  }
+
+  .pg-le-ai {
+    order: -1;
+    position: static;
+    /* A z-index on a flex item would trap the fixed drawer in its stacking context */
+    z-index: auto;
+  }
+
+  .pg-le-ai--open {
+    width: auto;
+  }
+
+  .pg-le-ai-toggle {
+    width: 100%;
+    writing-mode: horizontal-tb;
+  }
+
+  /* Open on a phone: a bottom drawer over the form */
+  .pg-le-ai-body {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    /* Above the site-wide "Let's Connect" tab (z-index 200) */
+    z-index: 210;
+    height: 85vh;
+    height: 85dvh;
+    max-height: none;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18);
+  }
+
+  .pg-le-ai-msg {
+    max-width: 100%;
+  }
+}

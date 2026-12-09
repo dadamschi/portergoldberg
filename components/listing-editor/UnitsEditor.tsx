@@ -1,7 +1,7 @@
 'use client'
 
 import { PROPERTY_UNIT_STATUSES, isPropertyUnitStatus } from '@/lib/property-sections'
-import { newKey, type EditorImage, type UnitRow } from '@/lib/listing-editor'
+import { emptyUnit, newKey, type EditorImage, type UnitRow } from '@/lib/listing-editor'
 import {
   ImageField,
   ImageListField,
@@ -12,27 +12,7 @@ import {
   removeAt,
   replaceAt,
 } from './fields'
-
-function emptyUnit(): UnitRow {
-  return {
-    _key: newKey(),
-    name: '',
-    residenceType: '',
-    summary: '',
-    hidden: false,
-    status: '',
-    price: '',
-    beds: '',
-    baths: '',
-    interiorSqft: '',
-    outdoorSqft: '',
-    level: '',
-    floorPlan: null,
-    floorPlans: [],
-    photos: [],
-    dimensions: [],
-  }
-}
+import { FloorPlanReader } from './FloorPlanReader'
 
 /** A copy with fresh keys everywhere (images keep their assets). */
 function duplicateUnit(unit: UnitRow): UnitRow {
@@ -49,6 +29,7 @@ function duplicateUnit(unit: UnitRow): UnitRow {
 }
 
 function UnitEditor({
+  listingId,
   unit,
   index,
   count,
@@ -58,6 +39,7 @@ function UnitEditor({
   onDuplicate,
   onError,
 }: {
+  listingId: string
   unit: UnitRow
   index: number
   count: number
@@ -163,6 +145,7 @@ function UnitEditor({
 
           <div className="pg-le-field">
             <span className="pg-le-label">Room dimensions</span>
+            <FloorPlanReader listingId={listingId} unit={unit} onApply={onChange} />
             <ol className="pg-le-rows">
               {unit.dimensions.map((d, i) => (
                 <li key={d._key} className="pg-le-rowcard">
@@ -214,10 +197,12 @@ function UnitEditor({
 }
 
 export function UnitsEditor({
+  listingId,
   units,
   onChange,
   onError,
 }: {
+  listingId: string
   units: UnitRow[]
   onChange: (units: UnitRow[]) => void
   onError: (message: string) => void
@@ -232,6 +217,7 @@ export function UnitsEditor({
         {units.map((unit, i) => (
           <UnitEditor
             key={unit._key}
+            listingId={listingId}
             unit={unit}
             index={i}
             count={units.length}

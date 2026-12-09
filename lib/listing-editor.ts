@@ -197,6 +197,27 @@ export function emptyImage(assetId: string, url: string): EditorImage {
   return { _key: newKey(), assetId, url, alt: '', label: '', caption: '', credit: '' }
 }
 
+export function emptyUnit(): UnitRow {
+  return {
+    _key: newKey(),
+    name: '',
+    residenceType: '',
+    summary: '',
+    hidden: false,
+    status: '',
+    price: '',
+    beds: '',
+    baths: '',
+    interiorSqft: '',
+    outdoorSqft: '',
+    level: '',
+    floorPlan: null,
+    floorPlans: [],
+    photos: [],
+    dimensions: [],
+  }
+}
+
 /** Studio-like conditional visibility for the sold-only fields. */
 export function soldFieldsVisible(values: ListingFormValues) {
   const sold = values.statusType === 'sold'

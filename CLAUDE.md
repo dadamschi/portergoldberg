@@ -278,7 +278,7 @@ Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (sho
 ## Internal Tools Password & Listing Editor
 
 - **Shared password**: Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), `/internal/*` and the internal APIs are gated in `middleware.ts` by `lib/auth/client-tools.ts` (HMAC-signed cookie). Env: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET`. Server actions and upload routes also call `requireClientToolsSession()`.
-- **Listing editor**: `/client/listings` (index + "New listing", created hidden from every public query) and `/client/listings/[id]` (`components/listing-editor/*`, `lib/listing-editor.ts`, `lib/listing-editor-server.ts`). Saves patch only changed fields with `ifRevisionId`.
+- **Listing editor**: `/client/listings` (index + "New listing", created hidden from every public query) and `/client/listings/[id]` (`components/listing-editor/*`, `lib/listing-editor.ts`, `lib/listing-editor-server.ts`). Saves patch only changed fields with `ifRevisionId`. AI helpers (`ListingInterviewPanel`, `FloorPlanReader`) only change the draft form; Save still writes.
 - **Property website section visibility**: `propertySite.hiddenSections` (keys in `lib/property-sections.ts`, mirrored in `studio/schemas/listingPropertySite.js`). Units have `hidden`, `status`, price/beds/baths/sqft, `level`, extra `floorPlans` and `photos`.
 
 ## API Routes
@@ -299,6 +299,8 @@ Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (sho
 | `/api/hubspot/lists/[id]/contacts` | GET | Fetch contacts from specific HubSpot list |
 | `/api/listings/images` | POST | Listing editor image upload to Sanity (session required) |
 | `/api/listings/files` | POST | Listing editor brochure PDF upload to Sanity, max 4MB (session required) |
+| `/api/listings/[id]/interview` | POST | Listing interview assistant, streams the Hermes chat (`HERMES_LISTING_API_URL`, `HERMES_API_KEY`; session required) |
+| `/api/listings/[id]/floor-plan` | POST | Reads a unit's floor plans with the Hermes vision profile (`HERMES_VISION_URL`, `lib/floor-plan-reader.ts`; session required) |
 
 ## SEO & Schema Markup
 

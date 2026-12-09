@@ -34,7 +34,7 @@ export default async function EditListingPage({ params, searchParams }: Props) {
       </section>
 
       <section className="pg-le-section">
-        <div className="pg-le-container">
+        <div className="pg-le-container pg-le-container--wide">
           <p className="pg-le-row">
             <Link href="/client/listings" className="pg-le-row-link">
               &larr; All listings
