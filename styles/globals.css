@@ -10258,6 +10258,160 @@ ul {
   margin-bottom: 0;
 }
 
+/* "Read floor plan" waiting state: a plan that draws itself, gets measured and inspected (4.8s loop). */
+.pg-le-fpr-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 12px 12px;
+  border: 1px solid rgba(0, 0, 53, 0.12);
+  border-radius: 6px;
+  background: var(--pg-cream);
+}
+
+.pg-le-fpr-loader-art {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  overflow: visible;
+}
+
+.pg-le-fpr-grid line {
+  stroke: rgba(0, 0, 53, 0.06);
+  stroke-width: 0.5;
+}
+
+.pg-le-fpr-walls path {
+  fill: none;
+  stroke: var(--pg-navy);
+  stroke-width: 3;
+  stroke-linecap: square;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pg-fpr-draw 4.8s ease-in-out infinite both;
+}
+
+.pg-le-fpr-walls .pg-le-fpr-door {
+  stroke-width: 1;
+  stroke-dasharray: 1;
+}
+
+.pg-le-fpr-labels text,
+.pg-le-fpr-measure text {
+  font-family: inherit;
+  font-size: 8px;
+  text-anchor: middle;
+}
+
+.pg-le-fpr-labels text {
+  fill: rgba(0, 0, 53, 0.7);
+  opacity: 0;
+  animation: pg-fpr-pop 4.8s ease-in-out infinite both;
+  animation-delay: 0.4s;
+}
+
+.pg-le-fpr-measure path {
+  fill: none;
+  stroke: var(--pg-gold);
+  stroke-width: 1.2;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pg-fpr-measure 4.8s ease-out infinite both;
+}
+
+.pg-le-fpr-measure text {
+  fill: var(--pg-gold);
+  font-weight: 700;
+  opacity: 0;
+  animation: pg-fpr-pop 4.8s ease-in-out infinite both;
+  animation-delay: 0.9s;
+}
+
+.pg-le-fpr-loupe {
+  animation: pg-fpr-scan 4.8s ease-in-out infinite both;
+}
+
+.pg-le-fpr-loupe circle {
+  fill: rgba(168, 144, 78, 0.14);
+  stroke: var(--pg-gold);
+  stroke-width: 2;
+}
+
+.pg-le-fpr-loupe line {
+  stroke: var(--pg-gold);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+
+.pg-le-fpr-loader-msg {
+  margin: 4px 0 0;
+  min-height: 1.4em;
+  font-size: 0.95rem;
+  color: var(--pg-navy);
+  text-align: center;
+  animation: pg-fpr-fade 0.4s ease-out both;
+}
+
+.pg-le-fpr-loader-time {
+  margin: 0;
+  font-size: 0.8rem;
+  color: rgba(0, 0, 53, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pg-fpr-draw {
+  0% { stroke-dashoffset: 1; opacity: 1; }
+  35%, 88% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes pg-fpr-measure {
+  0%, 30% { stroke-dashoffset: 1; opacity: 1; }
+  50%, 88% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes pg-fpr-pop {
+  0%, 35% { opacity: 0; }
+  45%, 85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes pg-fpr-scan {
+  0%, 30% { transform: translate(70px, 50px); opacity: 0; }
+  40% { transform: translate(70px, 50px); opacity: 1; }
+  58% { transform: translate(170px, 58px); }
+  76% { transform: translate(170px, 112px); }
+  90% { transform: translate(70px, 108px); opacity: 1; }
+  100% { transform: translate(70px, 108px); opacity: 0; }
+}
+
+@keyframes pg-fpr-fade {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pg-le-fpr-walls path,
+  .pg-le-fpr-measure path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .pg-le-fpr-labels text,
+  .pg-le-fpr-measure text {
+    animation: none;
+    opacity: 1;
+  }
+  .pg-le-fpr-loupe {
+    animation: none;
+    transform: translate(170px, 58px);
+  }
+  .pg-le-fpr-loader-msg {
+    animation: none;
+  }
+}
+
 .pg-le-fpr-preview {
   display: flex;
   flex-direction: column;

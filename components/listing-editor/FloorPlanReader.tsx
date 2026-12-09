@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { FloorPlanLoader } from './FloorPlanLoader'
 import type { UnitRow } from '@/lib/listing-editor'
 import {
   applyFloorPlanReading,
@@ -72,7 +73,7 @@ export function FloorPlanReader({ listingId, unit, onApply }: { listingId: strin
     <div className="pg-le-fpr" data-testid="floor-plan-reader">
       <div className="pg-le-row">
         <button type="button" className="pg-le-btn pg-le-btn--sm" onClick={read} disabled={state.kind === 'loading'} aria-describedby={`${id}-hint`}>
-          {state.kind === 'loading' ? 'Reading floor plan… usually under a minute' : state.kind === 'result' ? 'Read floor plan again' : 'Read floor plan'}
+          {state.kind === 'loading' ? 'Reading floor plan…' : state.kind === 'result' ? 'Read floor plan again' : 'Read floor plan'}
         </button>
         {state.kind === 'loading' && (
           <button type="button" className="pg-le-btn pg-le-btn--sm" onClick={cancel}>
@@ -84,6 +85,8 @@ export function FloorPlanReader({ listingId, unit, onApply }: { listingId: strin
         Reads {plansCount === 1 ? 'the floor plan' : `all ${plansCount} floor plans`} into the room dimensions, residence type, summary,
         beds, baths and interior sq ft. You review it before anything changes.
       </p>
+
+      {state.kind === 'loading' && <FloorPlanLoader />}
 
       {state.kind === 'error' && (
         <div className="pg-le-alert pg-le-alert--warn pg-le-fpr-alert" role="alert">
