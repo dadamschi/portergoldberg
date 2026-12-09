@@ -326,7 +326,16 @@ function ChatBubble({
 
   return (
     <li className="pg-le-ai-msg pg-le-ai-msg--assistant" data-testid="assistant-message">
-      {visible ? <p>{visible}</p> : message.streaming ? <p className="pg-le-muted">Thinking…</p> : null}
+      {visible ? (
+        <p>{visible}</p>
+      ) : message.streaming ? (
+        <p className="pg-le-muted">Thinking…</p>
+      ) : patch && patch.missingPriorityFields.length > 0 ? (
+        // The model sometimes replies with only the patch block; keep the interview moving.
+        <p>
+          {patch.updates.length > 0 ? 'Got it. ' : ''}Next, what is the {fieldName(patch.missingPriorityFields[0]).toLowerCase()}?
+        </p>
+      ) : null}
       {message.error && <p className="pg-le-error-text">{message.error}</p>}
 
       {patch && (

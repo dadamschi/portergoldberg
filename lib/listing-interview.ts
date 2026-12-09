@@ -745,6 +745,7 @@ Rules:
    - "readyForCopy": true once the facts are complete enough to write the website copy (tagline, intro, SEO description).
    - Leave the block out when the message has no new facts. Never mention the block in your visible text.
 5. Write plain conversational text, no headings.
+6. Every reply MUST start with visible text: when you recorded facts, confirm them in a few words, then ask your next question. The listing_patch block always comes after that text, never on its own.
 
 Allowed update keys:
 ${fieldGuide()}

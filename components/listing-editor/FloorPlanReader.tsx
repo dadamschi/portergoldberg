@@ -120,6 +120,9 @@ function FloorPlanPreview({
   return (
     <div className="pg-le-fpr-preview" data-testid="floor-plan-preview">
       <p className="pg-le-fpr-sub">{subline}</p>
+      <p className="pg-le-error-text">
+        AI readings of small print are often wrong. Check every size against the floor plan before applying.
+      </p>
       <dl className="pg-le-fpr-facts">
         <div>
           <dt>Bedrooms</dt>
