@@ -77,8 +77,7 @@ JSON shape (every key required, every value a string unless noted):
   "residenceType": "Duplex Residence",   // or "Simplex Residence", "Penthouse"...; "" if unclear
   "beds": "3",                // bedrooms; "" if unclear
   "baths": "3.5",             // full baths plus 0.5 per powder room; "" if unclear
-  "levels": "two levels",     // "" for a single level
-  "summary": "3 bed · 3.5 bath · two levels",   // "<beds> bed · <baths> bath", plus " · <levels>" when more than one level
+  "drawings": [{ "name": "Lower level", "kind": "interior" }, { "name": "Garage roof deck", "kind": "outdoor" }],   // every separate drawing on the sheet(s)
   "interiorSqft": "2,450",    // only if printed on the plan, else ""
   "rooms": [{ "room": "Living / dining room", "size": "16′ × 20′" }],
   "notes": ""                 // anything you were unsure about
@@ -86,6 +85,7 @@ JSON shape (every key required, every value a string unless noted):
 
 Rooms: every room or outdoor space with printed dimensions, in plan order (lower level to upper level, front to back), named in sentence case ("Primary bedroom", "Bedroom 2", "Rear terrace"). Skip closets, halls and rooms without dimensions.
 Sizes: width × depth as printed, in feet with the prime ′ and times × characters, e.g. "16′ × 20′"; keep inches when printed, e.g. "11′4″ × 12′".
+Drawings: list every separate drawing on the sheet(s). "kind" is "interior" for a floor of the unit's enclosed living space, "outdoor" for anything else: garage roof decks, private roof decks (including their small stair or bar enclosures), rooftop terraces, terraces, balconies, patios, yards and garages. A plan sheet often shows a roof deck as its own drawing beside the unit's floor(s); that is "outdoor".
 Never guess values that are not on the plans: use "" and explain in notes.`
 
 const STRING = { type: 'string' } as const
@@ -96,8 +96,14 @@ const READING_SCHEMA = jsonSchema<Record<string, unknown>>({
     residenceType: STRING,
     beds: STRING,
     baths: STRING,
-    levels: STRING,
-    summary: STRING,
+    drawings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { name: STRING, kind: { type: 'string', enum: ['interior', 'outdoor'] } },
+        required: ['name', 'kind'],
+      },
+    },
     interiorSqft: STRING,
     rooms: {
       type: 'array',
@@ -105,18 +111,37 @@ const READING_SCHEMA = jsonSchema<Record<string, unknown>>({
     },
     notes: STRING,
   },
-  required: ['canReadImages', 'residenceType', 'beds', 'baths', 'levels', 'summary', 'interiorSqft', 'rooms', 'notes'],
+  required: ['canReadImages', 'residenceType', 'beds', 'baths', 'drawings', 'interiorSqft', 'rooms', 'notes'],
 })
 
 /** Validates the model's structured output. Exported for tests. Throws FloorPlanReadError with the output shown. */
+const LEVEL_WORDS = ['', '', 'two levels', 'three levels', 'four levels', 'five levels']
+
+/**
+ * "levels" is counted here from the drawings the model classified, not taken from the model: models count a
+ * roof deck drawn beside the unit as a level. Only interior floors count.
+ */
+export function levelsFromDrawings(drawings: unknown): string {
+  if (!Array.isArray(drawings) || drawings.length === 0) throw new Error('"drawings" is empty')
+  const interior = drawings.filter((d) => {
+    if (typeof d !== 'object' || d === null || !('kind' in d) || (d.kind !== 'interior' && d.kind !== 'outdoor')) {
+      throw new Error('every drawing needs a "kind" of "interior" or "outdoor"')
+    }
+    return d.kind === 'interior'
+  }).length
+  if (interior === 0) throw new Error('no drawing was marked as an interior floor')
+  if (interior >= LEVEL_WORDS.length) throw new Error(`${interior} interior floors is more than expected`)
+  return LEVEL_WORDS[interior]
+}
+
 export function parseFloorPlanOutput(output: Record<string, unknown>): FloorPlanReadResult {
-  const { canReadImages, ...reading } = output
+  const { canReadImages, drawings, ...rest } = output
   if (canReadImages === false) {
-    const notes = typeof reading.notes === 'string' && reading.notes.trim() ? reading.notes.trim() : 'no reason given'
+    const notes = typeof rest.notes === 'string' && rest.notes.trim() ? rest.notes.trim() : 'no reason given'
     throw new FloorPlanReadError(`${CANNOT_READ}: ${trimReply(notes)}`, 422, 'model_cannot_read')
   }
   try {
-    return parseFloorPlanReading(reading)
+    return parseFloorPlanReading({ ...rest, levels: levelsFromDrawings(drawings) })
   } catch (problem) {
     throw new FloorPlanReadError(
       `${CANNOT_READ}: ${problem instanceof Error ? problem.message : String(problem)}. It replied: "${trimReply(JSON.stringify(output), 300)}"`,
