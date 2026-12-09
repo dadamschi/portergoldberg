@@ -4,6 +4,11 @@ import { client } from '@/lib/client'
 // Revalidate sitemap once a day
 export const revalidate = 86400
 
+type ListingDetailSitemapData = {
+  slug: string
+  _updatedAt: string
+}
+
 type NewsletterSitemapData = {
   slug: string
   publishedAt: string
@@ -51,10 +56,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       events?: string
       latestNewsletter?: string
       newsletters: NewsletterSitemapData[]
+      listingDetails: ListingDetailSitemapData[]
     }>(`{
       "listings": *[_type == "listing"] | order(_updatedAt desc)[0]._updatedAt,
       "events": *[_type == "event"] | order(_updatedAt desc)[0]._updatedAt,
       "latestNewsletter": *[_type == "newsletter"] | order(_updatedAt desc)[0]._updatedAt,
+      "listingDetails": *[_type == "listing" && detailPageEnabled == true && defined(slug.current)] | order(_updatedAt desc) {
+        "slug": slug.current,
+        _updatedAt
+      },
       "newsletters": *[_type == "newsletter"] | order(publishedAt desc) {
         "slug": slug.current,
         publishedAt,
@@ -86,7 +96,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.6,
     }))
 
-    return [...staticEntries, ...newsletterEntries]
+    // Add enabled listing detail pages (/inventory/[slug])
+    const listingEntries: MetadataRoute.Sitemap = dynamicData.listingDetails.map((listing) => ({
+      url: `${baseUrl}/inventory/${listing.slug}`,
+      lastModified: new Date(listing._updatedAt),
+      changeFrequency: 'weekly' as const,
+      priority: 0.7,
+    }))
+
+    return [...staticEntries, ...listingEntries, ...newsletterEntries]
   } catch (error) {
     console.error('Failed to fetch Sanity data for sitemap:', error)
     return staticEntries

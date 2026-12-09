@@ -37,6 +37,8 @@ export const LISTINGS_QUERY = defineQuery(/* groq */ `
   }
 `)
 
+const listingDetailSlugProjection = /* groq */ `"detailSlug": select(detailPageEnabled == true && defined(slug.current) => slug.current)`
+
 export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
  {
     "available": *[_type == "listing" && statusType in ["active", "coming", "underContract"]] | order(featuredOrder asc) {
@@ -53,7 +55,8 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           "image": image { ${imageFragment} },
           brochureUrl,
           featured,
-          featuredOrder
+          featuredOrder,
+          ${listingDetailSlugProjection}
         },
     "sold": *[_type == "listing" && statusType == "sold" && defined(soldOrder)] |
       order(soldOrder asc) {
@@ -269,6 +272,100 @@ export const BUY_PAGE_QUERY = defineQuery(/* groq */ `
     "flipbookImages": flipbookImages[] {
       ${imageFragment}
     }
+  }
+`)
+
+export const LISTING_DETAIL_BY_SLUG_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && detailPageEnabled == true && slug.current == $slug][0] {
+    _id,
+    _updatedAt,
+    address,
+    neighborhood,
+    city,
+    price,
+    beds,
+    baths,
+    sqft,
+    status,
+    statusType,
+    units,
+    brochureUrl,
+    "slug": slug.current,
+    "image": image { ${imageFragment} },
+    "gallery": gallery[] { _key, ${imageFragment} },
+    detailPage {
+      overview { show, description },
+      features { show, items },
+      gallery { show },
+      floorPlans { show, images[] { _key, ${imageFragment} } },
+      video { show, url },
+      brochure { show },
+      contact { show }
+    }
+  }
+`)
+
+export const LISTING_DETAIL_SLUGS_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && detailPageEnabled == true && defined(slug.current)] {
+    "slug": slug.current,
+    _updatedAt
+  }
+`)
+
+// Editor (internal /client/listings) queries - raw fields, no CDN
+export const LISTING_EDITOR_LIST_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing"] | order(_updatedAt desc) {
+    _id,
+    _updatedAt,
+    address,
+    neighborhood,
+    statusType,
+    detailPageEnabled,
+    "slug": slug.current,
+    "thumbUrl": image.asset->url
+  }
+`)
+
+// Requires a raw-perspective client (drafts are invisible to the default perspective)
+export const LISTING_DRAFT_IDS_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && _id in path("drafts.**")]._id
+`)
+
+export const LISTING_EDITOR_BY_ID_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && _id == $id][0] {
+      _id,
+      _rev,
+      _updatedAt,
+      address,
+      neighborhood,
+      city,
+      price,
+      beds,
+      baths,
+      sqft,
+      status,
+      statusType,
+      brochureUrl,
+      featured,
+      isHalcyonProject,
+      units,
+      representation,
+      customRepresentationLabel,
+      closingHighlight,
+      closingHighlightDetails,
+      "slug": slug.current,
+      detailPageEnabled,
+      "image": image { _type, asset->{ _id, url }, alt, hotspot, crop },
+      "gallery": gallery[] { _key, asset->{ _id, url }, alt, hotspot, crop },
+      detailPage {
+        overview { show, description },
+        features { show, items },
+        gallery { show },
+        floorPlans { show, images[] { _key, asset->{ _id, url }, alt, hotspot, crop } },
+        video { show, url },
+        brochure { show },
+        contact { show }
+      }
   }
 `)
 

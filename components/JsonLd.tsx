@@ -243,3 +243,78 @@ export function BreadcrumbJsonLd({ items }: { items: BreadcrumbItem[] }) {
     />
   )
 }
+
+type RealEstateListingJsonLdProps = {
+  name: string
+  url: string
+  description?: string
+  images: string[]
+  street: string
+  locality: string
+  beds?: string
+  baths?: string
+  floorSizeSqft?: string
+  /** Plain dollar amount when known (omit for ranges or unparseable prices) */
+  priceUsd?: number
+  datePosted?: string
+}
+
+export function RealEstateListingJsonLd({
+  name,
+  url,
+  description,
+  images,
+  street,
+  locality,
+  beds,
+  baths,
+  floorSizeSqft,
+  priceUsd,
+  datePosted,
+}: RealEstateListingJsonLdProps) {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'RealEstateListing',
+    name,
+    url,
+    ...(description ? { description } : {}),
+    ...(images.length > 0 ? { image: images } : {}),
+    ...(datePosted ? { datePosted } : {}),
+    ...(priceUsd !== undefined
+      ? { offers: { '@type': 'Offer', price: priceUsd, priceCurrency: 'USD' } }
+      : {}),
+    about: {
+      '@type': 'Residence',
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: street,
+        addressLocality: locality,
+        addressRegion: 'IL',
+        addressCountry: 'US',
+      },
+      ...(beds ? { numberOfBedrooms: beds } : {}),
+      ...(baths ? { numberOfBathroomsTotal: baths } : {}),
+      ...(floorSizeSqft
+        ? {
+            floorSize: {
+              '@type': 'QuantitativeValue',
+              value: floorSizeSqft,
+              unitCode: 'FTK',
+            },
+          }
+        : {}),
+    },
+    provider: {
+      '@type': 'RealEstateAgent',
+      name: 'PorterGoldberg Residential',
+      url: SITE_URL,
+    },
+  }
+
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+    />
+  )
+}
