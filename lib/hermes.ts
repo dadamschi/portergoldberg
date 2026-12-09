@@ -25,7 +25,7 @@ export class HermesError extends Error {
 
 export type HermesProfile = {
   /** Env var holding the profile's base URL, e.g. https://hermes-api.example.com/p/interview */
-  urlEnv: 'HERMES_LISTING_API_URL'
+  urlEnv: 'HERMES_API_URL'
   model: string
   /** For error messages, e.g. "The interview assistant" */
   displayName: string
@@ -34,7 +34,7 @@ export type HermesProfile = {
 }
 
 export const HERMES_INTERVIEW: HermesProfile = {
-  urlEnv: 'HERMES_LISTING_API_URL',
+  urlEnv: 'HERMES_API_URL',
   model: 'interview',
   displayName: 'The interview assistant',
   timeoutMs: 90_000,
@@ -46,7 +46,8 @@ export function getHermesConfig(profile: HermesProfile): { url: string; apiKey: 
   if (!url) throw new HermesError(`${profile.displayName} is not configured: ${profile.urlEnv} is missing.`, 500, 'not_configured')
   if (!apiKey) throw new HermesError(`${profile.displayName} is not configured: HERMES_API_KEY is missing.`, 500, 'not_configured')
   if (!/^https?:\/\//.test(url)) throw new HermesError(`${profile.urlEnv} must start with http:// or https://`, 500, 'not_configured')
-  return { url: url.replace(/\/+$/, ''), apiKey }
+  // Accept the profile base with or without a trailing /v1 (".../p/interview" or ".../p/interview/v1").
+  return { url: url.replace(/\/+$/, '').replace(/\/v1$/, ''), apiKey }
 }
 
 export type HermesContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
