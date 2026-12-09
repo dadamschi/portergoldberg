@@ -332,12 +332,15 @@ export function FilePicker({
   accept,
   onFiles,
   onError,
+  onBusyChange,
 }: UploadErrorProps & {
   id: string
   multiple: boolean
   label: string
   accept: string
   onFiles: (files: File[]) => Promise<void>
+  /** Told when an upload starts and finishes, so dependent actions can wait for it. */
+  onBusyChange?: (busy: boolean) => void
 }) {
   const [busy, setBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -345,12 +348,14 @@ export function FilePicker({
   async function handle(files: FileList | null) {
     if (!files || files.length === 0) return
     setBusy(true)
+    onBusyChange?.(true)
     try {
       await onFiles(Array.from(files))
     } catch (error) {
       onError(error instanceof Error ? error.message : 'Upload failed')
     } finally {
       setBusy(false)
+      onBusyChange?.(false)
       if (inputRef.current) inputRef.current.value = ''
     }
   }
@@ -441,6 +446,7 @@ export function ImageField({
   onError,
   textInputs = [],
   hint,
+  onUploadingChange,
 }: UploadErrorProps & {
   id: string
   label: string
@@ -448,6 +454,7 @@ export function ImageField({
   onChange: (value: EditorImage | null) => void
   textInputs?: ImageTextInput[]
   hint?: string
+  onUploadingChange?: (uploading: boolean) => void
 }) {
   return (
     <div className="pg-le-field">
@@ -469,6 +476,7 @@ export function ImageField({
               accept={IMAGE_ACCEPT}
               label={value ? 'Replace image' : 'Upload image'}
               onError={onError}
+              onBusyChange={onUploadingChange}
               onFiles={(files) =>
                 uploadAll(files.slice(0, 1), ([img]) => {
                   const base = emptyImage(img.assetId, img.url)
@@ -500,6 +508,7 @@ export function ImageListField({
   altRequired = false,
   addLabel = 'Upload images',
   hint,
+  onUploadingChange,
 }: UploadErrorProps & {
   id: string
   label: string
@@ -509,6 +518,7 @@ export function ImageListField({
   altRequired?: boolean
   addLabel?: string
   hint?: string
+  onUploadingChange?: (uploading: boolean) => void
 }) {
   return (
     <div className="pg-le-field">
@@ -543,6 +553,7 @@ export function ImageListField({
                   accept={IMAGE_ACCEPT}
                   label="Replace"
                   onError={onError}
+                  onBusyChange={onUploadingChange}
                   onFiles={(files) =>
                     uploadAll(files.slice(0, 1), ([u]) =>
                       onChange(replaceAt(images, i, { ...img, assetId: u.assetId, url: u.url, hotspot: undefined, crop: undefined }))
@@ -560,6 +571,7 @@ export function ImageListField({
         accept={IMAGE_ACCEPT}
         label={addLabel}
         onError={onError}
+        onBusyChange={onUploadingChange}
         onFiles={(files) => uploadAll(files, (uploaded) => onChange([...images, ...uploaded.map((u) => emptyImage(u.assetId, u.url))]))}
       />
     </div>

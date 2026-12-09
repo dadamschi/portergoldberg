@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { PROPERTY_UNIT_STATUSES, isPropertyUnitStatus } from '@/lib/property-sections'
 import { emptyUnit, newKey, type EditorImage, type UnitRow } from '@/lib/listing-editor'
 import {
@@ -51,6 +52,11 @@ function UnitEditor({
 }) {
   const id = `unit-${unit._key}`
   const set = (patch: Partial<UnitRow>) => onChange({ ...unit, ...patch })
+  // Floor plan uploads in flight; "Read floor plan" waits for them so it never reads the image being replaced.
+  const [planUploads, setPlanUploads] = useState(0)
+  const trackPlanUpload = (busy: boolean) => setPlanUploads((n) => Math.max(0, n + (busy ? 1 : -1)))
+  // A new set of plan images starts the reader over (drops any reading of the old images).
+  const planKey = [unit.floorPlan?.assetId ?? '', ...unit.floorPlans.map((p) => p.assetId)].join('|')
   const title = unit.name ? `Unit ${unit.name}` : `Unit ${index + 1} (no name)`
 
   return (
@@ -122,7 +128,14 @@ function UnitEditor({
             <TextField id={`${id}-out`} label="Outdoor sq ft" value={unit.outdoorSqft} onChange={(outdoorSqft) => set({ outdoorSqft })} />
           </div>
 
-          <ImageField id={`${id}-plan`} label="Floor plan" value={unit.floorPlan} onChange={(floorPlan) => set({ floorPlan })} onError={onError} />
+          <ImageField
+            id={`${id}-plan`}
+            label="Floor plan"
+            value={unit.floorPlan}
+            onChange={(floorPlan) => set({ floorPlan })}
+            onError={onError}
+            onUploadingChange={trackPlanUpload}
+          />
           <ImageListField
             id={`${id}-plans`}
             label="More floor plans"
@@ -130,6 +143,7 @@ function UnitEditor({
             images={unit.floorPlans}
             onChange={(floorPlans) => set({ floorPlans })}
             onError={onError}
+            onUploadingChange={trackPlanUpload}
             textInputs={[{ field: 'label', title: 'Label', hint: 'e.g. Lower level' }]}
             addLabel="Upload floor plans"
           />
@@ -145,7 +159,7 @@ function UnitEditor({
 
           <div className="pg-le-field">
             <span className="pg-le-label">Room dimensions</span>
-            <FloorPlanReader listingId={listingId} unit={unit} onApply={onChange} />
+            <FloorPlanReader key={planKey} listingId={listingId} unit={unit} uploading={planUploads > 0} onApply={onChange} />
             <ol className="pg-le-rows">
               {unit.dimensions.map((d, i) => (
                 <li key={d._key} className="pg-le-rowcard">

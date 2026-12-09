@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FloorPlanLoader } from './FloorPlanLoader'
 import type { UnitRow } from '@/lib/listing-editor'
 import {
@@ -27,10 +27,24 @@ function unitPlans(unit: UnitRow) {
 }
 
 /** "Read floor plan" for one unit: previews the model's reading; Apply fills the unit's draft values. */
-export function FloorPlanReader({ listingId, unit, onApply }: { listingId: string; unit: UnitRow; onApply: (unit: UnitRow) => void }) {
+export function FloorPlanReader({
+  listingId,
+  unit,
+  uploading,
+  onApply,
+}: {
+  listingId: string
+  unit: UnitRow
+  /** A floor plan image is still uploading; reading now would read the old image. */
+  uploading: boolean
+  onApply: (unit: UnitRow) => void
+}) {
   const [state, setState] = useState<State>({ kind: 'idle' })
   const abortRef = useRef<AbortController | null>(null)
   const id = `fpr-${unit._key}`
+
+  // The parent remounts this when the plan images change; stop any read of the old images.
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   if (!unit.floorPlan) return null
 
@@ -72,8 +86,8 @@ export function FloorPlanReader({ listingId, unit, onApply }: { listingId: strin
   return (
     <div className="pg-le-fpr" data-testid="floor-plan-reader">
       <div className="pg-le-row">
-        <button type="button" className="pg-le-btn pg-le-btn--sm" onClick={read} disabled={state.kind === 'loading'} aria-describedby={`${id}-hint`}>
-          {state.kind === 'loading' ? 'Reading floor plan…' : state.kind === 'result' ? 'Read floor plan again' : 'Read floor plan'}
+        <button type="button" className="pg-le-btn pg-le-btn--sm" onClick={read} disabled={state.kind === 'loading' || uploading} aria-describedby={`${id}-hint`}>
+          {uploading ? 'Waiting for the upload to finish…' : state.kind === 'loading' ? 'Reading floor plan…' : state.kind === 'result' ? 'Read floor plan again' : 'Read floor plan'}
         </button>
         {state.kind === 'loading' && (
           <button type="button" className="pg-le-btn pg-le-btn--sm" onClick={cancel}>
