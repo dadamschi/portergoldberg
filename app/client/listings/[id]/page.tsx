@@ -5,6 +5,7 @@ import { ClientToolsNav } from '@/components/ClientToolsNav'
 import { ListingEditorForm } from '@/components/listing-editor/ListingEditorForm'
 import { fetchAgentOptions, fetchListingForEditor } from '@/lib/listing-editor-server'
 import { SANITY_STUDIO_URL } from '@/lib/constants'
+import { PROPERTY_FONT_VARIABLES } from '@/lib/property-fonts'
 
 export const metadata: Metadata = {
   title: 'Edit Listing | PorterGoldberg',
@@ -25,8 +26,9 @@ export default async function EditListingPage({ params, searchParams }: Props) {
   const [result, agents] = await Promise.all([fetchListingForEditor(id), fetchAgentOptions()])
   if (!result) notFound()
 
+  // Property fonts: the floor plan reader previews the public unit block.
   return (
-    <main className="pg-page">
+    <main className={`pg-page ${PROPERTY_FONT_VARIABLES}`}>
       <ClientToolsNav />
       <section className="pg-page-hero">
         <h1>Edit Listing</h1>

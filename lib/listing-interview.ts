@@ -488,6 +488,11 @@ export function stripPatchBlocks(text: string, opts: { streaming: boolean }): st
   return visible.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+/** True while the text ends inside an unfinished ```listing_patch``` block (the proposed updates are still streaming). */
+export function hasOpenPatchBlock(text: string): boolean {
+  return scanBlocks(text).unterminated
+}
+
 export type InterviewPatchResult = {
   updates: InterviewUpdate[]
   missingPriorityFields: string[]
@@ -755,17 +760,21 @@ ${JSON.stringify(snapshot)}`
 }
 
 // -----------------------------------------------------------------------------
-// Streaming (OpenAI-compatible server-sent events)
+// Streaming (OpenAI-compatible server-sent events, plus Hermes progress events)
 // -----------------------------------------------------------------------------
 
-/** Splits an SSE byte stream (decoded to text) into `data:` payloads. */
+/** One server-sent event: its `event:` name ('message' when the server sent none) and its joined `data:` lines. */
+export type SseEvent = { event: string; data: string }
+
+/** Splits an SSE byte stream (decoded to text) into events, keeping each event's name. */
 export class SseDecoder {
   private buffer = ''
   private data: string[] = []
+  private event = ''
 
-  push(chunk: string): string[] {
+  push(chunk: string): SseEvent[] {
     this.buffer += chunk
-    const out: string[] = []
+    const out: SseEvent[] = []
     let newline = this.buffer.indexOf('\n')
     while (newline !== -1) {
       this.line(this.buffer.slice(0, newline).replace(/\r$/, ''), out)
@@ -776,30 +785,34 @@ export class SseDecoder {
   }
 
   /** Call once the stream ends. */
-  flush(): string[] {
-    const out: string[] = []
+  flush(): SseEvent[] {
+    const out: SseEvent[] = []
     if (this.buffer !== '') this.line(this.buffer.replace(/\r$/, ''), out)
     this.buffer = ''
     this.line('', out)
     return out
   }
 
-  private line(line: string, out: string[]) {
+  private line(line: string, out: SseEvent[]) {
     if (line === '') {
-      if (this.data.length > 0) out.push(this.data.join('\n'))
+      if (this.data.length > 0) out.push({ event: this.event || 'message', data: this.data.join('\n') })
       this.data = []
+      this.event = ''
     } else if (line.startsWith('data:')) {
       this.data.push(line.slice(5).replace(/^ /, ''))
+    } else if (line.startsWith('event:')) {
+      this.event = line.slice(6).trim()
     }
-    // Comments (":") and other fields (event:, id:, retry:) are not used.
+    // Comments (":") and the id: / retry: fields are not used.
   }
 }
 
 /**
- * Reads one OpenAI chat-completion chunk. Only `delta.content` is shown; reasoning deltas
- * (`reasoning_content`, `reasoning`) and tool progress are ignored. Throws on an error event.
+ * Reads one OpenAI chat-completion chunk. Only `delta.content` is reply text; `reasoning` says the
+ * chunk carried a reasoning delta (`reasoning_content` / `reasoning`), which is never shown but
+ * means the model is thinking. Throws on an error event.
  */
-export function readChatChunk(payload: string): { done: true } | { done: false; content: string } {
+export function readChatChunk(payload: string): { done: true } | { done: false; content: string; reasoning: boolean } {
   if (payload.trim() === '[DONE]') return { done: true }
   let json: unknown
   try {
@@ -816,5 +829,119 @@ export function readChatChunk(payload: string): { done: true } | { done: false; 
   const delta = isRecord(choice) ? choice.delta : undefined
   // Role-only and finish chunks carry no content.
   const content = isRecord(delta) && typeof delta.content === 'string' ? delta.content : ''
-  return { done: false, content }
+  const reasoning =
+    isRecord(delta) &&
+    ((typeof delta.reasoning_content === 'string' && delta.reasoning_content !== '') ||
+      (typeof delta.reasoning === 'string' && delta.reasoning !== ''))
+  return { done: false, content, reasoning }
+}
+
+/** What one event of the interview stream means for the panel. */
+export type InterviewStreamUpdate =
+  | { kind: 'done' }
+  | { kind: 'delta'; content: string; reasoning: boolean }
+  /** Hermes started (running) or finished a tool call. Only the tool kind is kept; labels can hold personal data. */
+  | { kind: 'tool'; id: string; tool: string; running: boolean }
+  /** Hermes is waiting to retry the model (attempt / attempts are null when the status line did not say). */
+  | { kind: 'retry'; rateLimited: boolean; attempt: number | null; attempts: number | null }
+  | { kind: 'ignored' }
+
+function eventJson(event: SseEvent): UnknownRecord {
+  let json: unknown
+  try {
+    json = JSON.parse(event.data)
+  } catch {
+    throw new Error(`The assistant sent an unreadable ${event.event} event: ${event.data.slice(0, 120)}`)
+  }
+  if (!isRecord(json)) throw new Error(`The assistant sent an unreadable ${event.event} event`)
+  return json
+}
+
+const RETRY_ATTEMPT = /\(attempt (\d+)\s*\/\s*(\d+)\)/i
+
+/** Interprets one SSE event from the interview route (Hermes's OpenAI-compatible stream). */
+export function readInterviewEvent(event: SseEvent): InterviewStreamUpdate {
+  switch (event.event) {
+    case 'message': {
+      const chunk = readChatChunk(event.data)
+      return chunk.done ? { kind: 'done' } : { kind: 'delta', content: chunk.content, reasoning: chunk.reasoning }
+    }
+    case 'hermes.tool.progress': {
+      // {"tool": "web_search", "emoji": "🔍", "label": "\"222 West Mildred\" Chicago", "toolCallId": "call-…", "status": "running"}
+      // then {"tool": "web_search", "toolCallId": "call-…", "status": "completed"}. Any status but "running" means it stopped.
+      const json = eventJson(event)
+      if (typeof json.toolCallId !== 'string' || typeof json.tool !== 'string' || typeof json.status !== 'string') {
+        throw new Error(`The assistant sent a malformed tool progress event: ${event.data.slice(0, 120)}`)
+      }
+      return { kind: 'tool', id: json.toolCallId, tool: json.tool, running: json.status === 'running' }
+    }
+    case 'hermes.status': {
+      // {"kind": "lifecycle", "text": "⏱️ Rate limited. Resets in ~18h 35m. Waiting 2.3s (attempt 2/3)..."}
+      const json = eventJson(event)
+      if (typeof json.text !== 'string') throw new Error(`The assistant sent a malformed status event: ${event.data.slice(0, 120)}`)
+      const rateLimited = /rate.?limit/i.test(json.text)
+      const attempt = RETRY_ATTEMPT.exec(json.text)
+      if (!rateLimited && !attempt) {
+        // Other lifecycle lines are technical (context compression, session bookkeeping); not for agents.
+        return { kind: 'ignored' }
+      }
+      return { kind: 'retry', rateLimited, attempt: attempt ? Number(attempt[1]) : null, attempts: attempt ? Number(attempt[2]) : null }
+    }
+    default:
+      // Hermes may add more custom events. They only describe progress; the reply itself always arrives as
+      // unnamed ("message") chunks, so skipping a name we do not know never loses any of the answer.
+      return { kind: 'ignored' }
+  }
+}
+
+/** What the assistant is doing while a reply is pending, for the live status line. */
+export type InterviewActivity = {
+  /** 'waiting' until the first chunk, 'thinking' while it reasons, 'writing' once reply text arrives */
+  phase: 'waiting' | 'thinking' | 'writing'
+  /** Tool calls still running, oldest first */
+  tools: { id: string; tool: string }[]
+  /** Set while Hermes waits to retry the model; cleared by the next chunk or tool event */
+  retry: { rateLimited: boolean; attempt: number | null; attempts: number | null } | null
+}
+
+export const INITIAL_INTERVIEW_ACTIVITY: InterviewActivity = { phase: 'waiting', tools: [], retry: null }
+
+export function nextInterviewActivity(activity: InterviewActivity, update: InterviewStreamUpdate): InterviewActivity {
+  switch (update.kind) {
+    case 'delta': {
+      const phase = update.content !== '' ? 'writing' : update.reasoning && activity.phase === 'waiting' ? 'thinking' : activity.phase
+      return { ...activity, phase, retry: null }
+    }
+    case 'tool': {
+      const others = activity.tools.filter((t) => t.id !== update.id)
+      return { ...activity, tools: update.running ? [...others, { id: update.id, tool: update.tool }] : others, retry: null }
+    }
+    case 'retry':
+      return { ...activity, retry: { rateLimited: update.rateLimited, attempt: update.attempt, attempts: update.attempts } }
+    case 'done':
+    case 'ignored':
+      return activity
+  }
+}
+
+/** A friendly description of a Hermes tool, by kind only (never its arguments). */
+export function interviewToolLabel(tool: string): string {
+  if (tool === 'web_search') return 'Searching the web…'
+  if (tool === 'web_extract' || tool.startsWith('browser')) return 'Reading a web page…'
+  if (tool.startsWith('skill')) return 'Checking its interview guide…'
+  if (tool === 'memory' || tool === 'session_search') return 'Checking earlier notes on this listing…'
+  return 'Looking something up…'
+}
+
+/** One short line for the pending reply, e.g. "Searching the web…" or "Rate limited, retrying (2 of 3)…". */
+export function interviewActivityLabel(activity: InterviewActivity, opts: { writingUpdates: boolean }): string {
+  const { retry } = activity
+  if (retry) {
+    const count = retry.attempt !== null && retry.attempts !== null ? ` (${retry.attempt} of ${retry.attempts})` : ''
+    return retry.rateLimited ? `Rate limited, retrying${count}…` : `Retrying${count}…`
+  }
+  const tool = activity.tools.at(-1)
+  if (tool) return interviewToolLabel(tool.tool)
+  if (activity.phase === 'writing') return opts.writingUpdates ? 'Preparing proposed updates…' : 'Writing…'
+  return 'Thinking…'
 }
