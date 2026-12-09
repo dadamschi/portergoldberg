@@ -99,10 +99,12 @@ export function parseFloorPlanReading(raw: unknown): FloorPlanReadResult {
   const extra = Object.keys(raw).filter((k) => !allowed.includes(k))
   if (extra.length > 0) throw new Error(`The reading has unexpected keys: ${extra.join(', ')}`)
 
-  const beds = str(raw, 'beds', 10, { required: true })
-  if (!/^\d+(\.\d+)?$/.test(beds)) throw new Error(`"beds" must be a number, got "${beds}"`)
-  const baths = str(raw, 'baths', 10, { required: true })
-  if (!/^\d+(\.\d+)?$/.test(baths)) throw new Error(`"baths" must be a number, got "${baths}"`)
+  // Plans often don't show a bath count (or even beds), so these may be empty; when present they must be numbers.
+  const beds = str(raw, 'beds', 10)
+  if (beds !== '' && !/^\d+(\.\d+)?$/.test(beds)) throw new Error(`"beds" must be a number, got "${beds}"`)
+  const baths = str(raw, 'baths', 10)
+  if (baths !== '' && !/^\d+(\.\d+)?$/.test(baths)) throw new Error(`"baths" must be a number, got "${baths}"`)
+  const levels = str(raw, 'levels', 100)
   const interiorSqft = str(raw, 'interiorSqft', 20)
   if (interiorSqft !== '' && !/^\d{1,3}(,\d{3})*$|^\d+$/.test(interiorSqft)) {
     throw new Error(`"interiorSqft" must be a number like 2,450, got "${interiorSqft}"`)
@@ -127,8 +129,9 @@ export function parseFloorPlanReading(raw: unknown): FloorPlanReadResult {
       residenceType: str(raw, 'residenceType', 200),
       beds,
       baths,
-      levels: str(raw, 'levels', 100),
-      summary: str(raw, 'summary', 300, { required: true }),
+      levels,
+      // Built here rather than trusted from the model, so an empty value can't leave "· bath ·" behind.
+      summary: [beds && `${beds} bed`, baths && `${baths} bath`, levels].filter(Boolean).join(' · '),
       interiorSqft,
       rooms,
       notes: str(raw, 'notes', 1000),

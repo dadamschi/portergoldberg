@@ -126,11 +126,11 @@ function FloorPlanPreview({
       <dl className="pg-le-fpr-facts">
         <div>
           <dt>Bedrooms</dt>
-          <dd>{reading.beds}</dd>
+          <dd>{reading.beds || 'Not on the plan'}</dd>
         </div>
         <div>
           <dt>Bathrooms</dt>
-          <dd>{reading.baths}</dd>
+          <dd>{reading.baths || 'Not on the plan'}</dd>
         </div>
         <div>
           <dt>Levels</dt>

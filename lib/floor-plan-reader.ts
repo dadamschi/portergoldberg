@@ -75,8 +75,8 @@ JSON shape (every key required, every value a string unless noted):
 {
   "canReadImages": boolean,   // false if you cannot see a floor plan image
   "residenceType": "Duplex Residence",   // or "Simplex Residence", "Penthouse"...; "" if unclear
-  "beds": "3",                // bedrooms
-  "baths": "3.5",             // full baths plus 0.5 per powder room
+  "beds": "3",                // bedrooms; "" if unclear
+  "baths": "3.5",             // full baths plus 0.5 per powder room; "" if unclear
   "levels": "two levels",     // "" for a single level
   "summary": "3 bed · 3.5 bath · two levels",   // "<beds> bed · <baths> bath", plus " · <levels>" when more than one level
   "interiorSqft": "2,450",    // only if printed on the plan, else ""
