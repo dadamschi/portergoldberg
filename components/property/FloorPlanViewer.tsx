@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import Image from 'next/image'
 import type { PropertyUnit } from '@/types'
+import { ImageLightbox } from '@/components/ImageLightbox'
 import { SELECT_UNIT_EVENT, unitAnchorId } from './unitAnchors'
+import { unitFacts, unitPlans, unitStatusLabel } from './unitDetails'
 
 type FloorPlanViewerProps = {
   units: PropertyUnit[]
@@ -13,14 +15,20 @@ type FloorPlanViewerProps = {
 
 export function FloorPlanViewer({ units, note }: FloorPlanViewerProps) {
   const [selected, setSelected] = useState(0)
+  const [planIndex, setPlanIndex] = useState(0)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  const selectUnit = useCallback((index: number) => {
+    setSelected(index)
+    setPlanIndex(0)
+  }, [])
 
   const selectByName = useCallback(
     (name: string) => {
       const index = units.findIndex((u) => u.name === name)
-      if (index >= 0) setSelected(index)
+      if (index >= 0) selectUnit(index)
     },
-    [units]
+    [units, selectUnit]
   )
 
   useEffect(() => {
@@ -44,13 +52,20 @@ export function FloorPlanViewer({ units, note }: FloorPlanViewerProps) {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
     event.preventDefault()
     const next = (selected + (event.key === 'ArrowRight' ? 1 : -1) + units.length) % units.length
-    setSelected(next)
+    selectUnit(next)
     tabRefs.current[next]?.focus()
   }
 
   const unit = units[selected]
-  const plan = unit.floorPlan
-  const dimensions = plan?.asset.metadata?.dimensions
+  if (!unit) {
+    throw new Error(`Floor plan viewer has no unit at index ${selected}`)
+  }
+  const plans = unitPlans(unit)
+  const plan = plans[Math.min(planIndex, plans.length - 1)]
+  const dimensions = plan?.image.asset.metadata?.dimensions
+  const facts = unitFacts(unit)
+  const status = unitStatusLabel(unit)
+  const photos = unit.photos ?? []
 
   return (
     <div className="pg-prop-plans">
@@ -72,7 +87,7 @@ export function FloorPlanViewer({ units, note }: FloorPlanViewerProps) {
                 aria-selected={i === selected}
                 aria-controls="pg-prop-plan-panel"
                 tabIndex={i === selected ? 0 : -1}
-                onClick={() => setSelected(i)}
+                onClick={() => selectUnit(i)}
               >
                 {u.name}
               </button>
@@ -80,9 +95,15 @@ export function FloorPlanViewer({ units, note }: FloorPlanViewerProps) {
           </div>
         )}
         <div id="pg-prop-plan-panel" role="tabpanel" aria-labelledby={`pg-prop-tab-${unit._key}`}>
-          <h3>Unit {unit.name}</h3>
+          <h3>
+            Unit {unit.name}
+            {status && <em className={`pg-prop-unit-badge pg-prop-unit-badge--${unit.status}`}>{status}</em>}
+          </h3>
           {(unit.residenceType || unit.summary) && (
             <div className="pg-prop-plans-sub">{[unit.residenceType, unit.summary].filter(Boolean).join(' · ')}</div>
+          )}
+          {(facts.length > 0 || unit.level) && (
+            <p className="pg-prop-plans-facts">{[...facts, unit.level].filter(Boolean).join(' · ')}</p>
           )}
           {unit.dimensions && unit.dimensions.length > 0 && (
             <table className="pg-prop-dims">
@@ -98,21 +119,52 @@ export function FloorPlanViewer({ units, note }: FloorPlanViewerProps) {
           )}
         </div>
       </div>
-      {plan && (
+      {(plan || photos.length > 0) && (
         <div>
-          <figure className="pg-prop-plan">
-            {!dimensions ? null : (
-              <Image
-                key={plan.asset._id}
-                src={plan.asset.url}
-                alt={plan.alt || `Floor plan of unit ${unit.name}`}
-                width={dimensions.width}
-                height={dimensions.height}
-                sizes="(max-width: 860px) 100vw, 740px"
-              />
-            )}
-          </figure>
-          {note && <p className="pg-prop-note">{note}</p>}
+          {plans.length > 1 && (
+            <div className="pg-prop-plan-switch" role="group" aria-label={`Unit ${unit.name} floor plans`}>
+              {plans.map((p, i) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  aria-pressed={p.key === plan?.key}
+                  onClick={() => setPlanIndex(i)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {plan && (
+            <figure className="pg-prop-plan">
+              {!dimensions ? null : (
+                <Image
+                  key={plan.image.asset._id}
+                  src={plan.image.asset.url}
+                  alt={plan.image.alt || `${plan.label} of unit ${unit.name}`}
+                  width={dimensions.width}
+                  height={dimensions.height}
+                  sizes="(max-width: 860px) 100vw, 740px"
+                />
+              )}
+            </figure>
+          )}
+          {plan && note && <p className="pg-prop-note">{note}</p>}
+          {photos.length > 0 && (
+            <ul className="pg-prop-unit-photos" aria-label={`Unit ${unit.name} photos`}>
+              {photos.map((photo) => {
+                const alt = photo.alt || photo.caption || `Unit ${unit.name}`
+                return (
+                  <li key={photo._key}>
+                    <ImageLightbox src={`${photo.asset.url}?w=2000&fit=max&auto=format`} alt={alt}>
+                      <Image src={photo.asset.url} alt={alt} width={320} height={240} sizes="(max-width: 760px) 45vw, 240px" />
+                    </ImageLightbox>
+                    {photo.caption && <span>{photo.caption}</span>}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
       )}
     </div>

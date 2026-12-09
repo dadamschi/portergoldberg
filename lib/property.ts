@@ -2,7 +2,8 @@ import { client } from '@/lib/client'
 import { SITE_URL } from '@/lib/constants'
 import { PROPERTY_BROCHURE_QUERY, PROPERTY_PAGE_QUERY, PROPERTY_SLUGS_QUERY } from '@/lib/queries'
 import { textToMoney } from '@/lib/utils/text'
-import type { LabelValue, PropertyBrochurePage, PropertyPage, SanityImage } from '@/types'
+import type { LabelValue, PropertyBrochurePage, PropertyPage, PropertyUnit, SanityImage } from '@/types'
+import { parseHiddenSections, type PropertyHideableSection } from '@/lib/property-sections'
 
 export const PROPERTY_STATUS_LABEL: Record<PropertyPage['statusType'], string> = {
   active: 'Available now',
@@ -20,7 +21,27 @@ export async function getPropertySlugs(): Promise<{ slug: string; _updatedAt: st
 
 /** Returns null when no listing with this slug has its property website enabled. */
 export async function getPropertyPage(slug: string): Promise<PropertyPage | null> {
-  return client.fetch<PropertyPage | null>(PROPERTY_PAGE_QUERY, { slug })
+  const property = await client.fetch<PropertyPage | null>(PROPERTY_PAGE_QUERY, { slug })
+  if (!property) return null
+  // Unknown section keys are a data error, not something to silently ignore.
+  parseHiddenSections(property.site.hiddenSections, `Property "${slug}"`)
+  return property
+}
+
+/** True when the editor hid this section (its content is kept in Sanity). */
+export function isPropertySectionHidden(property: PropertyPage, section: PropertyHideableSection): boolean {
+  return property.site.hiddenSections.includes(section)
+}
+
+/** The brochure flip book link, or null when there is no brochure or the editor hid it. */
+export function propertyBrochureHref(property: PropertyPage): string | null {
+  if (!property.brochure || isPropertySectionHidden(property, 'brochure')) return null
+  return `${propertyPath(property.slug)}/brochure`
+}
+
+/** A unit belongs in the floor plan viewer when it has a plan, photos or room dimensions. */
+export function unitHasPlanContent(unit: PropertyUnit): boolean {
+  return Boolean(unit.floorPlan?.asset || unit.floorPlans?.length || unit.photos?.length || unit.dimensions?.length)
 }
 
 export async function getPropertyBrochurePage(slug: string): Promise<PropertyBrochurePage | null> {

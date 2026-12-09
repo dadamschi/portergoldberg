@@ -24,6 +24,7 @@ import { SITE_URL } from '@/lib/constants'
 import { createMetadata } from '@/lib/metadata'
 import {
   getPropertyPage,
+  propertyBrochureHref,
   getPropertySlugs,
   propertyDescription,
   propertyHeroImage,
@@ -82,7 +83,7 @@ export default async function PropertyPage({ params }: PageProps) {
   if (!firstTab) {
     throw new Error(`Property "${property.address}" has no sections to show`)
   }
-  const brochureHref = property.brochure ? `${propertyPath(slug)}/brochure` : null
+  const brochureHref = propertyBrochureHref(property)
 
   // On mobile only the active panel shows (see PropertyTabNav); desktop shows every panel as one long page.
   const Panel = ({ id, children }: { id: PropertyTabId; children: React.ReactNode }) => {

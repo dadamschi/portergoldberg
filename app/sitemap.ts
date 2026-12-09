@@ -7,6 +7,7 @@ export const revalidate = 86400
 type PropertySitemapData = {
   slug: string
   _updatedAt: string
+  /** False when there is no brochure or the editor hid it */
   hasBrochure: boolean
 }
 
@@ -72,7 +73,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       "properties": *[_type == "listing" && propertySite.enabled == true && defined(slug.current)] {
         "slug": slug.current,
         _updatedAt,
-        "hasBrochure": count(brochure.pages) > 0
+        "hasBrochure": count(brochure.pages) > 0 && !("brochure" in coalesce(propertySite.hiddenSections, []))
       }
     }`)
 

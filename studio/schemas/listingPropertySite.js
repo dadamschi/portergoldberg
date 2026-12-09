@@ -3,6 +3,7 @@ import { defineField, defineArrayMember } from "sanity";
 /**
  * Per-listing property website (/properties/<slug>).
  * Every section is optional: the page only renders sections that have content.
+ * Sections listed in hiddenSections are hidden without deleting their content.
  */
 
 const slugifyAddress = (input) =>
@@ -79,6 +80,26 @@ const stringList = (name, title, description) =>
     of: [defineArrayMember({ type: "string" })],
   });
 
+// Keep in sync with PROPERTY_HIDEABLE_SECTIONS in lib/property-sections.ts (the website validates these keys).
+const HIDEABLE_SECTIONS = [
+  { title: "Introduction & At a Glance", value: "overview" },
+  { title: "Residences", value: "residences" },
+  { title: "Floor Plans", value: "plans" },
+  { title: "Features & Finishes", value: "features" },
+  { title: "Interior Gallery", value: "design" },
+  { title: "Neighborhood & Map", value: "location" },
+  { title: "Developer", value: "developer" },
+  { title: "Brochure link", value: "brochure" },
+];
+
+// Keep in sync with PROPERTY_UNIT_STATUSES in lib/property-sections.ts.
+const UNIT_STATUSES = [
+  { title: "Available", value: "available" },
+  { title: "Coming soon", value: "coming" },
+  { title: "Under contract", value: "underContract" },
+  { title: "Sold", value: "sold" },
+];
+
 export const propertySiteField = defineField({
   name: "propertySite",
   title: "Property Website",
@@ -103,6 +124,15 @@ export const propertySiteField = defineField({
       type: "boolean",
       description: "Publishes /properties/<slug> and links to it from listing cards.",
       initialValue: false,
+    }),
+    defineField({
+      name: "hiddenSections",
+      title: "Hidden Sections",
+      type: "array",
+      description:
+        "Tick a section to hide it from the property website (and its tab). Its content is kept, so unticking brings it back.",
+      of: [defineArrayMember({ type: "string" })],
+      options: { list: HIDEABLE_SECTIONS, layout: "grid" },
     }),
 
     // Hero
@@ -188,7 +218,59 @@ export const propertySiteField = defineField({
             defineField({ name: "name", title: "Unit Name", type: "string", description: "e.g. 1N", validation: (r) => r.required() }),
             defineField({ name: "residenceType", title: "Residence Type", type: "string", description: "e.g. Duplex Residence" }),
             defineField({ name: "summary", title: "Summary", type: "string", description: "e.g. 3 bed · 3.5 bath · two levels" }),
+            defineField({
+              name: "hidden",
+              title: "Hide This Unit",
+              type: "boolean",
+              description: "Hides the unit from the property website without deleting it.",
+              initialValue: false,
+            }),
+            defineField({
+              name: "status",
+              title: "Status",
+              type: "string",
+              options: { list: UNIT_STATUSES, layout: "radio", direction: "horizontal" },
+            }),
+            defineField({ name: "price", title: "Price", type: "string", description: "Same style as the listing price, e.g. 1495000" }),
+            defineField({ name: "beds", title: "Bedrooms", type: "string", description: "e.g., 3, 3+" }),
+            defineField({ name: "baths", title: "Bathrooms", type: "string", description: "e.g., 3, 3.5" }),
+            defineField({ name: "interiorSqft", title: "Interior Sq Ft", type: "string", description: "e.g., 2,450" }),
+            defineField({ name: "outdoorSqft", title: "Outdoor Sq Ft", type: "string", description: "e.g., 600" }),
+            defineField({ name: "level", title: "Level", type: "string", description: "e.g. Floors 1–2" }),
             imageWithAlt("floorPlan", "Floor Plan"),
+            defineField({
+              name: "floorPlans",
+              title: "More Floor Plans",
+              type: "array",
+              description: "Extra plans for this unit (e.g. each level), shown after the main floor plan.",
+              of: [
+                defineArrayMember({
+                  type: "image",
+                  options: { hotspot: true },
+                  fields: [
+                    defineField({ name: "alt", title: "Alt Text", type: "string" }),
+                    defineField({ name: "label", title: "Label", type: "string", description: "e.g. Lower level" }),
+                  ],
+                  preview: { select: { title: "label", subtitle: "alt", media: "asset" } },
+                }),
+              ],
+            }),
+            defineField({
+              name: "photos",
+              title: "Unit Photos",
+              type: "array",
+              options: { layout: "grid" },
+              of: [
+                defineArrayMember({
+                  type: "image",
+                  options: { hotspot: true },
+                  fields: [
+                    defineField({ name: "alt", title: "Alt Text", type: "string" }),
+                    defineField({ name: "caption", title: "Caption", type: "string" }),
+                  ],
+                }),
+              ],
+            }),
             defineField({
               name: "dimensions",
               title: "Room Dimensions",
@@ -207,8 +289,12 @@ export const propertySiteField = defineField({
             }),
           ],
           preview: {
-            select: { name: "name", type: "residenceType", media: "floorPlan" },
-            prepare: ({ name, type, media }) => ({ title: `Unit ${name}`, subtitle: type, media }),
+            select: { name: "name", type: "residenceType", status: "status", hidden: "hidden", media: "floorPlan" },
+            prepare: ({ name, type, status, hidden, media }) => ({
+              title: `Unit ${name}${hidden ? " (hidden)" : ""}`,
+              subtitle: [type, UNIT_STATUSES.find((s) => s.value === status)?.title].filter(Boolean).join(" · "),
+              media,
+            }),
           },
         }),
       ],

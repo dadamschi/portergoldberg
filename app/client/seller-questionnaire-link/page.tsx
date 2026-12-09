@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { ClientToolsNav } from '@/components/ClientToolsNav'
 import { SellerQuestionnaireLinkBuilder } from '@/components/SellerQuestionnaireLinkBuilder'
 
 export const metadata: Metadata = {
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
 export default function SellerQuestionnaireLinkPage() {
   return (
     <main className="pg-sq-page">
+      <ClientToolsNav />
       <section className="pg-sq-hero">
         <p className="pg-sq-eyebrow">Internal</p>
         <h1>Seller Questionnaire Link</h1>

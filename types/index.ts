@@ -59,12 +59,32 @@ export type PropertyRoomDimension = {
   size: string
 }
 
+export type PropertyUnitPlan = SanityImage & {
+  _key: string
+  label?: string
+}
+
+export type PropertyUnitPhoto = SanityImage & {
+  _key: string
+  caption?: string
+}
+
+/** A unit as shown on the public page (hidden units are filtered out by the query). */
 export type PropertyUnit = {
   _key: string
   name: string
   residenceType?: string
   summary?: string
+  status?: PropertyUnitStatus
+  price?: string
+  beds?: string
+  baths?: string
+  interiorSqft?: string
+  outdoorSqft?: string
+  level?: string
   floorPlan?: SanityImage
+  floorPlans?: PropertyUnitPlan[]
+  photos?: PropertyUnitPhoto[]
   dimensions?: PropertyRoomDimension[]
 }
 
@@ -113,6 +133,8 @@ export type PropertyDeveloperProject = {
 }
 
 export type PropertySite = {
+  /** Sections the editor has hidden; their content is kept */
+  hiddenSections: PropertyHideableSection[]
   heroImage?: PropertyHeroImage
   postalCode?: string
   tagline?: string
@@ -172,6 +194,8 @@ export type PropertyBrochurePage = {
   slug: string
   address: string
   neighborhood?: string
+  /** The editor hid the brochure link (propertySite.hiddenSections) */
+  brochureHidden: boolean
   brochure: { description?: string; pages: FlipbookPage[]; pdfUrl: string | null } | null
 }
 
@@ -226,6 +250,7 @@ export type BuyPageData = {
 }
 
 import type { PortableTextBlock } from '@portabletext/types'
+import type { PropertyHideableSection, PropertyUnitStatus } from '@/lib/property-sections'
 
 export type Testimonial = {
   _id: string

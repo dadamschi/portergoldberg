@@ -20,8 +20,9 @@ type PageProps = {
 
 async function getBrochure(slug: string) {
   const property = await getPropertyBrochurePage(slug)
-  // No brochure (or no property): send visitors to the property page, which 404s if it doesn't exist
-  if (!property?.brochure) redirect(propertyPath(slug))
+  // No brochure (or no property, or hidden): send visitors to the property page, which 404s if it doesn't exist
+  // Hidden by the editor: same as no brochure
+  if (!property?.brochure || property.brochureHidden) redirect(propertyPath(slug))
   const { brochure } = property
   if (!brochure.pdfUrl) {
     throw new Error(`Brochure for "${property.address}" has pages but no PDF`)

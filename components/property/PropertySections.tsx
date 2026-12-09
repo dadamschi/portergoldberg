@@ -1,19 +1,21 @@
 import type { CSSProperties } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import type { PropertyLegendColor, PropertyPage } from '@/types'
+import type { PropertyLegendColor, PropertyPage, PropertyUnit } from '@/types'
 import {
   DEFAULT_PROPERTY_DISCLAIMER,
   PROPERTY_STATUS_LABEL,
   displayPhone,
   googleMapsUrl,
   isPortrait,
+  isPropertySectionHidden,
+  propertyBrochureHref,
   propertyFacts,
   propertyHeroImage,
   propertyLocationLine,
-  propertyPath,
   splitAddress,
   telHref,
+  unitHasPlanContent,
 } from '@/lib/property'
 import { addUtmParams } from '@/lib/utils/utm'
 import { FloorPlanViewer } from './FloorPlanViewer'
@@ -48,17 +50,45 @@ const NAV_LABELS: Record<PropertySectionId, string> = {
 // Sections hidden from the nav to keep it short; they are still reachable by scrolling.
 const NAV_HIDDEN: PropertySectionId[] = ['craftsmanship']
 
-/** Which optional sections have enough content to render, in page order. */
+/** Each optional section's render rule: it has enough content and the editor has not hidden it. */
+function showResidences(property: PropertyPage): boolean {
+  const { residenceTypes, units } = property.site
+  return !isPropertySectionHidden(property, 'residences') && Boolean(residenceTypes?.length || units?.length)
+}
+
+function planUnits(property: PropertyPage): PropertyUnit[] {
+  if (isPropertySectionHidden(property, 'plans')) return []
+  return property.site.units?.filter(unitHasPlanContent) ?? []
+}
+
+function showFeatures(property: PropertyPage): boolean {
+  return !isPropertySectionHidden(property, 'features') && Boolean(property.site.featureGroups?.length)
+}
+
+function showGallery(property: PropertyPage): boolean {
+  return !isPropertySectionHidden(property, 'design') && Boolean(property.site.gallery?.length)
+}
+
+function showLocation(property: PropertyPage): boolean {
+  const { mapImage, legendGroups, locationIntro } = property.site
+  return !isPropertySectionHidden(property, 'location') && Boolean(mapImage?.asset || legendGroups?.length || locationIntro)
+}
+
+function showDeveloper(property: PropertyPage): boolean {
+  const { developerName, developerBio, developerQuote } = property.site
+  return !isPropertySectionHidden(property, 'developer') && Boolean(developerName && (developerBio?.length || developerQuote))
+}
+
+/** Which optional sections render (enough content and not hidden by the editor), in page order. */
 export function getPropertySections(property: PropertyPage): PropertySectionId[] {
-  const s = property.site
   const sections: PropertySectionId[] = []
-  if (s.residenceTypes?.length || s.units?.length) sections.push('residences')
-  if (s.units?.some((u) => u.floorPlan?.asset || u.dimensions?.length)) sections.push('plans')
-  if (s.featureGroups?.length) sections.push('features')
-  if (s.gallery?.length) sections.push('design')
+  if (showResidences(property)) sections.push('residences')
+  if (planUnits(property).length > 0) sections.push('plans')
+  if (showFeatures(property)) sections.push('features')
+  if (showGallery(property)) sections.push('design')
   if (property.developerProjects?.length) sections.push('craftsmanship')
-  if (s.mapImage?.asset || s.legendGroups?.length || s.locationIntro) sections.push('location')
-  if (s.developerName && (s.developerBio?.length || s.developerQuote)) sections.push('developer')
+  if (showLocation(property)) sections.push('location')
+  if (showDeveloper(property)) sections.push('developer')
   sections.push('contact')
   return sections
 }
@@ -88,6 +118,7 @@ const TAB_OF_SECTION: Record<PropertySectionId, PropertyTabId> = {
 }
 
 export function hasPropertyIntro(property: PropertyPage): boolean {
+  if (isPropertySectionHidden(property, 'overview')) return false
   const { introHeading, introParagraphs, glance } = property.site
   return Boolean(introHeading || introParagraphs?.length || glance?.length)
 }
@@ -193,9 +224,10 @@ export function PropertyIntro({ property }: SectionProps) {
 }
 
 export function PropertyResidences({ property }: SectionProps) {
-  const { residencesHeading, residencesIntro, residenceTypes, units } = property.site
-  if (!residenceTypes?.length && !units?.length) return null
-  const hasPlans = units?.some((u) => u.floorPlan?.asset || u.dimensions?.length)
+  const { residencesHeading, residencesIntro, residenceTypes } = property.site
+  if (!showResidences(property)) return null
+  // Unit buttons jump to the floor plan viewer, so they only show when it does.
+  const hasPlans = planUnits(property).length > 0
 
   return (
     <section className="pg-prop-band pg-prop-navy" id="residences">
@@ -219,15 +251,15 @@ export function PropertyResidences({ property }: SectionProps) {
             ))}
           </div>
         )}
-        {units && units.length > 0 && hasPlans && <UnitPicker units={units} />}
+        {hasPlans && <UnitPicker units={planUnits(property)} />}
       </div>
     </section>
   )
 }
 
 export function PropertyFloorPlans({ property }: SectionProps) {
-  const units = property.site.units?.filter((u) => u.floorPlan?.asset || u.dimensions?.length)
-  if (!units?.length) return null
+  const units = planUnits(property)
+  if (!units.length) return null
   return (
     <section className="pg-prop-band pg-prop-band--plain" id="plans">
       <div className="pg-prop-wrap">
@@ -240,7 +272,7 @@ export function PropertyFloorPlans({ property }: SectionProps) {
 
 export function PropertyFeatures({ property }: SectionProps) {
   const groups = property.site.featureGroups
-  if (!groups?.length) return null
+  if (!groups?.length || !showFeatures(property)) return null
   return (
     <section className="pg-prop-band pg-prop-card" id="features">
       <div className="pg-prop-wrap">
@@ -266,7 +298,7 @@ export function PropertyFeatures({ property }: SectionProps) {
 
 export function PropertyGallery({ property }: SectionProps) {
   const { gallery, galleryHeading, galleryIntro, galleryNote } = property.site
-  if (!gallery?.length) return null
+  if (!gallery?.length || !showGallery(property)) return null
   return (
     <section className="pg-prop-band pg-prop-band--plain" id="design">
       <div className="pg-prop-wrap">
@@ -352,7 +384,7 @@ const LEGEND_CLASS: Record<PropertyLegendColor, string> = {
 
 export function PropertyLocation({ property }: SectionProps) {
   const { mapImage, legendGroups, locationHeading, locationIntro } = property.site
-  if (!mapImage?.asset && !legendGroups?.length && !locationIntro) return null
+  if (!showLocation(property)) return null
   const mapDims = mapImage?.asset.metadata?.dimensions
   let marker = 0
 
@@ -413,7 +445,7 @@ export function PropertyLocation({ property }: SectionProps) {
 
 export function PropertyDeveloper({ property }: SectionProps) {
   const { developerName, developerBio, developerQuote, developerQuoteAttribution } = property.site
-  if (!developerName || (!developerBio?.length && !developerQuote)) return null
+  if (!showDeveloper(property)) return null
   return (
     <section className="pg-prop-band pg-prop-band--plain" id="developer">
       <div className="pg-prop-wrap pg-prop-dev">
@@ -435,7 +467,8 @@ export function PropertyDeveloper({ property }: SectionProps) {
 }
 
 export function PropertyContact({ property }: SectionProps) {
-  const brochureHref = property.brochure ? `${propertyPath(property.slug)}/brochure` : null
+  const brochureHref = propertyBrochureHref(property)
+  const brochureHidden = isPropertySectionHidden(property, 'brochure')
   return (
     <section className="pg-prop-band pg-prop-navy pg-prop-contact" id="contact">
       <div className="pg-prop-wrap">
@@ -478,7 +511,7 @@ export function PropertyContact({ property }: SectionProps) {
               View the Brochure
             </Link>
           )}
-          {!brochureHref && property.brochureUrl && (
+          {!brochureHref && !brochureHidden && property.brochureUrl && (
             <a
               href={addUtmParams(property.brochureUrl, { campaign: 'property-page-brochure' })}
               target="_blank"

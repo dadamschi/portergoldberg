@@ -275,6 +275,12 @@ Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (sho
 - **Not collected online**: alarm code (get by phone). Utility account numbers are optional, masked in HubSpot/email, never saved to localStorage.
 - **Env**: `SANITY_API_WRITE_TOKEN`, `HUBSPOT_API_KEY`, `RESEND_API_KEY` — the action throws if any is missing.
 
+## Internal Tools Password & Listing Editor
+
+- **Shared password**: `/client/*` tools (except `/client/login` and `/client/[slug]` CMS pages), `/internal/*` and the internal APIs are gated in `middleware.ts` by `lib/auth/client-tools.ts` (HMAC-signed cookie). Env: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET`. Server actions and upload routes also call `requireClientToolsSession()`.
+- **Listing editor**: `/client/listings` (index + "New listing", created hidden from every public query) and `/client/listings/[id]` (`components/listing-editor/*`, `lib/listing-editor.ts`, `lib/listing-editor-server.ts`). Saves patch only changed fields with `ifRevisionId`.
+- **Property website section visibility**: `propertySite.hiddenSections` (keys in `lib/property-sections.ts`, mirrored in `studio/schemas/listingPropertySite.js`). Units have `hidden`, `status`, price/beds/baths/sqft, `level`, extra `floorPlans` and `photos`.
+
 ## API Routes
 
 | Route | Method | Purpose |
@@ -291,6 +297,8 @@ Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (sho
 | `/api/send-bulk-email` | POST | Send personalized emails to HubSpot contacts (requires `templateId`, `contacts[]`) |
 | `/api/hubspot/lists` | GET | Fetch all HubSpot contact lists |
 | `/api/hubspot/lists/[id]/contacts` | GET | Fetch contacts from specific HubSpot list |
+| `/api/listings/images` | POST | Listing editor image upload to Sanity (session required) |
+| `/api/listings/files` | POST | Listing editor brochure PDF upload to Sanity, max 4MB (session required) |
 
 ## SEO & Schema Markup
 

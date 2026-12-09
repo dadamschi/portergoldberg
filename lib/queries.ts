@@ -713,6 +713,7 @@ export const PROPERTY_PAGE_QUERY = defineQuery(/* groq */ `
     brochureUrl,
     "image": image { ${imageFragment} },
     "site": propertySite {
+      "hiddenSections": coalesce(hiddenSections, []),
       "heroImage": heroImage { ${imageFragment}, label },
       postalCode,
       tagline,
@@ -725,12 +726,21 @@ export const PROPERTY_PAGE_QUERY = defineQuery(/* groq */ `
       residencesHeading,
       residencesIntro,
       residenceTypes[] { _key, name, summary, highlights },
-      units[] {
+      "units": units[!(hidden == true)] {
         _key,
         name,
         residenceType,
         summary,
+        status,
+        price,
+        beds,
+        baths,
+        interiorSqft,
+        outdoorSqft,
+        level,
         "floorPlan": floorPlan { ${imageFragment} },
+        "floorPlans": floorPlans[] { _key, ${imageFragment}, label },
+        "photos": photos[] { _key, ${imageFragment}, caption },
         dimensions[] { _key, room, size }
       },
       floorPlanNote,
@@ -779,10 +789,122 @@ export const PROPERTY_BROCHURE_QUERY = defineQuery(/* groq */ `
     "slug": slug.current,
     address,
     neighborhood,
+    "brochureHidden": "brochure" in coalesce(propertySite.hiddenSections, []),
     "brochure": select(count(brochure.pages) > 0 => brochure {
       description,
       "pages": pages[] { ${imageFragment} },
       "pdfUrl": pdfFile.asset->url
     })
+  }
+`)
+
+// =============================================================================
+// LISTING EDITOR (internal /client/listings). Raw stored fields; run with the write client.
+// =============================================================================
+
+export const LISTING_EDITOR_LIST_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing"] | order(_updatedAt desc) {
+    _id,
+    _updatedAt,
+    address,
+    neighborhood,
+    statusType,
+    "propertySiteEnabled": propertySite.enabled == true,
+    "slug": slug.current,
+    "thumbUrl": image.asset->url
+  }
+`)
+
+// Requires a raw-perspective client (drafts are invisible to the default perspective)
+export const LISTING_DRAFT_IDS_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && _id in path("drafts.**")]._id
+`)
+
+export const LISTING_EDITOR_AGENTS_QUERY = defineQuery(/* groq */ `
+  *[_type == "agent"] | order(order asc) { _id, name }
+`)
+
+const editorImageFields = /* groq */ `_key, alt, label, caption, credit, hotspot, crop, "asset": asset->{ _id, url }`
+
+export const LISTING_EDITOR_BY_ID_QUERY = defineQuery(/* groq */ `
+  *[_type == "listing" && _id == $id][0] {
+    _id,
+    _rev,
+    _updatedAt,
+    address,
+    neighborhood,
+    city,
+    price,
+    beds,
+    baths,
+    sqft,
+    status,
+    statusType,
+    brochureUrl,
+    featured,
+    isHalcyonProject,
+    units,
+    representation,
+    customRepresentationLabel,
+    closingHighlight,
+    closingHighlightDetails { order, highlightText, successStory },
+    "image": image { ${editorImageFields} },
+    "slug": slug.current,
+    "propertySite": propertySite {
+      enabled,
+      hiddenSections,
+      "heroImage": heroImage { ${editorImageFields} },
+      postalCode,
+      tagline,
+      deliveryDate,
+      facts[] { _key, label, value },
+      seoDescription,
+      introHeading,
+      introParagraphs,
+      glance[] { _key, label, value },
+      residencesHeading,
+      residencesIntro,
+      residenceTypes[] { _key, name, summary, highlights },
+      units[] {
+        _key,
+        name,
+        residenceType,
+        summary,
+        hidden,
+        status,
+        price,
+        beds,
+        baths,
+        interiorSqft,
+        outdoorSqft,
+        level,
+        "floorPlan": floorPlan { ${editorImageFields} },
+        "floorPlans": floorPlans[] { ${editorImageFields} },
+        "photos": photos[] { ${editorImageFields} },
+        dimensions[] { _key, room, size }
+      },
+      floorPlanNote,
+      featureGroups[] { _key, title, items },
+      galleryHeading,
+      galleryIntro,
+      "gallery": gallery[] { ${editorImageFields} },
+      galleryNote,
+      locationHeading,
+      locationIntro,
+      "mapImage": mapImage { ${editorImageFields} },
+      legendGroups[] { _key, title, color, places },
+      developerName,
+      developerBio,
+      developerQuote,
+      developerQuoteAttribution,
+      showDeveloperGallery,
+      "agents": agents[] { _key, "agentId": _ref },
+      legalDisclaimer
+    },
+    "brochure": brochure {
+      "pages": pages[] { ${editorImageFields} },
+      "pdf": pdfFile.asset->{ _id, url, originalFilename },
+      description
+    }
   }
 `)
