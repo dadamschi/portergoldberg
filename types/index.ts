@@ -25,13 +25,35 @@ export type Listing = {
   baths?: string
   sqft?: string
   status: string
-  statusType: 'active' | 'coming' | 'sold'
+  statusType: 'active' | 'coming' | 'sold' | 'underContract'
   image?: SanityImage
   brochureUrl?: string
   isHalcyonProject?: boolean
   units?: number
   featured?: boolean
   featuredOrder?: number
+  /** Set only when the listing has a public detail page (detailPageEnabled && slug) */
+  detailSlug?: string
+}
+
+export type ListingGalleryImage = SanityImage & { _key: string }
+
+export type ListingDetailPage = {
+  overview?: { show?: boolean; description?: string }
+  features?: { show?: boolean; items?: string[] }
+  gallery?: { show?: boolean }
+  floorPlans?: { show?: boolean; images?: ListingGalleryImage[] }
+  video?: { show?: boolean; url?: string }
+  brochure?: { show?: boolean }
+  contact?: { show?: boolean }
+}
+
+/** Listing as rendered on /inventory/[slug] */
+export type ListingDetail = Omit<Listing, 'detailSlug'> & {
+  slug: string
+  _updatedAt: string
+  gallery?: ListingGalleryImage[]
+  detailPage?: ListingDetailPage
 }
 
 export type ClosingHighlight = {

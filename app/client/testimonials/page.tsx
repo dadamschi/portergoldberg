@@ -1,6 +1,7 @@
 import { Testimonial } from '@/types'
 import { client } from '@/lib/client'
 import { UNPUBLISHED_DRAFTS_QUERY } from '@/lib/queries'
+import { ClientToolsNav } from '@/components/ClientToolsNav'
 import { ContentTemplate, TestimonialsList } from '@/components'
 
 async function getDraftTestimonials(): Promise<Testimonial[]> {
@@ -20,6 +21,8 @@ export default async function ClientDraftTestimonials() {
   }
 
   return (
+    <>
+    <ClientToolsNav />
     <ContentTemplate
           title={title}
           heroData={heroData}
@@ -34,5 +37,6 @@ export default async function ClientDraftTestimonials() {
                     )}
                   </div>
           </ContentTemplate>
+    </>
   )
 }

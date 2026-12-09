@@ -112,7 +112,7 @@ Chicago, IL 60610
 - [Selling Process](https://www.portergoldberg.com/selling/our-process): Selling process and marketing services
 - [Property Preparation](https://www.portergoldberg.com/selling/property-prep): Property preparation guidance
 - [Staging Services](https://www.portergoldberg.com/selling/staging-services): Staging consultation and services
-- [Properties](https://www.portergoldberg.com/inventory): Current property listings
+- [Properties](https://www.portergoldberg.com/inventory): Current property listings. Selected listings have their own detail pages at https://www.portergoldberg.com/inventory/[address-slug] with photo gallery, features, floor plans, video and brochure
 - [Halcyon Development](https://www.portergoldberg.com/halcyon-development): Halcyon new construction projects
 - [Testimonials](https://www.portergoldberg.com/testimonials): Client reviews and testimonials
 - [Contact](https://www.portergoldberg.com/contact): Contact form and office information

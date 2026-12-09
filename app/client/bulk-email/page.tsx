@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { ClientToolsNav } from '@/components/ClientToolsNav'
 import { BulkEmailSender } from '@/components/BulkEmailSender'
 
 export const metadata: Metadata = {
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 export default function BulkEmailPage() {
   return (
     <main className="pg-page">
+      <ClientToolsNav />
       <section className="pg-page-hero">
         <h1>Bulk Email Sender</h1>
         <p>Send personalized emails to contacts from HubSpot lists. This is NOT meant for bulk marketing.</p>

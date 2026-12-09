@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import type { Listing } from '@/types'
 import { addUtmParams } from '@/lib/utils/utm'
 import { openContactForm } from '@/lib/utils/contact'
@@ -20,7 +21,7 @@ type ListingCardProps = {
 
 export function ListingCard({ listing }: ListingCardProps) {
   const [isActive, setIsActive] = useState(false)
-  const { address, neighborhood, city, price, beds, baths, sqft, status, statusType, image, brochureUrl, units } = listing
+  const { address, neighborhood, city, price, beds, baths, sqft, status, statusType, image, brochureUrl, units, detailSlug } = listing
 
   const statusText = status ?? statusType
   const contactMessage = `I'm interested in the property at ${address} ${neighborhood}.`
@@ -80,6 +81,11 @@ export function ListingCard({ listing }: ListingCardProps) {
           )} */}
         </div>
         <div className="pg-listing-actions">
+          {detailSlug && (
+            <Link href={`/inventory/${detailSlug}`} className="pg-listing-btn">
+              View Details
+            </Link>
+          )}
           {brochureUrl && (
             <a
               href={addUtmParams(brochureUrl, { campaign: 'listing-brochure' })}
@@ -105,8 +111,17 @@ export function ListingCard({ listing }: ListingCardProps) {
           <div className="pg-listing-amenities">{amenities || '\u00A0'}</div>
         )}
         <div className="pg-listing-address">
-          {address}
-          {statusType !== 'coming' ? `, ${city || 'Chicago'}` : ` ${neighborhood}`}
+          {detailSlug ? (
+            <Link href={`/inventory/${detailSlug}`} className="pg-listing-address-link">
+              {address}
+              {statusType !== 'coming' ? `, ${city || 'Chicago'}` : ` ${neighborhood}`}
+            </Link>
+          ) : (
+            <>
+              {address}
+              {statusType !== 'coming' ? `, ${city || 'Chicago'}` : ` ${neighborhood}`}
+            </>
+          )}
         </div>
       </div>
     </div>

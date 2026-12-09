@@ -4,6 +4,13 @@ export const listing = defineType({
   name: "listing",
   title: "Listing",
   type: "document",
+  fieldsets: [
+    {
+      name: "detailPageFields",
+      title: "Public Detail Page (/inventory/<slug>)",
+      options: { collapsible: true, collapsed: false },
+    },
+  ],
   fields: [
     defineField({
       name: "address",
@@ -193,6 +200,165 @@ export const listing = defineType({
           type: "text",
           rows: 6,
           description: "Shown in the Success Story pop-out (~80–120 words). Do not include client names or initials.",
+        }),
+      ],
+    }),
+    defineField({
+      name: "slug",
+      title: "Slug",
+      type: "slug",
+      fieldset: "detailPageFields",
+      description: "URL of the detail page: /inventory/<slug>. Required for the detail page to exist.",
+      options: { source: "address", maxLength: 96 },
+    }),
+    defineField({
+      name: "detailPageEnabled",
+      title: "Detail Page Enabled",
+      type: "boolean",
+      fieldset: "detailPageFields",
+      description: "Publish the public detail page. Requires a slug.",
+      initialValue: false,
+      validation: (rule) =>
+        rule.custom((value, context) => {
+          if (value && !context.document?.slug?.current) {
+            return "Set a slug before enabling the detail page";
+          }
+          return true;
+        }),
+    }),
+    defineField({
+      name: "gallery",
+      title: "Gallery",
+      type: "array",
+      fieldset: "detailPageFields",
+      description: "Ordered photos for the detail page gallery. Drag to reorder.",
+      of: [
+        {
+          type: "image",
+          options: { hotspot: true },
+          fields: [
+            defineField({
+              name: "alt",
+              title: "Alt Text",
+              type: "string",
+              validation: (rule) => rule.required().error("Alt text is required"),
+            }),
+          ],
+        },
+      ],
+    }),
+    defineField({
+      name: "detailPage",
+      title: "Detail Page Sections",
+      type: "object",
+      fieldset: "detailPageFields",
+      description: "Turn each section of the public detail page on or off.",
+      fields: [
+        defineField({
+          name: "overview",
+          title: "Overview",
+          type: "object",
+          fields: [
+            defineField({ name: "show", title: "Show", type: "boolean", initialValue: false }),
+            defineField({
+              name: "description",
+              title: "Description",
+              type: "text",
+              rows: 8,
+              description: "Plain text. Separate paragraphs with a blank line.",
+            }),
+          ],
+        }),
+        defineField({
+          name: "features",
+          title: "Features",
+          type: "object",
+          fields: [
+            defineField({ name: "show", title: "Show", type: "boolean", initialValue: false }),
+            defineField({
+              name: "items",
+              title: "Items",
+              type: "array",
+              of: [{ type: "string" }],
+            }),
+          ],
+        }),
+        defineField({
+          name: "gallery",
+          title: "Gallery",
+          type: "object",
+          description: "Uses the Gallery field above.",
+          fields: [
+            defineField({ name: "show", title: "Show", type: "boolean", initialValue: false }),
+          ],
+        }),
+        defineField({
+          name: "floorPlans",
+          title: "Floor Plans",
+          type: "object",
+          fields: [
+            defineField({ name: "show", title: "Show", type: "boolean", initialValue: false }),
+            defineField({
+              name: "images",
+              title: "Images",
+              type: "array",
+              of: [
+                {
+                  type: "image",
+                  options: { hotspot: true },
+                  fields: [
+                    defineField({
+                      name: "alt",
+                      title: "Alt Text",
+                      type: "string",
+                      validation: (rule) => rule.required().error("Alt text is required"),
+                    }),
+                  ],
+                },
+              ],
+            }),
+          ],
+        }),
+        defineField({
+          name: "video",
+          title: "Video",
+          type: "object",
+          fields: [
+            defineField({ name: "show", title: "Show", type: "boolean", initialValue: false }),
+            defineField({
+              name: "url",
+              title: "Video URL",
+              type: "url",
+              description: "YouTube or Vimeo link",
+              validation: (rule) =>
+                rule.uri({ scheme: ["https"] }).custom((value) => {
+                  if (!value) return true;
+                  const ok =
+                    /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?(.*&)?v=|embed\/|shorts\/)[\w-]{11}|youtu\.be\/[\w-]{11})/.test(value) ||
+                    /^https:\/\/(www\.)?vimeo\.com\/(\d+)/.test(value) ||
+                    /^https:\/\/player\.vimeo\.com\/video\/\d+/.test(value);
+                  return ok || "Must be a YouTube or Vimeo video URL";
+                }),
+            }),
+          ],
+        }),
+        defineField({
+          name: "brochure",
+          title: "Brochure",
+          type: "object",
+          description: "Uses the Brochure URL field.",
+          fields: [
+            defineField({ name: "show", title: "Show", type: "boolean", initialValue: false }),
+          ],
+        }),
+        defineField({
+          name: "contact",
+          title: "Contact",
+          type: "object",
+          description: "Shows a contact call-to-action for this property.",
+          fields: [
+            defineField({ name: "show", title: "Show", type: "boolean", initialValue: false }),
+          ],
         }),
       ],
     }),
