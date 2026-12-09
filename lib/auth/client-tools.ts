@@ -83,17 +83,9 @@ export function safeNextPath(next: string | null | undefined): string {
   return next
 }
 
-const PROTECTED_PAGE_PREFIXES = [
-  '/client/bulk-email',
-  '/client/newsletter-builder',
-  '/client/newsletter-preview',
-  '/client/review-links',
-  '/client/seller-questionnaire-link',
-  '/client/section-header-preview',
-  '/client/testimonials',
-  '/client/listings',
-  '/internal',
-]
+/** Everything under these prefixes needs the password, except the login page itself. */
+const PROTECTED_PAGE_PREFIXES = ['/client', '/internal']
+const LOGIN_PATH = '/client/login'
 
 const PROTECTED_API_PREFIXES = [
   '/api/email-templates',
@@ -111,8 +103,9 @@ function matchesPrefix(pathname: string, prefix: string): boolean {
 }
 
 export function isProtectedPage(pathname: string): boolean {
-  if (pathname === '/client' || pathname === '/client/') return true
-  return PROTECTED_PAGE_PREFIXES.some((p) => matchesPrefix(pathname, p))
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  if (path === LOGIN_PATH) return false
+  return PROTECTED_PAGE_PREFIXES.some((p) => matchesPrefix(path, p))
 }
 
 export function isProtectedApi(pathname: string): boolean {

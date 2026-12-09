@@ -277,7 +277,7 @@ Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (sho
 
 ## Internal Tools Password & Listing Editor
 
-- **Shared password**: `/client/*` tools (except `/client/login` and `/client/[slug]` CMS pages), `/internal/*` and the internal APIs are gated in `middleware.ts` by `lib/auth/client-tools.ts` (HMAC-signed cookie). Env: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET`. Server actions and upload routes also call `requireClientToolsSession()`.
+- **Shared password**: Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), `/internal/*` and the internal APIs are gated in `middleware.ts` by `lib/auth/client-tools.ts` (HMAC-signed cookie). Env: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET`. Server actions and upload routes also call `requireClientToolsSession()`.
 - **Listing editor**: `/client/listings` (index + "New listing", created hidden from every public query) and `/client/listings/[id]` (`components/listing-editor/*`, `lib/listing-editor.ts`, `lib/listing-editor-server.ts`). Saves patch only changed fields with `ifRevisionId`.
 - **Property website section visibility**: `propertySite.hiddenSections` (keys in `lib/property-sections.ts`, mirrored in `studio/schemas/listingPropertySite.js`). Units have `hidden`, `status`, price/beds/baths/sqft, `level`, extra `floorPlans` and `photos`.
 
