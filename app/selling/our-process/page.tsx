@@ -10,6 +10,8 @@ import { SellingSectionNav } from '@/components/SellingSectionNav'
 import { MarketingGallery } from '@/components/MarketingGallery'
 import { ContentTemplate } from '@/components/contentTemplate'
 import { createMetadata } from '@/lib/metadata'
+import { Flipbook } from '@/components/Flipbook'
+import { getFlipbook } from '@/lib/flipbook'
 
 export const metadata = createMetadata({
   title: 'Sell Your Chicago Home | Expert Listing Services',
@@ -27,6 +29,7 @@ type SellingPageProps = {
 
 export default async function SellingMarketingPage({ searchParams }: SellingPageProps) {
   const data = await getSellingPageData()
+  const flipbook = await getFlipbook('plan-of-action')
   const params = await searchParams
   const showFAQToUsers = params.showfaq === 'true'
 
@@ -77,6 +80,11 @@ export default async function SellingMarketingPage({ searchParams }: SellingPage
           ))}
         </ul>
       )}
+
+      <section className="pg-buy-flipbook">
+        <h2 className="pg-flipbook-heading">Our Plan of Action</h2>
+        <Flipbook pages={flipbook.pages} pdfUrl={flipbook.pdfUrl} title={flipbook.title} />
+      </section>
 
       <MarketingGallery />
 

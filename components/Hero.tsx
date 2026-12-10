@@ -231,7 +231,7 @@ export function Hero({ heroBio }: HeroProps) {
             fill
             sizes="(max-width: 768px) 280px, 420px"
             quality={95}
-            style={{ objectFit: 'cover', transform: 'scale(1.7)', transformOrigin: '55% 67%' }}
+            style={{ objectFit: 'cover', objectPosition: '50% 20%' }}
           />
         </div>
       </div>

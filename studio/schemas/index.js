@@ -4,6 +4,7 @@ import { agent } from "./agent";
 import { siteSettings } from "./siteSettings";
 import { event } from "./event";
 import { buyPage } from "./buyPage";
+import { flipbook } from "./flipbook";
 import { sellingPage } from "./sellingPage";
 import { schoolGuidancePage } from "./schoolGuidancePage";
 import { newsletter } from "./newsletter";
@@ -21,6 +22,7 @@ export const schemaTypes = [
   siteSettings,
   event,
   buyPage,
+  flipbook,
   sellingPage,
   schoolGuidancePage,
   newsletter,

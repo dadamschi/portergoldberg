@@ -58,18 +58,30 @@ export type ClosingHighlight = {
   image?: SanityImage
 }
 
-export type FlipbookImage = {
+export type FlipbookPage = {
   asset: {
     _id: string
     url: string
+    metadata?: {
+      lqip?: string
+      dimensions?: { width: number; height: number; aspectRatio?: number }
+    }
   }
   alt: string
+}
+
+export type Flipbook = {
+  _id: string
+  title: string
+  description?: string
+  slug: string
+  pages: FlipbookPage[]
+  pdfUrl: string
 }
 
 export type BuyPageData = {
   title: string
   headline?: string
-  flipbookImages: FlipbookImage[]
 }
 
 import type { PortableTextBlock } from '@portabletext/types'
