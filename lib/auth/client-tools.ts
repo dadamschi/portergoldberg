@@ -104,6 +104,7 @@ const PROTECTED_API_PREFIXES = [
   '/api/search-contacts',
   '/api/search-deals',
   '/api/newsletters',
+  '/api/review-links',
 ]
 
 function matchesPrefix(pathname: string, prefix: string): boolean {
