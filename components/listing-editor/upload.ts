@@ -21,22 +21,28 @@ async function prepareImage(file: File): Promise<File> {
     throw new Error(`${file.name}: GIFs over 4MB cannot be uploaded. Use a smaller file.`)
   }
 
+  const jpeg = await toJpeg(file, DOWNSCALE_MAX_EDGE)
+  if (jpeg.size > 4.4 * 1024 * 1024) {
+    throw new Error(`${file.name} is still too large after compression. Use a smaller file.`)
+  }
+  return jpeg
+}
+
+/** Re-encodes an image as a JPEG (white background) no larger than `maxEdge` on its long side. */
+export async function toJpeg(file: File, maxEdge: number): Promise<File> {
   const bitmap = await createImageBitmap(file)
-  const scale = Math.min(1, DOWNSCALE_MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(bitmap.width * scale)
   canvas.height = Math.round(bitmap.height * scale)
   const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Could not prepare the image for upload')
+  if (!ctx) throw new Error('Could not prepare the image')
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
   if (!blob) throw new Error(`${file.name}: could not compress the image`)
-  if (blob.size > 4.4 * 1024 * 1024) {
-    throw new Error(`${file.name} is still too large after compression. Use a smaller file.`)
-  }
   return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
 }
 

@@ -13,7 +13,8 @@ import {
   removeAt,
   replaceAt,
 } from './fields'
-import { FloorPlanReader } from './FloorPlanReader'
+import { FloorPlanReader } from './floor-plans/FloorPlanReader'
+import { floorPlanSetKey } from '@/lib/floor-plans/reading'
 
 /** A copy with fresh keys everywhere (images keep their assets). */
 function duplicateUnit(unit: UnitRow): UnitRow {
@@ -56,11 +57,11 @@ function UnitEditor({
   const [planUploads, setPlanUploads] = useState(0)
   const trackPlanUpload = (busy: boolean) => setPlanUploads((n) => Math.max(0, n + (busy ? 1 : -1)))
   // A new set of plan images starts the reader over (drops any reading of the old images).
-  const planKey = [unit.floorPlan?.assetId ?? '', ...unit.floorPlans.map((p) => p.assetId)].join('|')
+  const planKey = floorPlanSetKey(unit)
   const title = unit.name ? `Unit ${unit.name}` : `Unit ${index + 1} (no name)`
 
   return (
-    <li className={`pg-le-unit${unit.hidden ? ' pg-le-unit--hidden' : ''}`} data-testid="unit-row">
+    <li id={id} className={`pg-le-unit${unit.hidden ? ' pg-le-unit--hidden' : ''}`} data-testid="unit-row">
       <details>
         <summary>
           <span>{title}</span>

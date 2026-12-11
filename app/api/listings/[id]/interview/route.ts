@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireClientToolsSession } from '@/lib/auth/require-session'
 import { HERMES_INTERVIEW, HermesError, hermesChatCompletion } from '@/lib/hermes'
-import { buildInterviewSystemPrompt, parseInterviewSnapshot, type InterviewSnapshot } from '@/lib/listing-interview'
+import { buildInterviewSystemPrompt } from '@/lib/listing-interview'
+import { parseListingSnapshot, type ListingSnapshot } from '@/lib/listing-patch'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -43,9 +44,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (typeof message !== 'string' || message.trim() === '') return errorJson('message must be a non-empty string', 'bad_request', 400)
   if (message.length > MAX_MESSAGE_LENGTH) return errorJson(`message must be at most ${MAX_MESSAGE_LENGTH} characters`, 'bad_request', 400)
 
-  let snapshot: InterviewSnapshot
+  let snapshot: ListingSnapshot
   try {
-    snapshot = parseInterviewSnapshot('currentListing' in body ? body.currentListing : undefined)
+    snapshot = parseListingSnapshot('currentListing' in body ? body.currentListing : undefined)
   } catch (error) {
     return errorJson(error instanceof Error ? error.message : 'Invalid currentListing', 'bad_request', 400)
   }

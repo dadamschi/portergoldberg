@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireClientToolsSession } from '@/lib/auth/require-session'
-import { FloorPlanReadError, MAX_FLOOR_PLAN_IMAGES } from '@/lib/floor-plan-reading'
-import { readFloorPlan, type FloorPlanImage } from '@/lib/floor-plan-reader'
+import { AiReadError } from '@/lib/ai-result'
+import { MAX_FLOOR_PLAN_IMAGES, type FloorPlanInput } from '@/lib/floor-plans/reading'
+import { readFloorPlan } from '@/lib/floor-plans/reader'
 
 export const dynamic = 'force-dynamic'
-// Hermes vision runs have taken 60-75s; the reader times out at 240s.
-export const maxDuration = 300
+// Readings take ~10-20s; the reader gives up at 120s.
+export const maxDuration = 150
 
 function errorJson(error: string, code: string, status: number) {
   return NextResponse.json({ error, code }, { status })
 }
 
-function parseBody(body: unknown): { unitKey: string; images: FloorPlanImage[] } {
+function parseBody(body: unknown): { unitKey: string; images: FloorPlanInput[] } {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new Error('Body must be an object')
   const extra = Object.keys(body).filter((k) => k !== 'unitKey' && k !== 'plans')
   if (extra.length > 0) throw new Error(`Unknown body keys: ${extra.join(', ')}`)
@@ -20,7 +21,7 @@ function parseBody(body: unknown): { unitKey: string; images: FloorPlanImage[] }
   const plans = 'plans' in body ? body.plans : undefined
   if (!Array.isArray(plans) || plans.length === 0) throw new Error('plans must be a non-empty list')
   if (plans.length > MAX_FLOOR_PLAN_IMAGES) throw new Error(`At most ${MAX_FLOOR_PLAN_IMAGES} plans can be read at once`)
-  const images = plans.map((plan: unknown, i): FloorPlanImage => {
+  const images = plans.map((plan: unknown, i): FloorPlanInput => {
     if (typeof plan !== 'object' || plan === null) throw new Error(`plans[${i}] must be an object`)
     const assetId = 'assetId' in plan ? plan.assetId : undefined
     const label = 'label' in plan ? plan.label : undefined
@@ -34,7 +35,7 @@ function parseBody(body: unknown): { unitKey: string; images: FloorPlanImage[] }
 }
 
 /**
- * Reads a unit's floor plan images into structured room data (lib/floor-plan-reader.ts).
+ * Reads a unit's floor plan images into structured room data (lib/floor-plans/, see AGENTS.md there).
  * Body: { unitKey, plans: [{ assetId, label }] }, main plan first. Nothing is saved; the editor previews the result.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id } = await params
   if (!/^[A-Za-z0-9_-]+$/.test(id)) return errorJson('Invalid listing id', 'bad_request', 400)
 
-  let parsed: { unitKey: string; images: FloorPlanImage[] }
+  let parsed: { unitKey: string; images: FloorPlanInput[] }
   try {
     parsed = parseBody(await request.json())
   } catch (error) {
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     return NextResponse.json(await readFloorPlan({ listingId: id, unitKey: parsed.unitKey, images: parsed.images, signal: request.signal }))
   } catch (error) {
-    if (error instanceof FloorPlanReadError) {
+    if (error instanceof AiReadError) {
       console.error(`Floor plan read failed for listing ${id} (${error.code}):`, error.message)
       return errorJson(error.message, error.code, error.status)
     }

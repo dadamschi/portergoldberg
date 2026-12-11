@@ -3,17 +3,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ListingFormValues } from '@/lib/listing-editor'
 import { hermesProviderError } from '@/lib/hermes-reply'
+import { applyListingUpdates, buildListingSnapshot, type ListingUpdate } from '@/lib/listing-patch'
+import { AppliedNote, PatchProblems, ProposedUpdates, fieldName } from './ProposedUpdates'
 import {
   INITIAL_INTERVIEW_ACTIVITY,
   INTERVIEW_START_MESSAGE,
   SseDecoder,
-  applyInterviewUpdates,
-  buildInterviewSnapshot,
-  describeInterviewUpdates,
   hasOpenPatchBlock,
   interviewActivityLabel,
-  interviewFieldLabel,
-  isInterviewFieldKey,
   nextInterviewActivity,
   parseInterviewPatch,
   readInterviewEvent,
@@ -230,7 +227,7 @@ export function ListingInterviewPanel({
       const res = await fetch(`/api/listings/${encodeURIComponent(listingId)}/interview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentListing: buildInterviewSnapshot(valuesRef.current), message: text }),
+        body: JSON.stringify({ currentListing: buildListingSnapshot(valuesRef.current), message: text }),
         signal: controller.signal,
       })
       if (!res.ok) throw await readError(res)
@@ -300,18 +297,15 @@ export function ListingInterviewPanel({
     }
   }
 
-  function apply(message: ChatMessage) {
-    if (!message.patch) return
+  function apply(message: ChatMessage, updates: ListingUpdate[]) {
     try {
-      onApply(applyInterviewUpdates(valuesRef.current, message.patch.updates))
+      onApply(applyListingUpdates(valuesRef.current, updates))
       update(message.id, { applied: true, error: null })
       setAnnouncement('Applied to the form. Click Save changes to keep the updates.')
     } catch (error) {
       update(message.id, { error: error instanceof Error ? error.message : String(error) })
     }
   }
-
-  const fieldName = (key: string) => (isInterviewFieldKey(key) ? interviewFieldLabel(key) : key)
 
   return (
     <aside className={`pg-le-ai${open ? ' pg-le-ai--open' : ''}`} aria-label="Listing interview assistant">
@@ -362,11 +356,14 @@ export function ListingInterviewPanel({
               <button type="button" className="pg-le-btn pg-le-btn--primary pg-le-ai-start" onClick={() => void send(INTERVIEW_START_MESSAGE)}>
                 Interview me
               </button>
-              <p className="pg-le-ai-empty-note">Nothing changes until you click Apply, and nothing is saved until you click Save changes.</p>
+              <p className="pg-le-ai-empty-note">
+                Nothing changes until you click Apply, and nothing is saved until you click Save changes. Have a brochure or MLS sheet? Add it
+                under Fill in from source material first.
+              </p>
             </li>
           )}
           {messages.map((m) => (
-            <ChatBubble key={m.id} message={m} values={values} onApply={() => apply(m)} fieldName={fieldName} />
+            <ChatBubble key={m.id} message={m} values={values} onApply={(updates) => apply(m, updates)} />
           ))}
         </ol>
 
@@ -481,12 +478,10 @@ function ChatBubble({
   message,
   values,
   onApply,
-  fieldName,
 }: {
   message: ChatMessage
   values: ListingFormValues
-  onApply: () => void
-  fieldName: (key: string) => string
+  onApply: (updates: ListingUpdate[]) => void
 }) {
   if (message.role === 'user') {
     return (
@@ -501,8 +496,6 @@ function ChatBubble({
 
   const visible = stripPatchBlocks(message.text, { streaming: message.streaming })
   const patch = message.patch
-  const rows = patch && !message.applied ? describeInterviewUpdates(values, patch.updates) : []
-  const changed = rows.filter((r) => r.before !== r.after).length
   // The model sometimes replies with only the patch block; keep the interview moving.
   const fallback =
     !visible && !message.streaming && patch && patch.missingPriorityFields.length > 0
@@ -524,58 +517,10 @@ function ChatBubble({
       {patch && (
         <div className="pg-le-ai-patch" data-testid="interview-patch">
           {patch.updates.length > 0 && !message.applied && (
-            <section className="pg-le-ai-card" aria-label="Proposed updates">
-              <header className="pg-le-ai-card-head">
-                <h3 className="pg-le-ai-card-title">Proposed updates</h3>
-                <span className="pg-le-ai-card-count">
-                  {changed} {changed === 1 ? 'change' : 'changes'}
-                </span>
-              </header>
-              <ul className="pg-le-ai-changes">
-                {rows.map((r) => (
-                  <li key={r.key}>
-                    <span className="pg-le-ai-change-label">{r.label}</span>
-                    {r.before && r.before !== r.after && (
-                      <span className="pg-le-ai-before">
-                        <span className="sr-only">Was: </span>
-                        {r.before}
-                      </span>
-                    )}
-                    <span className="pg-le-ai-after">
-                      <span className="sr-only">{r.before === r.after ? 'Unchanged: ' : r.before ? 'Becomes: ' : 'New: '}</span>
-                      {r.after}
-                      {r.before === r.after && <span className="pg-le-ai-same"> Already set</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <button type="button" className="pg-le-btn pg-le-btn--primary pg-le-ai-apply" onClick={onApply}>
-                Apply updates to listing
-              </button>
-              <p className="pg-le-ai-card-note">Fills in the form only. Click Save changes to keep them.</p>
-            </section>
+            <ProposedUpdates id={`pg-le-ai-patch-${message.id}`} values={values} patch={patch} onApply={onApply} />
           )}
-          {message.applied && (
-            <p className="pg-le-ai-applied">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-                <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              Applied to the form. Review it, then click Save changes to keep it.
-            </p>
-          )}
-          {patch.problems.length > 0 && (
-            <details className="pg-le-ai-problems">
-              <summary>
-                {patch.problems.length === 1 ? '1 suggestion' : `${patch.problems.length} suggestions`} couldn&apos;t be used
-              </summary>
-              <p>The assistant sent something the editor can&apos;t fill in, so these were left out:</p>
-              <ul>
-                {patch.problems.map((p) => (
-                  <li key={p}>{p}</li>
-                ))}
-              </ul>
-            </details>
-          )}
+          {message.applied && <AppliedNote announce={false} />}
+          <PatchProblems problems={patch.problems} />
           {patch.updates.length === 0 && patch.problems.length === 0 && patch.missingPriorityFields.length > 0 && (
             <p className="pg-le-ai-quiet">No new facts from that answer yet.</p>
           )}

@@ -278,7 +278,7 @@ Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (sho
 ## Internal Tools Password & Listing Editor
 
 - **Shared password**: Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), `/internal/*` and the internal APIs are gated in `middleware.ts` by `lib/auth/client-tools.ts` (HMAC-signed cookie). Env: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET`. Server actions and upload routes also call `requireClientToolsSession()`.
-- **Listing editor**: `/client/listings` (index + "New listing", created hidden from every public query) and `/client/listings/[id]` (`components/listing-editor/*`, `lib/listing-editor.ts`, `lib/listing-editor-server.ts`). Saves patch only changed fields with `ifRevisionId`. AI helpers (`ListingInterviewPanel`, `FloorPlanReader`) only change the draft form; Save still writes.
+- **Listing editor**: `/client/listings` (index + "New listing", created hidden from every public query) and `/client/listings/[id]` (`components/listing-editor/*`, `lib/listing-editor.ts`, `lib/listing-editor-server.ts`). Saves patch only changed fields with `ifRevisionId`. AI helpers (`SourceMaterialPanel` for pasted text / PDFs / images, `ListingInterviewPanel`, `floor-plans/FloorPlanReader`) share one review step (`ProposedUpdates`, `lib/listing-patch.ts`) and only change the draft form; Save still writes. Floor plan work: read `lib/floor-plans/AGENTS.md` first.
 - **Property website section visibility**: `propertySite.hiddenSections` (keys in `lib/property-sections.ts`, mirrored in `studio/schemas/listingPropertySite.js`). Units have `hidden`, `status`, price/beds/baths/sqft, `level`, extra `floorPlans` and `photos`.
 
 ## API Routes
@@ -300,7 +300,8 @@ Online version of the Seller's Questionnaire PDF at `/seller-questionnaire` (sho
 | `/api/listings/images` | POST | Listing editor image upload to Sanity (session required) |
 | `/api/listings/files` | POST | Listing editor brochure PDF upload to Sanity, max 4MB (session required) |
 | `/api/listings/[id]/interview` | POST | Listing interview assistant, streams the Hermes chat (`HERMES_API_URL` = the `/p/interview` profile base, `HERMES_API_KEY`; session required) |
-| `/api/listings/[id]/floor-plan` | POST | Reads a unit's floor plans with Gemini on the Vercel AI Gateway (`lib/floor-plan-reader.ts`; OIDC on Vercel, `AI_GATEWAY_API_KEY` locally; session required) |
+| `/api/listings/[id]/floor-plan` | POST | Reads a unit's floor plans with Gemini on the Vercel AI Gateway (`lib/floor-plans/`; OIDC on Vercel, `VERCEL_OIDC_TOKEN` or `AI_GATEWAY_API_KEY` locally; session required) |
+| `/api/listings/[id]/sources` | POST | Drafts listing fields from pasted text, PDFs and images (multipart, ≤4.4 MB, never stored) with Gemini on the AI Gateway (`lib/source-material-reader.ts`; session required) |
 
 ## SEO & Schema Markup
 

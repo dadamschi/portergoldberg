@@ -50,8 +50,7 @@ export function getHermesConfig(profile: HermesProfile): { url: string; apiKey: 
   return { url: url.replace(/\/+$/, '').replace(/\/v1$/, ''), apiKey }
 }
 
-export type HermesContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
-export type HermesMessage = { role: 'system' | 'user'; content: string | HermesContentPart[] }
+export type HermesMessage = { role: 'system' | 'user'; content: string }
 
 /**
  * POSTs a chat completion. Hermes keeps conversation history server-side under `sessionKey`, so

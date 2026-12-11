@@ -10062,11 +10062,14 @@ ul {
   padding-right: 36px;
 }
 
-.pg-le-workspace > .pg-le-form {
+.pg-le-workspace > .pg-le-main {
   flex: 1;
   min-width: 0;
   max-width: 960px;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 
 .pg-le-btn--primary {
@@ -10090,13 +10093,14 @@ ul {
 }
 
 .pg-le-ai :focus-visible,
-.pg-le-fpr :focus-visible {
+.pg-le-fpr :focus-visible,
+.pg-le-src :focus-visible {
   outline: 2px solid var(--pg-navy);
   outline-offset: 2px;
 }
 
 /* Zero specificity, so component rules below can set their own margins */
-:where(.pg-le-ai, .pg-le-fpr) p {
+:where(.pg-le-ai, .pg-le-fpr, .pg-le-src) p {
   margin: 0;
 }
 
@@ -10401,7 +10405,7 @@ ul {
   gap: 8px;
 }
 
-.pg-le-ai-card {
+.pg-le-review-card {
   padding: 14px 16px 12px;
   border: 1px solid var(--pg-le-rule-strong);
   border-radius: 8px;
@@ -10409,7 +10413,7 @@ ul {
   box-shadow: 0 1px 2px rgba(0, 0, 53, 0.05), 0 6px 16px rgba(0, 0, 53, 0.06);
 }
 
-.pg-le-ai-card-head {
+.pg-le-review-card-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -10417,7 +10421,7 @@ ul {
   margin-bottom: 4px;
 }
 
-.pg-le-ai-card-title {
+.pg-le-review-card-title {
   margin: 0;
   font-family: var(--font-body);
   font-size: 15px;
@@ -10427,18 +10431,18 @@ ul {
   color: var(--pg-le-ink);
 }
 
-.pg-le-ai-card-count {
+.pg-le-review-card-count {
   font-size: 12px;
   color: var(--pg-le-quiet);
 }
 
-.pg-le-ai-changes {
+.pg-le-review-changes {
   list-style: none;
   margin: 0 0 12px;
   padding: 0;
 }
 
-.pg-le-ai-changes li {
+.pg-le-review-changes li {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -10446,7 +10450,7 @@ ul {
   border-bottom: 1px solid var(--pg-le-rule);
 }
 
-.pg-le-ai-change-label {
+.pg-le-review-change-label {
   margin-bottom: 2px;
   font-size: 11px;
   font-weight: 700;
@@ -10455,40 +10459,40 @@ ul {
   color: var(--pg-le-quiet);
 }
 
-.pg-le-ai-before,
-.pg-le-ai-after {
+.pg-le-review-before,
+.pg-le-review-after {
   padding-left: 10px;
   border-left: 2px solid transparent;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.pg-le-ai-before {
+.pg-le-review-before {
   font-size: 13px;
   color: var(--pg-le-quiet);
   text-decoration: line-through;
   text-decoration-color: rgba(104, 100, 93, 0.6);
 }
 
-.pg-le-ai-after {
+.pg-le-review-after {
   border-left-color: var(--pg-sage);
   font-size: 14px;
   font-weight: 600;
   color: var(--pg-le-ink);
 }
 
-.pg-le-ai-apply {
+.pg-le-review-apply {
   width: 100%;
 }
 
-.pg-le-ai-card-note {
+.pg-le-review-card-note {
   margin-top: 8px;
   font-size: 12px;
   text-align: center;
   color: var(--pg-le-quiet);
 }
 
-.pg-le-ai-applied {
+.pg-le-review-applied {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -10500,17 +10504,17 @@ ul {
   font-weight: 600;
 }
 
-.pg-le-ai-applied svg {
+.pg-le-review-applied svg {
   flex: none;
 }
 
 /* Secondary: suggestions the editor could not use */
-.pg-le-ai-problems {
+.pg-le-review-problems {
   font-size: 13px;
   color: var(--pg-le-quiet);
 }
 
-.pg-le-ai-problems summary,
+.pg-le-review-problems summary,
 .pg-le-ai-notice-detail summary {
   display: inline-flex;
   align-items: center;
@@ -10521,13 +10525,13 @@ ul {
   list-style: none;
 }
 
-.pg-le-ai-problems summary::-webkit-details-marker,
+.pg-le-review-problems summary::-webkit-details-marker,
 .pg-le-ai-notice-detail summary::-webkit-details-marker {
   display: none;
 }
 
 /* Disclosure caret */
-.pg-le-ai-problems summary::before,
+.pg-le-review-problems summary::before,
 .pg-le-ai-notice-detail summary::before {
   content: '';
   width: 6px;
@@ -10538,22 +10542,22 @@ ul {
   transition: transform 0.15s;
 }
 
-.pg-le-ai-problems[open] summary::before,
+.pg-le-review-problems[open] summary::before,
 .pg-le-ai-notice-detail[open] summary::before {
   transform: rotate(45deg);
 }
 
-.pg-le-ai-same {
+.pg-le-review-same {
   font-size: 12px;
   font-weight: 500;
   color: var(--pg-le-quiet);
 }
 
-.pg-le-ai-problems p {
+.pg-le-review-problems p {
   margin-top: 2px;
 }
 
-.pg-le-ai-problems ul {
+.pg-le-review-problems ul {
   margin: 4px 0 0;
   padding-left: 1.2em;
   overflow-wrap: anywhere;
@@ -10562,6 +10566,224 @@ ul {
 .pg-le-ai-quiet {
   font-size: 13px;
   color: var(--pg-le-quiet);
+}
+
+/* One proposed change: tick box + label; an unticked row is dimmed */
+.pg-le-review-changes label.pg-le-review-change-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.pg-le-review-changes input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--pg-navy);
+}
+
+.pg-le-review-row--off .pg-le-review-before,
+.pg-le-review-row--off .pg-le-review-after,
+.pg-le-review-row--off .pg-le-review-source {
+  opacity: 0.45;
+}
+
+.pg-le-review-source {
+  padding-left: 12px;
+  font-size: 12px;
+  color: var(--pg-le-quiet);
+  overflow-wrap: anywhere;
+}
+
+.pg-le-review-apply:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---- Source material intake (top of the editor) ---- */
+
+/* "Go to Unit 1N" scrolls a unit to the top; keep it clear of the fixed site nav */
+.pg-le-unit {
+  scroll-margin-top: 96px;
+}
+
+.pg-le-src {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--pg-le-text);
+}
+
+.pg-le-src--drop {
+  border-color: var(--pg-navy);
+  border-style: dashed;
+  background: var(--pg-le-wash);
+}
+
+.pg-le-src-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pg-navy);
+}
+
+.pg-le-src .pg-le-field {
+  margin-bottom: 0;
+}
+
+.pg-le-src textarea {
+  font: inherit;
+  font-size: 15px;
+}
+
+.pg-le-src-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: pg-le-src-step;
+  font-size: 13px;
+  color: var(--pg-le-quiet);
+}
+
+.pg-le-src-steps li {
+  counter-increment: pg-le-src-step;
+}
+
+.pg-le-src-steps li::before {
+  content: counter(pg-le-src-step) '. ';
+  font-weight: 700;
+  color: var(--pg-le-gold-text);
+}
+
+.pg-le-src-files,
+.pg-le-src-plans ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.pg-le-src-files li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pg-le-src-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--pg-le-rule);
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--pg-white);
+}
+
+.pg-le-src-thumb--pdf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--pg-le-gold-text);
+  background: var(--pg-le-wash);
+}
+
+.pg-le-src-thumb--plan {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+}
+
+.pg-le-src-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.pg-le-src-size,
+.pg-le-src-budget {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pg-le-src-status {
+  padding: 8px 0;
+}
+
+.pg-le-src-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pg-le-src-none,
+.pg-le-src-missing {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--pg-le-quiet);
+  text-align: left;
+}
+
+.pg-le-src-missing strong {
+  color: var(--pg-le-text);
+}
+
+.pg-le-src-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--pg-le-rule);
+  border-radius: 8px;
+}
+
+.pg-le-src-plan {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pg-le-rule);
+  font-size: 14px;
+}
+
+.pg-le-src-plan-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.pg-le-src-plan-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.pg-le-src-plan-fields > .pg-le-field {
+  flex: 1 1 160px;
+}
+
+.pg-le-src-added {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pg-le-ok);
 }
 
 /* ---- Notices (non-blocking) ---- */
@@ -11170,7 +11392,7 @@ ul {
     opacity: 0.7;
   }
   .pg-le-ai-inputwrap,
-  .pg-le-ai-problems summary::before,
+  .pg-le-review-problems summary::before,
   .pg-le-ai-notice-detail summary::before {
     transition: none;
   }
@@ -11256,7 +11478,7 @@ ul {
   }
 
   .pg-le-ai-linkbtn,
-  .pg-le-ai-problems summary,
+  .pg-le-review-problems summary,
   .pg-le-ai-notice-detail summary {
     min-height: 44px;
   }

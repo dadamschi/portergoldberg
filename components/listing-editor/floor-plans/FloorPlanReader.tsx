@@ -1,30 +1,25 @@
 'use client'
 
+// Floor plan process: read lib/floor-plans/AGENTS.md before changing this.
+
 import { useEffect, useRef, useState } from 'react'
 import { FloorPlanLoader } from './FloorPlanLoader'
+import { APPLY_NOTE } from '../ProposedUpdates'
 import type { UnitRow } from '@/lib/listing-editor'
+import { formatAiUsage, parseAiUsage, readAiRouteJson, type AiUsage } from '@/lib/ai-result'
 import {
   applyFloorPlanReading,
+  floorPlanInputs,
   floorPlanOverwrites,
   parseFloorPlanReading,
   type FloorPlanReadResult,
-  type FloorPlanUsage,
-  parseFloorPlanUsage,
-} from '@/lib/floor-plan-reading'
+} from '@/lib/floor-plans/reading'
 
 type State =
   | { kind: 'idle' }
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'result'; result: FloorPlanReadResult; usage: FloorPlanUsage }
-
-/** The plans sent to the reader: the main floor plan, then the extra plans with their labels. */
-function unitPlans(unit: UnitRow) {
-  const plans: { assetId: string; label: string }[] = []
-  if (unit.floorPlan) plans.push({ assetId: unit.floorPlan.assetId, label: unit.level.trim() || 'Main floor plan' })
-  unit.floorPlans.forEach((p, i) => plans.push({ assetId: p.assetId, label: p.label.trim() || `Floor plan ${i + 2}` }))
-  return plans
-}
+  | { kind: 'result'; result: FloorPlanReadResult; usage: AiUsage }
 
 /** "Read floor plan" for one unit: previews the model's reading; Apply fills the unit's draft values. */
 export function FloorPlanReader({
@@ -57,19 +52,11 @@ export function FloorPlanReader({
       const res = await fetch(`/api/listings/${encodeURIComponent(listingId)}/floor-plan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unitKey: unit._key, plans: unitPlans(unit) }),
+        body: JSON.stringify({ unitKey: unit._key, plans: floorPlanInputs(unit) }),
         signal: controller.signal,
       })
-      if (res.status === 401) throw new Error('Your session has expired. Log in again in another tab, then retry.')
-      const data: unknown = await res.json()
-      if (!res.ok) {
-        const message = typeof data === 'object' && data !== null && 'error' in data ? data.error : null
-        throw new Error(typeof message === 'string' ? message : `Reading the floor plan failed (HTTP ${res.status})`)
-      }
-      if (typeof data !== 'object' || data === null || !('reading' in data) || !('usage' in data)) {
-        throw new Error('The floor plan response was missing the reading')
-      }
-      setState({ kind: 'result', result: parseFloorPlanReading(data.reading), usage: parseFloorPlanUsage(data.usage) })
+      const data = await readAiRouteJson(res, 'Reading the floor plan failed')
+      setState({ kind: 'result', result: parseFloorPlanReading(data.reading), usage: parseAiUsage(data.usage) })
     } catch (error) {
       if (controller.signal.aborted) return
       setState({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -81,7 +68,7 @@ export function FloorPlanReader({
     setState({ kind: 'idle' })
   }
 
-  const plansCount = unitPlans(unit).length
+  const plansCount = floorPlanInputs(unit).length
   const busy = state.kind === 'loading' || uploading
 
   return (
@@ -162,7 +149,7 @@ function FloorPlanPreview({
   unit: UnitRow
   plansCount: number
   result: FloorPlanReadResult
-  usage: FloorPlanUsage
+  usage: AiUsage
   onApply: () => void
   onDiscard: () => void
 }) {
@@ -255,12 +242,11 @@ function FloorPlanPreview({
           <button type="button" className="pg-le-btn pg-le-btn--quiet" onClick={onDiscard}>
             Discard
           </button>
-          <p className="pg-le-fpr-actions-note">Fills in the unit below. Click Save changes to keep it.</p>
+          <p className="pg-le-fpr-actions-note">{APPLY_NOTE}</p>
         </div>
 
         <p className="pg-le-fpr-usage" data-testid="floor-plan-usage">
-          Read by {usage.model} in {usage.seconds}s · {(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens · about $
-          {usage.estimatedCostUsd.toFixed(4)}
+          {formatAiUsage(usage)}
         </p>
       </div>
     </section>

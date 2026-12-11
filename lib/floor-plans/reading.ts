@@ -1,9 +1,9 @@
 /**
- * "Read floor plan" results for the listing editor's units (client-safe, model-agnostic).
- * The model call itself lives in lib/floor-plan-reader.ts.
+ * Floor plan process, client-safe and model-agnostic: which images a unit sends, validating a reading,
+ * and previewing / applying it to the unit. The model call is in ./reader.ts. Read ./AGENTS.md first.
  */
 
-import { newKey, type UnitRow } from '@/lib/listing-editor'
+import { newKey, type EditorImage, type UnitRow } from '@/lib/listing-editor'
 
 export type FloorPlanRoom = { room: string; size: string }
 
@@ -28,42 +28,32 @@ export type FloorPlanReading = {
 
 export type FloorPlanReadResult = { reading: FloorPlanReading; warnings: string[] }
 
-/** What one reading cost; estimatedCostUsd is tokens × the Gateway's list price. */
-export type FloorPlanUsage = { model: string; seconds: number; inputTokens: number; outputTokens: number; estimatedCostUsd: number }
-
-export function parseFloorPlanUsage(raw: unknown): FloorPlanUsage {
-  if (!isRecord(raw)) throw new Error('The floor plan response was missing usage')
-  const { model, seconds, inputTokens, outputTokens, estimatedCostUsd } = raw
-  if (typeof model !== 'string' || [seconds, inputTokens, outputTokens, estimatedCostUsd].some((n) => typeof n !== 'number')) {
-    throw new Error('The floor plan response had malformed usage')
-  }
-  return { model, seconds: seconds as number, inputTokens: inputTokens as number, outputTokens: outputTokens as number, estimatedCostUsd: estimatedCostUsd as number }
-}
-
-export type FloorPlanReadErrorCode =
-  | 'bad_request'
-  | 'not_configured'
-  | 'image_fetch_failed'
-  | 'model_cannot_read'
-  | 'invalid_model_output'
-  | 'rate_limited'
-  | 'upstream_unavailable'
-  | 'upstream_timeout'
-  | 'upstream_unreachable'
-  | 'upstream_error'
-
-export class FloorPlanReadError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: FloorPlanReadErrorCode
-  ) {
-    super(message)
-    this.name = 'FloorPlanReadError'
-  }
-}
-
 export const MAX_FLOOR_PLAN_IMAGES = 6
+
+/** One image sent to the reader, with the label the model sees ("Lower level"). */
+export type FloorPlanInput = { assetId: string; label: string }
+
+/** The unit's plans in reading order: the main floor plan (labelled by the unit's level), then the extra plans. */
+export function floorPlanInputs(unit: UnitRow): FloorPlanInput[] {
+  const plans: FloorPlanInput[] = []
+  if (unit.floorPlan) plans.push({ assetId: unit.floorPlan.assetId, label: unit.level.trim() || 'Main floor plan' })
+  unit.floorPlans.forEach((p, i) => plans.push({ assetId: p.assetId, label: p.label.trim() || `Floor plan ${i + 2}` }))
+  return plans
+}
+
+/** Identifies the unit's plan images; when it changes, any reading of the old images is stale. */
+export function floorPlanSetKey(unit: UnitRow): string {
+  return [unit.floorPlan?.assetId ?? '', ...unit.floorPlans.map((p) => p.assetId)].join('|')
+}
+
+/**
+ * Adds an uploaded plan image to a unit: it becomes the main floor plan when the unit has none,
+ * otherwise an extra plan with `label` (e.g. "Upper level").
+ */
+export function attachFloorPlan(unit: UnitRow, image: EditorImage, label: string): UnitRow {
+  if (!unit.floorPlan) return { ...unit, floorPlan: image }
+  return { ...unit, floorPlans: [...unit.floorPlans, { ...image, label: label.trim() }] }
+}
 
 type UnknownRecord = Record<string, unknown>
 function isRecord(value: unknown): value is UnknownRecord {
@@ -95,6 +85,20 @@ export function normalizeRoomSize(size: string): string {
     .replace(/[’‘'′]/g, '′')
     .replace(/′\s*-?\s*(?=\d)/g, '′')
     .replace(/\s*(?:[xX×]|by)\s*/g, ' × ')
+}
+
+/**
+ * Room names in sentence case ("Living / Dining Room" -> "Living / dining room"); the model often returns
+ * title case. Words with digits or all capitals ("1N", "HVAC") are kept as written.
+ */
+export function sentenceCaseRoom(name: string): string {
+  return name
+    .split(/(\s+)/)
+    .map((word, i) => {
+      if (/\d/.test(word) || (word.length > 1 && word === word.toUpperCase() && /[A-Z]/.test(word))) return word
+      return i === 0 ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word.toLowerCase()
+    })
+    .join('')
 }
 
 export function isSiteRoomSize(size: string): boolean {
@@ -130,7 +134,7 @@ export function parseFloorPlanReading(raw: unknown): FloorPlanReadResult {
     if (!isRecord(item)) throw new Error(`rooms[${i}] is not an object`)
     const extraRoomKeys = Object.keys(item).filter((k) => k !== 'room' && k !== 'size')
     if (extraRoomKeys.length > 0) throw new Error(`rooms[${i}] has unexpected keys: ${extraRoomKeys.join(', ')}`)
-    const room = str(item, 'room', 200, { required: true })
+    const room = sentenceCaseRoom(str(item, 'room', 200, { required: true }))
     const size = normalizeRoomSize(str(item, 'size', 100, { required: true }))
     if (!isSiteRoomSize(size)) warnings.push(`${room}: size "${size}" is not in the usual 16′ × 20′ form, check it before saving.`)
     return { room, size }

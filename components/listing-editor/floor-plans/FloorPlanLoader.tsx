@@ -1,5 +1,7 @@
 'use client'
 
+// Floor plan process: read lib/floor-plans/AGENTS.md before changing this.
+
 import { useEffect, useState } from 'react'
 
 const MESSAGES = [
