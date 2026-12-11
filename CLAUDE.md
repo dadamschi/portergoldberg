@@ -201,6 +201,8 @@ Email newsletters use a **fully div-based stacked layout** (`lib/newsletter-emai
 - **Structure**: Title → Image (600x400) → Content (centered 550px column) → Links
 - **Aspect ratio**: 600x400 (3:2) for images - matches website stacked layout
 
+**Halcyon seasonal newsletters** (`halcyonNewsletter`): read `app/halcyon-development/newsletters/AGENTS.md` before working on one.
+
 ### Testimonial Ordering
 
 Testimonials use an `order` field for custom sorting:
@@ -253,6 +255,7 @@ Internal tool for sending personalized emails to HubSpot contact lists.
 **Template Variables:**
 - `{{firstname}}`, `{{lastname}}`, `{{email}}`, `{{tier}}`, `{{interested_property}}`
 - **Defaults**: `{{firstname|There}}` - uses "There" if firstname is empty
+- **Unsubscribe**: `{{unsubscribe_url}}` - per-recipient signed link to `/unsubscribe` (`lib/unsubscribe.ts`). Bulk sends refuse a template without it unless the user confirms the UI warning; every bulk email also gets `List-Unsubscribe` one-click headers
 - Line breaks are automatically preserved
 
 **Key Files:**
@@ -289,7 +292,7 @@ Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pa
 | `/api/error-notify` | POST | Creates GitHub Issue for errors |
 | `/api/revalidate` | POST | Sanity webhook for ISR cache revalidation (requires `x-revalidate-secret` header) |
 | `/api/subscribe` | POST | Newsletter subscription (HubSpot) |
-| `/api/unsubscribe` | POST | Newsletter unsubscribe (HubSpot) |
+| `/api/unsubscribe` | POST | Newsletter unsubscribe (HubSpot). `?token=` = signed link from `/unsubscribe` or RFC 8058 one-click |
 | `/api/vendor-list` | POST | Vendor list signup request |
 | `/api/email-templates` | GET | Fetch all email templates from Sanity |
 | `/api/email-templates` | POST | Create new email template in Sanity |
@@ -432,6 +435,9 @@ NEXT_PUBLIC_SANITY_DATASET=production
 SANITY_API_READ_TOKEN=       # Server-side fetches (read-only)
 SANITY_API_WRITE_TOKEN=      # Server-side writes (creating/updating documents)
 SANITY_REVALIDATE_SECRET=    # Webhook auth for ISR
+
+# Bulk email
+UNSUBSCRIBE_TOKEN_SECRET=    # Signs {{unsubscribe_url}} links (required to send bulk/test email)
 
 # External Services
 HUBSPOT_API_KEY=             # HubSpot API access

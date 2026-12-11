@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { HUBSPOT_CLIENT_ID } from '@/lib/constants'
+import { UNSUBSCRIBE_URL_VARIABLE, templateHasUnsubscribeUrl } from '@/lib/utils/newsletter'
 
 type HubSpotList = {
   listId: string
@@ -258,6 +259,11 @@ export function BulkEmailSender() {
     }
   }
 
+  // The server sends what is saved in Sanity, so check the saved template, not the editor state
+  const selectedTemplate = templates.find(t => t._id === selectedTemplateId)
+  const selectedTemplateMissingUnsubscribe = selectedTemplate !== undefined
+    && !templateHasUnsubscribeUrl(selectedTemplate.htmlContent)
+
   const sendTestEmail = async () => {
     if (!selectedTemplateId) {
       setTestEmailMessage({ type: 'error', text: 'Please select a template first' })
@@ -311,6 +317,15 @@ export function BulkEmailSender() {
       return
     }
 
+    if (selectedTemplateMissingUnsubscribe) {
+      const sendWithoutUnsubscribe = window.confirm(
+        `WARNING: This template has no unsubscribe link (${UNSUBSCRIBE_URL_VARIABLE}).\n\nBulk marketing email should let recipients opt out. Cancel and add the link to the template, or press OK to send without it.`
+      )
+      if (!sendWithoutUnsubscribe) {
+        return
+      }
+    }
+
     const confirmed = window.confirm(
       `Are you sure you want to send this email to ${selectedContactIds.size} contact(s)?\n\nThis action cannot be undone.`
     )
@@ -333,6 +348,7 @@ export function BulkEmailSender() {
         body: JSON.stringify({
           templateId: selectedTemplateId,
           contacts: selectedContacts,
+          allowMissingUnsubscribe: selectedTemplateMissingUnsubscribe,
         }),
       })
 
@@ -489,6 +505,12 @@ export function BulkEmailSender() {
                 {isSendingBulk ? 'Sending...' : `Send Email to ${selectedContactIds.size} Selected Contact(s)`}
               </button>
 
+              {selectedTemplateMissingUnsubscribe && (
+                <div className="bulk-send-message error" role="alert">
+                  This template has no unsubscribe link. Add {`<a href="${UNSUBSCRIBE_URL_VARIABLE}">Unsubscribe</a>`} to it before sending.
+                </div>
+              )}
+
               
 
               {bulkSendMessage && (
@@ -585,7 +607,7 @@ export function BulkEmailSender() {
                 </div>
 
                 <div className="preview-field">
-                  <strong>Available Fields:</strong> {'{{firstname}}, {{lastname}}, {{email}}, {{tier}}, {{interested_property}}'}
+                  <strong>Available Fields:</strong> {'{{firstname}}, {{lastname}}, {{email}}, {{tier}}, {{interested_property}}'}, {UNSUBSCRIBE_URL_VARIABLE}
                   <br />
                   <span className="help-text">
                     Use defaults: {'{{firstname|There}}'} - if firstname is empty, it will use &quot;There&quot;
@@ -630,6 +652,7 @@ export function BulkEmailSender() {
               <div className="help-text">
                 Use mustache syntax: {'{{firstname}}, {{lastname}}, {{email}}, {{tier}}, {{interested_property}}'}<br />
                 Add defaults with: {'{{firstname|There}}'} - uses &quot;There&quot; if firstname is empty<br />
+                <strong>Unsubscribe link (required for bulk sends):</strong> {`<a href="${UNSUBSCRIBE_URL_VARIABLE}">Unsubscribe</a>`}<br />
                 <strong>Line breaks:</strong> Press Enter for new lines - they&apos;ll be preserved in the email. Or use full HTML if you prefer.
               </div>
               <textarea
