@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { submitConnectForm } from '@/app/actions'
 import { useCaptcha } from '@/lib/useCaptcha'
 import type { Agent } from '@/types'
@@ -13,7 +13,18 @@ type ConnectFormProps = {
 // Custom event type for opening the form with a message and optional property address
 type OpenConnectFormEvent = CustomEvent<{ message?: string; address?: string }>
 
+/** The internal /client tools (behind the shared password) never show the contact fly-out. */
+function isClientToolsPath(pathname: string): boolean {
+  return pathname === '/client' || pathname.startsWith('/client/')
+}
+
 export function ConnectForm({ agents }: ConnectFormProps) {
+  const pathname = usePathname()
+  if (isClientToolsPath(pathname)) return null
+  return <ConnectFormPanel agents={agents} />
+}
+
+function ConnectFormPanel({ agents }: ConnectFormProps) {
   const searchParams = useSearchParams()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
