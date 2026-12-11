@@ -1,11 +1,20 @@
+import { createHash, timingSafeEqual } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { generateReviewToken } from '@/lib/tokens'
-import { updateContactProperty } from '@/lib/hubspot'
+import {
+  ReviewLinkRequestError,
+  createAndSaveReviewLink,
+  parseReviewLinkContactIds,
+} from '@/lib/review-links'
 
-const REVIEW_LINK_PROPERTY = 'review_link'
+/** Compares via SHA-256 digests so neither the value nor its length leaks through timing. */
+function bearerMatches(header: string | null, secret: string): boolean {
+  const digest = (value: string) => createHash('sha256').update(value).digest()
+  return timingSafeEqual(digest(header ?? ''), digest(`Bearer ${secret}`))
+}
 
 /**
- * Webhook endpoint for HubSpot to generate review links
+ * Webhook endpoint for HubSpot workflows to generate review links.
+ * Requires `Authorization: Bearer <HUBSPOT_WEBHOOK_SECRET>`; fails closed if the secret is unset.
  *
  * Formats supported:
  * - Single contact: { "contactId": "12345" }
@@ -13,69 +22,30 @@ const REVIEW_LINK_PROPERTY = 'review_link'
  * - HubSpot workflow: { "object": { "objectId": 12345 } }
  */
 export async function POST(request: NextRequest) {
+  const expectedSecret = process.env.HUBSPOT_WEBHOOK_SECRET
+  if (!expectedSecret) {
+    console.error('HUBSPOT_WEBHOOK_SECRET is not configured; refusing /api/generate-review-link')
+    return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 503 })
+  }
+  if (!bearerMatches(request.headers.get('authorization'), expectedSecret)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  let contactIds: string[]
   try {
-    // Verify webhook secret (optional but recommended)
-    const authHeader = request.headers.get('authorization')
-    const expectedSecret = process.env.HUBSPOT_WEBHOOK_SECRET
-
-    if (expectedSecret && authHeader !== `Bearer ${expectedSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    contactIds = parseReviewLinkContactIds(await request.json())
+  } catch (error) {
+    if (error instanceof ReviewLinkRequestError || error instanceof SyntaxError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
     }
+    throw error
+  }
 
-    const body = await request.json()
-
-    // Handle multiple formats
-    let contactIds: string[]
-    if (body.contactIds && Array.isArray(body.contactIds)) {
-      // Array of contact IDs
-      contactIds = body.contactIds.map(String)
-    } else {
-      // Single contact ID (various formats)
-      const singleId = body.contactId || body.object?.objectId || body.objectId
-      if (!singleId) {
-        return NextResponse.json(
-          { error: 'Missing contactId or contactIds' },
-          { status: 400 }
-        )
-      }
-      contactIds = [String(singleId)]
-    }
-
-    // Check required env vars
-    if (!process.env.REVIEW_TOKEN_SECRET) {
-      throw new Error('REVIEW_TOKEN_SECRET not configured')
-    }
-
-    // Generate the review link (supports multiple contact IDs)
-    const token = generateReviewToken(contactIds)
-    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://portergoldberg.com'
-    const reviewLink = `${baseUrl}/submit-review/${token}`
-
-    // Save the same review link to all contacts
-    const updates = await Promise.all(
-      contactIds.map(id => updateContactProperty(id, REVIEW_LINK_PROPERTY, reviewLink))
-    )
-
-    const allSucceeded = updates.every(Boolean)
-
-    if (!allSucceeded) {
-      console.error('HubSpot update failed for some contacts:', contactIds)
-      return NextResponse.json(
-        { error: 'Failed to update one or more contacts' },
-        { status: 500 }
-      )
-    }
-
-    return NextResponse.json({
-      success: true,
-      contactIds,
-      reviewLink,
-    })
+  try {
+    const reviewLink = await createAndSaveReviewLink(contactIds)
+    return NextResponse.json({ success: true, contactIds, reviewLink })
   } catch (error) {
     console.error('Generate review link error:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

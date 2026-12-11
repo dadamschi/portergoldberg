@@ -89,7 +89,7 @@ export default function ReviewLinkGenerator() {
     setGeneratedLink('')
 
     try {
-      const response = await fetch('/api/generate-review-link', {
+      const response = await fetch('/api/review-links/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
