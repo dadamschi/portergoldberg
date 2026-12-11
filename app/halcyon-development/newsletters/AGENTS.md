@@ -31,20 +31,25 @@ Read `.docx` with `textutil -convert txt` (macOS) or `python3 -I` + `zipfile`. T
 
 ## Workflow
 
-1. Work out which season is next: query existing `halcyonNewsletter` docs (read token) and compare with
-   the calendar. Issues so far: fall 2026 (`halcyon-home-care-fall-2026`).
+New issues are email only for now: do not import them into the web archive (no `halcyonNewsletter`
+doc). The user may change this. Fall 2026 predates the decision and is still in the archive.
+
+1. Work out which season is next from the `emailTemplate` docs (read token) and the calendar. Issues
+   so far: fall 2026 (archive + email), winter 2026 (email only, template `qC5poibVLO6FDSrlpLUdeI`).
 2. Condense the season's docx into the schema, following the fall example: intro under 300 chars,
    3 to 5 checklist items (schema warns above 5; merge items rather than drop safety ones),
    one each of `homeTip`, `didYouKnow`, `luxurySpotlight`, optional `additionalSection`, `lookingAhead`.
    Subject under 50 chars, preview text 50 to 100 chars.
-3. Write `<season>-newsletter-sanity-import.json` in the same shape as the fall file, but give every
+3. Skip while issues are email only. If the archive comes back: write
+   `<season>-newsletter-sanity-import.json` in the same shape as the fall file, but give every
    `maintenanceChecklist` item a unique `_key`. Slug is `halcyon-home-care-<season>-<year>`.
 4. Build the email HTML. What actually went out for fall is the hand-built `emailTemplate`
    "Halcyon Fall 2026 Newsletter" (id `1UblQwPENnjxfYPUfGs7uj`), not the generator output: Halcyon
    header, `Hi {{firstname|there}},`, content, "Need Help?" vendor block, standard footer. Reuse its
    header, Need Help block and footer verbatim, and swap only the content.
-5. Hand the user: draft copy, import JSON, email HTML. They (or you, once approved) import to Sanity,
-   create the `emailTemplate`, test-send to info@portergoldberg.com, then pick the list and send.
+5. Hand the user: draft copy and email HTML. They (or you, once approved) create the `emailTemplate`
+   (it then shows in the /client/bulk-email list), test-send to info@portergoldberg.com, then pick
+   the list and send.
 6. After the send, record date, list and results in the vault.
 
 ## Gotchas
