@@ -1,4 +1,5 @@
 import { orderableFilteredListItem } from './plugins/orderable-filtered-list'
+import { newClientPageId } from './lib/private-ids'
 
 export const structure = (S, context) =>
   S.list()
@@ -78,12 +79,31 @@ export const structure = (S, context) =>
                 ),
             ])
         ),
+      // Client pages hold internal data, so they use a private dotted _id (clientPage.<uuid>) that
+      // the public dataset API never returns. Studio's default create would make a public random
+      // _id, so it is removed here and in sanity.config.js; "New client page" sets the _id instead.
       S.listItem()
-        .title("Client Page")
-        .child(
-          S.document()
+        .title("Client Pages")
+        .id("clientPages")
+        .schemaType("clientPage")
+        .child(() =>
+          S.documentList()
+            .title("Client Pages")
+            .apiVersion("2024-01-01")
             .schemaType("clientPage")
-            .documentId("clientPage")
+            .filter('_type == "clientPage"')
+            .defaultOrdering([{ field: "title", direction: "asc" }])
+            .initialValueTemplates([])
+            .menuItems([
+              S.menuItem()
+                .title("New client page")
+                .icon(() => "+")
+                .showAsAction(true)
+                .intent({
+                  type: "create",
+                  params: { type: "clientPage", id: newClientPageId() },
+                }),
+            ])
         ),
       S.documentTypeListItem("event").title("Events"),
 

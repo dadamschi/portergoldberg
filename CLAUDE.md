@@ -153,6 +153,13 @@ Two clients are available in `lib/client.ts`:
 
 - `listing`, `testimonial`, `zillowReview`, `agent`, `event`, `newsletter`, `vendor`, `emailTemplate`
 
+### Client Pages (private IDs)
+
+`clientPage` docs hold internal data. The `production` dataset is public, so they use a private dotted `_id` (`clientPage.<uuid>`), which is only returned to authenticated requests. The site reads them with `SANITY_API_READ_TOKEN` at `/client/[slug]` (behind the internal-tools password).
+
+- Create them only from Studio > Client Pages > "New client page" (sets the dotted `_id`). The global Create menu and Duplicate are disabled for this type (`studio/sanity.config.js`), because both would make a public random `_id`.
+- `scripts/migrate-client-pages-to-private-ids.ts` moves any root-ID client pages to dotted IDs (dry run by default, `--apply --backup <file>`).
+
 ### Key Schema Fields
 
 - `listing.statusType`: `'active' | 'coming' | 'sold'` - determines filtering
