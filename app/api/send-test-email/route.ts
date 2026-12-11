@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server'
 import { client } from '@/lib/client'
 import { EMAIL_TEMPLATE_BY_ID_QUERY } from '@/lib/queries'
 import { sendEmail } from '@/lib/email'
-import { buildUnsubscribePageUrl } from '@/lib/unsubscribe'
 import { EMAIL_SIGNATURE_HTML } from '@/lib/utils/newsletter'
 import type { EmailTemplate } from '@/types'
 import { clientToolsUnauthorizedResponse } from '@/lib/auth/require-session'
@@ -117,12 +116,9 @@ export async function POST(request: Request) {
       )
     }
 
-    // Replace mustache variables in subject and content.
-    // The unsubscribe link is real and signed for the test recipient: opening it is safe
-    // (the page asks for confirmation), confirming it unsubscribes that address.
-    const testData = { ...TEST_DATA, unsubscribe_url: buildUnsubscribePageUrl(recipientEmail) }
-    const subject = replaceMustacheVariables(template.subject, testData)
-    let htmlContent = replaceMustacheVariables(template.htmlContent, testData)
+    // Replace mustache variables in subject and content
+    const subject = replaceMustacheVariables(template.subject, TEST_DATA)
+    let htmlContent = replaceMustacheVariables(template.htmlContent, TEST_DATA)
 
     // Format HTML content (convert newlines to <br> if needed, wrap in HTML structure)
     htmlContent = formatHtmlContent(htmlContent)

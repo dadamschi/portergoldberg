@@ -42,8 +42,7 @@ Read `.docx` with `textutil -convert txt` (macOS) or `python3 -I` + `zipfile`. T
 4. Build the email HTML. What actually went out for fall is the hand-built `emailTemplate`
    "Halcyon Fall 2026 Newsletter" (id `1UblQwPENnjxfYPUfGs7uj`), not the generator output: Halcyon
    header, `Hi {{firstname|there}},`, content, "Need Help?" vendor block, standard footer. Reuse its
-   header, Need Help block and footer verbatim, swap only the content, and add the unsubscribe link
-   (see Gotchas).
+   header, Need Help block and footer verbatim, and swap only the content.
 5. Hand the user: draft copy, import JSON, email HTML. They (or you, once approved) import to Sanity,
    create the `emailTemplate`, test-send to info@portergoldberg.com, then pick the list and send.
 6. After the send, record date, list and results in the vault.
@@ -56,10 +55,7 @@ Read `.docx` with `textutil -convert txt` (macOS) or `python3 -I` + `zipfile`. T
 - `publishedAt` is a date and the archive shows only issues with `publishedAt < now()`, so a future
   date hides the web page until then. Use the planned send date.
 - The bulk sender only fills `firstname`, `lastname`, `email`, `tier`, `interested_property`
-  (with `{{field|default}}`) and `{{unsubscribe_url}}`. Anything else is sent literally.
-- Every bulk template needs `<a href="{{unsubscribe_url}}">Unsubscribe</a>` in its footer. The send
-  API refuses a template without it unless the user confirms the UI warning. The fall template
-  (`1UblQwPENnjxfYPUfGs7uj`) predates this and has no link.
+  (with `{{field|default}}`). Anything else is sent literally.
 - The bulk and test senders append `EMAIL_SIGNATURE_HTML` (`lib/utils/newsletter.ts`) after the
   template's footer. Judge the final look from a test send, not from the raw template.
 - Halcyon issue pages are not in `app/sitemap.ts` (only the archive route is).
