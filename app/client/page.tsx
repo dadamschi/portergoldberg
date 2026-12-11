@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { submitConnectForm } from '@/app/actions'
 import { useCaptcha } from '@/lib/useCaptcha'
+import { ClientToolsNav } from '@/components/ClientToolsNav'
 
 export default function TestEmailPage() {
   const [formData, setFormData] = useState({
@@ -49,6 +50,8 @@ export default function TestEmailPage() {
   }
 
   return (
+    <>
+    <ClientToolsNav />
     <main className="pg-contact-page" style={{ minHeight: '100vh', padding: '4rem 2rem' }}>
       <div style={{ maxWidth: '600px', margin: '0 auto' }}>
         <h1 style={{ marginBottom: '1rem' }}>Email Test Page</h1>
@@ -140,5 +143,6 @@ export default function TestEmailPage() {
         </form>
       </div>
     </main>
+    </>
   )
 }

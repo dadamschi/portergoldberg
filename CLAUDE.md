@@ -264,6 +264,17 @@ Internal tool for sending personalized emails to HubSpot contact lists.
 RESEND_API_KEY=              # Resend API key (required for both systems)
 ```
 
+## Internal Tools Password
+
+Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), everything under `/internal/*`, and the internal APIs (`/api/email-templates*`, `/api/send-test-email`, `/api/send-bulk-email`, `/api/hubspot/*`, `/api/search-contacts`, `/api/search-deals`, `/api/newsletters/*`) need the shared password.
+
+- **Gate**: `middleware.ts` uses `lib/auth/client-tools.ts`. Pages without a session redirect to `/client/login?next=...`; internal APIs return 401 JSON.
+- **Session**: HMAC-SHA256 signed cookie `pg_client_tools` (`<expiryMs>.<hmac>`, 30 days, httpOnly, secure, sameSite=lax). Log out via the button in `components/ClientToolsNav.tsx`.
+- **Defense in depth**: internal API routes call `clientToolsUnauthorizedResponse()` and any server action used only by the tools must call `requireClientToolsSession()` (`lib/auth/require-session.ts`), because server actions can be invoked from any URL.
+- **Adding a tool**: new pages under `/client` or `/internal` are covered automatically. A new internal API route must be added to `PROTECTED_API_PREFIXES` and call `clientToolsUnauthorizedResponse()`.
+- **Env**: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET` (required; protected routes throw if missing).
+- **Public on purpose**: `/api/subscribe`, `/api/unsubscribe`, `/api/vendor-list`, `/api/submit-testimonial`, `/api/error-notify`, `/api/revalidate` (own secret), `/api/generate-review-link` (HubSpot webhook, `HUBSPOT_WEBHOOK_SECRET` optional).
+
 ## API Routes
 
 | Route | Method | Purpose |
@@ -417,6 +428,10 @@ SANITY_REVALIDATE_SECRET=    # Webhook auth for ISR
 HUBSPOT_API_KEY=             # HubSpot API access
 RESEND_API_KEY=              # Resend email API (optional)
 GITHUB_TOKEN=                # GitHub Issues for error tracking (fine-grained PAT)
+
+# Internal tools (/client/*, /internal/*)
+CLIENT_TOOLS_PASSWORD=       # Shared password for the internal tools
+CLIENT_TOOLS_SESSION_SECRET= # Signs the pg_client_tools session cookie
 
 # Email (SMTP - alternative to Resend)
 SMTP_HOST=                   # SMTP server host

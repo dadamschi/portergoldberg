@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getContactsFromList } from '@/lib/hubspot'
+import { clientToolsUnauthorizedResponse } from '@/lib/auth/require-session'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,6 +15,9 @@ export async function GET(
   request: NextRequest,
   { params }: RouteParams
 ) {
+  const unauthorized = await clientToolsUnauthorizedResponse()
+  if (unauthorized) return unauthorized
+
   try {
     const { listId } = await params
 

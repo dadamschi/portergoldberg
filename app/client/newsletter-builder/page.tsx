@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { ClientToolsNav } from '@/components/ClientToolsNav'
 import {
   generateNewsletterEmailHtml,
   type NewsletterSection,
@@ -120,6 +121,8 @@ export default function NewsletterBuilderPage() {
   }
 
   return (
+    <>
+    <ClientToolsNav />
     <div className="min-h-screen bg-gray-50 p-8">
       <div className="mx-auto max-w-4xl">
         <h1 className="mb-2 text-3xl font-bold text-gray-900">
@@ -368,5 +371,6 @@ export default function NewsletterBuilderPage() {
         )}
       </div>
     </div>
+    </>
   )
 }

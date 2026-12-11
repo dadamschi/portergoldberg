@@ -4,6 +4,7 @@ import { EMAIL_TEMPLATE_BY_ID_QUERY } from '@/lib/queries'
 import { sendEmail } from '@/lib/email'
 import { EMAIL_SIGNATURE_HTML } from '@/lib/utils/newsletter'
 import type { EmailTemplate } from '@/types'
+import { clientToolsUnauthorizedResponse } from '@/lib/auth/require-session'
 
 export const dynamic = 'force-dynamic'
 
@@ -73,6 +74,9 @@ function formatHtmlContent(content: string): string {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await clientToolsUnauthorizedResponse()
+  if (unauthorized) return unauthorized
+
   try {
     const body = await request.json()
     const { templateId, recipientEmail } = body
