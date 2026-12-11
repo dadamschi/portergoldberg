@@ -136,13 +136,3 @@ export const FOOTER_HTML = `<table role="presentation" width="100%" cellpadding=
   </tr>
 
 </table>`
-
-/**
- * Per-recipient unsubscribe link for bulk email templates. The bulk and test senders replace it
- * with a signed link to /unsubscribe (see lib/unsubscribe.ts). Client-safe: no secrets here.
- */
-export const UNSUBSCRIBE_URL_VARIABLE = '{{unsubscribe_url}}'
-
-export function templateHasUnsubscribeUrl(htmlContent: string): boolean {
-  return htmlContent.includes(UNSUBSCRIBE_URL_VARIABLE)
-}
