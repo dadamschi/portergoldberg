@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { client } from '@/lib/client'
 import { EMAIL_TEMPLATE_BY_ID_QUERY } from '@/lib/queries'
-import { EMAIL_SIGNATURE_HTML } from '@/lib/utils/newsletter'
+import { EMAIL_SIGNATURE_HTML, UNSUBSCRIBE_URL_VARIABLE, templateHasUnsubscribeUrl } from '@/lib/utils/newsletter'
+import { buildListUnsubscribeHeaders, buildUnsubscribePageUrl } from '@/lib/unsubscribe'
 import { createEmailEngagement } from '@/lib/hubspot'
 import type { EmailTemplate } from '@/types'
 import { Resend } from 'resend'
@@ -87,9 +88,10 @@ function formatHtmlContent(content: string): string {
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    const { templateId, contacts } = body as {
+    const { templateId, contacts, allowMissingUnsubscribe } = body as {
       templateId: string
       contacts: Contact[]
+      allowMissingUnsubscribe?: boolean
     }
 
     const interestedProperty = contacts[0]?.interested_property
@@ -147,6 +149,18 @@ export async function POST(request: Request) {
       )
     }
 
+    // Bulk emails need a visible unsubscribe link. Sending without one requires an explicit override
+    // that the UI only sets after the user confirms a warning.
+    if (!templateHasUnsubscribeUrl(template.htmlContent) && allowMissingUnsubscribe !== true) {
+      return NextResponse.json(
+        {
+          error: `Template "${template.title}" has no ${UNSUBSCRIBE_URL_VARIABLE} link. Add one to the template, or confirm sending without it.`,
+          code: 'MISSING_UNSUBSCRIBE_URL',
+        },
+        { status: 400 }
+      )
+    }
+
     const resend = getResend()
     const results: Array<{ success: boolean; email: string; error?: string }> = []
     const skippedCount = contacts.length - validContacts.length
@@ -165,6 +179,7 @@ export async function POST(request: Request) {
           email: contact.email || '',
           tier: contact.tier || '',
           interested_property: contact.interested_property || '',
+          unsubscribe_url: buildUnsubscribePageUrl(contact.email),
         }
 
         const subject = replaceMustacheVariables(template.subject, contactData)
@@ -178,6 +193,7 @@ export async function POST(request: Request) {
             to: contact.email,
             subject,
             html: htmlContent,
+            headers: buildListUnsubscribeHeaders(contact.email),
           },
         }
       })
