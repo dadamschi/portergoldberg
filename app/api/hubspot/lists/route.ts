@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server'
 import { getHubSpotLists } from '@/lib/hubspot'
+import { clientToolsUnauthorizedResponse } from '@/lib/auth/require-session'
 
 export const dynamic = 'force-dynamic'
 
 // GET - Fetch all lists/segments from HubSpot
 export async function GET() {
+  const unauthorized = await clientToolsUnauthorizedResponse()
+  if (unauthorized) return unauthorized
+
   try {
     const lists = await getHubSpotLists()
     return NextResponse.json({ lists })

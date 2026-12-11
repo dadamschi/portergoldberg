@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { clientToolsUnauthorizedResponse } from '@/lib/auth/require-session'
 
 const HUBSPOT_API_BASE = 'https://api.hubapi.com'
 
@@ -95,6 +96,9 @@ async function getDealContacts(dealId: string) {
 }
 
 export async function POST(request: NextRequest) {
+  const unauthorized = await clientToolsUnauthorizedResponse()
+  if (unauthorized) return unauthorized
+
   try {
     const { searchTerm } = await request.json()
 

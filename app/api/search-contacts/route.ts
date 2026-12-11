@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { clientToolsUnauthorizedResponse } from '@/lib/auth/require-session'
 
 const HUBSPOT_API_BASE = 'https://api.hubapi.com'
 
@@ -11,6 +12,9 @@ function getApiKey(): string {
 }
 
 export async function POST(request: NextRequest) {
+  const unauthorized = await clientToolsUnauthorizedResponse()
+  if (unauthorized) return unauthorized
+
   try {
     const { searchTerm, searchType } = await request.json()
 

@@ -153,6 +153,13 @@ Two clients are available in `lib/client.ts`:
 
 - `listing`, `testimonial`, `zillowReview`, `agent`, `event`, `newsletter`, `vendor`, `emailTemplate`
 
+### Client Pages (private IDs)
+
+`clientPage` docs hold internal data. The `production` dataset is public, so they use a private dotted `_id` (`clientPage.<uuid>`), which is only returned to authenticated requests. The site reads them with `SANITY_API_READ_TOKEN` at `/client/[slug]` (behind the internal-tools password).
+
+- Create them only from Studio > Client Pages > "New client page" (sets the dotted `_id`). The global Create menu and Duplicate are disabled for this type (`studio/sanity.config.js`), because both would make a public random `_id`.
+- `scripts/migrate-client-pages-to-private-ids.ts` moves any root-ID client pages to dotted IDs (dry run by default, `--apply --backup <file>`).
+
 ### Key Schema Fields
 
 - `listing.statusType`: `'active' | 'coming' | 'sold'` - determines filtering
@@ -263,6 +270,17 @@ Internal tool for sending personalized emails to HubSpot contact lists.
 ```env
 RESEND_API_KEY=              # Resend API key (required for both systems)
 ```
+
+## Internal Tools Password
+
+Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), everything under `/internal/*`, and the internal APIs (`/api/email-templates*`, `/api/send-test-email`, `/api/send-bulk-email`, `/api/hubspot/*`, `/api/search-contacts`, `/api/search-deals`, `/api/newsletters/*`) need the shared password.
+
+- **Gate**: `middleware.ts` uses `lib/auth/client-tools.ts`. Pages without a session redirect to `/client/login?next=...`; internal APIs return 401 JSON.
+- **Session**: HMAC-SHA256 signed cookie `pg_client_tools` (`<expiryMs>.<hmac>`, 30 days, httpOnly, secure, sameSite=lax). Log out via the button in `components/ClientToolsNav.tsx`.
+- **Defense in depth**: internal API routes call `clientToolsUnauthorizedResponse()` and any server action used only by the tools must call `requireClientToolsSession()` (`lib/auth/require-session.ts`), because server actions can be invoked from any URL.
+- **Adding a tool**: new pages under `/client` or `/internal` are covered automatically. A new internal API route must be added to `PROTECTED_API_PREFIXES` and call `clientToolsUnauthorizedResponse()`.
+- **Env**: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET` (required; protected routes throw if missing).
+- **Public on purpose**: `/api/subscribe`, `/api/unsubscribe`, `/api/vendor-list`, `/api/submit-testimonial`, `/api/error-notify`, `/api/revalidate` (own secret), `/api/generate-review-link` (HubSpot webhook, `HUBSPOT_WEBHOOK_SECRET` optional).
 
 ## API Routes
 
@@ -417,6 +435,10 @@ SANITY_REVALIDATE_SECRET=    # Webhook auth for ISR
 HUBSPOT_API_KEY=             # HubSpot API access
 RESEND_API_KEY=              # Resend email API (optional)
 GITHUB_TOKEN=                # GitHub Issues for error tracking (fine-grained PAT)
+
+# Internal tools (/client/*, /internal/*)
+CLIENT_TOOLS_PASSWORD=       # Shared password for the internal tools
+CLIENT_TOOLS_SESSION_SECRET= # Signs the pg_client_tools session cookie
 
 # Email (SMTP - alternative to Resend)
 SMTP_HOST=                   # SMTP server host

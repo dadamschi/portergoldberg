@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { writeClient } from '@/lib/client'
+import { clientToolsUnauthorizedResponse } from '@/lib/auth/require-session'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,6 +15,9 @@ export async function PATCH(
   request: NextRequest,
   { params }: RouteParams
 ) {
+  const unauthorized = await clientToolsUnauthorizedResponse()
+  if (unauthorized) return unauthorized
+
   try {
     const { id } = await params
     const body = await request.json()

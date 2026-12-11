@@ -5,6 +5,7 @@ import { EMAIL_SIGNATURE_HTML } from '@/lib/utils/newsletter'
 import { createEmailEngagement } from '@/lib/hubspot'
 import type { EmailTemplate } from '@/types'
 import { Resend } from 'resend'
+import { clientToolsUnauthorizedResponse } from '@/lib/auth/require-session'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300 // 5 minutes for large sends
@@ -85,6 +86,9 @@ function formatHtmlContent(content: string): string {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await clientToolsUnauthorizedResponse()
+  if (unauthorized) return unauthorized
+
   try {
     const body = await request.json()
     const { templateId, contacts } = body as {
