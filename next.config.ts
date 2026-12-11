@@ -119,7 +119,7 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/staging-services',
-        destination: '/sellling/staging-services',
+        destination: '/selling/staging-services',
         permanent: true,
       },
       {
