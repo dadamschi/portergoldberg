@@ -68,6 +68,61 @@ export function cleanLine(text: string): string {
   return normalizeBrand(text.replace(/\s+/g, ' ').trim())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Development headline and photo captions. Structured output cannot count words, so the limits are
+// checked here; a violation is invalid model output (thrown before the answer is cached).
+// ---------------------------------------------------------------------------------------------
+
+export const HEADLINE_WORDS = { min: 6, max: 12 } as const
+export const HEADLINE_MAX_CHARS = 100
+/** "Kitchen" (one word) is one of the approved examples, so the minimum is 1. */
+export const CAPTION_WORDS = { min: 1, max: 6 } as const
+export const CAPTION_MAX_CHARS = 48
+
+export function wordCount(text: string): number {
+  return text.split(/\s+/).filter((word) => /[A-Za-z0-9]/.test(word)).length
+}
+
+function stripEndPunctuation(text: string): string {
+  return text.replace(/[\s.!?;:,]+$/, '')
+}
+
+/** Title case as in the approved example: every word starts with a capital; the rest of each word is kept (N., 1658). */
+export function headlineCase(text: string): string {
+  return stripEndPunctuation(cleanLine(text))
+    .split(' ')
+    .map((word) => word.replace(/^(["'‘“(]?)([a-z])/, (_match, open: string, letter: string) => open + letter.toUpperCase()))
+    .join(' ')
+}
+
+/** Sentence-style caption: first letter capitalized, the rest as written ("Living room with fireplace"). */
+export function cleanCaption(text: string): string {
+  const line = stripEndPunctuation(cleanLine(text))
+  return line.charAt(0).toUpperCase() + line.slice(1)
+}
+
+export function headlineProblems(headline: string): string[] {
+  const problems: string[] = []
+  const words = wordCount(headline)
+  if (words < HEADLINE_WORDS.min || words > HEADLINE_WORDS.max) {
+    problems.push(`the headline has ${words} words (${HEADLINE_WORDS.min} to ${HEADLINE_WORDS.max} allowed)`)
+  }
+  if (headline.length > HEADLINE_MAX_CHARS) problems.push(`the headline is ${headline.length} characters (${HEADLINE_MAX_CHARS} allowed)`)
+  if (/[!]/.test(headline)) problems.push('the headline has an exclamation mark')
+  if (/\$\s?\d/.test(headline)) problems.push('the headline mentions a price')
+  return problems
+}
+
+export function captionProblems(caption: string): string[] {
+  const problems: string[] = []
+  const words = wordCount(caption)
+  if (words < CAPTION_WORDS.min || words > CAPTION_WORDS.max) {
+    problems.push(`caption "${caption}" has ${words} words (${CAPTION_WORDS.min} to ${CAPTION_WORDS.max} allowed)`)
+  }
+  if (caption.length > CAPTION_MAX_CHARS) problems.push(`caption "${caption}" is ${caption.length} characters (${CAPTION_MAX_CHARS} allowed)`)
+  return problems
+}
+
 export function seoWarnings(label: string, seo: { title: string; description: string }): string[] {
   const warnings: string[] = []
   if (!seo.title) warnings.push(`${label}: the SEO title is empty.`)

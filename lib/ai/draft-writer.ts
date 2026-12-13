@@ -26,6 +26,8 @@ export const DEVELOPMENT_FIELDS = [
   'totalUnits',
   'unitsAvailable',
   'estimatedDeliveryDate',
+  /** AI marketing headline shown at the top of the development page (6–12 words). */
+  'headline',
   'architectureNarrative',
   'sharedAmenities',
   'finishPackages',
@@ -145,6 +147,7 @@ export type ExistingDoc = {
   slug: string | null
   parentRef: string | null
   description: string | null
+  headline: string | null
   architectureNarrative: string | null
   finishPackages: { title: string; items: string[] | null }[] | null
   seoTitle: string | null
@@ -158,7 +161,7 @@ const EXISTING_PROJECTION = `{
   _id, _type, _rev, hubspotId,
   "slug": slug.current,
   "parentRef": parentDevelopment._ref,
-  description, architectureNarrative,
+  description, headline, architectureNarrative,
   "finishPackages": finishPackages[]{title, items},
   "seoTitle": seo.title, "seoDescription": seo.description,
   brochureUrl

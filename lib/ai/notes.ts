@@ -23,9 +23,18 @@ export type RunNoteInput = {
   usage: UsageTotals
 }
 
-export function roomsLine(rooms: number, levels: RoomLevel[], hasRoofDeck: boolean): string {
+export function roomsLine(
+  rooms: number,
+  levels: RoomLevel[],
+  hasRoofDeck: boolean,
+  source: 'floorplan' | 'override'
+): string {
   const levelText = levels.length > 0 ? `${levels.length} interior level${levels.length === 1 ? '' : 's'} (${levels.join(', ')})` : 'no interior level'
-  return `Floor plan: ${rooms} rooms on ${levelText}${hasRoofDeck ? ' + roof deck' : ''}.`
+  const where = `on ${levelText}${hasRoofDeck ? ' + roof deck' : ''}`
+  if (source === 'override') {
+    return `Rooms taken from Rooms Override (${rooms} rooms) ${where}; the floor plan was not read and revision-note size changes do not apply.`
+  }
+  return `Floor plan: ${rooms} rooms ${where}.`
 }
 
 export function correctionsLine(diff: RoomCorrection[]): string | null {

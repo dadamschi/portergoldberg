@@ -92,15 +92,15 @@ export function sanityFileUrlPrefix(client: SanityClient): string {
 // ---------------------------------------------------------------------------------------------
 
 export type ImageValue = { _type: 'image'; asset: { _type: 'reference'; _ref: string }; alt?: string }
-export type GalleryImageValue = ImageValue & { _key: string }
+export type GalleryImageValue = ImageValue & { _key: string; caption: string }
 export type FileValue = { _type: 'file'; asset: { _type: 'reference'; _ref: string } }
 
 export function imageValue(assetId: string, alt: string | null): ImageValue {
   return { _type: 'image', asset: { _type: 'reference', _ref: assetId }, ...(alt ? { alt } : {}) }
 }
 
-export function galleryImageValue(fileId: string, assetId: string, alt: string): GalleryImageValue {
-  return { _key: `hs-${fileId}`, ...imageValue(assetId, alt) }
+export function galleryImageValue(fileId: string, assetId: string, alt: string, caption: string): GalleryImageValue {
+  return { _key: `hs-${fileId}`, ...imageValue(assetId, alt), caption }
 }
 
 export function fileValue(assetId: string): FileValue {

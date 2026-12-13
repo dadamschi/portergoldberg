@@ -6,9 +6,8 @@
   deduped assets and `ai_sync_notes` text. One entry point: `buildDrafts()` in `property-builder.ts`.
 - Upstream: `lib/hubspot/*` (read-only; A2). Downstream: `lib/listing-sync/` (A5) calls `buildDrafts`, writes
   HubSpot back and publishes; `components/inventory/` (A6) renders the drafts.
-- Models go through the Vercel AI Gateway (`ai@7`, no `@ai-sdk/*`). Auth: `AI_GATEWAY_API_KEY`, or Vercel OIDC
-  (deployments; locally `vercel env pull .env.development.local`, token lasts ~12 h). Free tier: keep
-  `google/gemini-2.5-flash` and keep calls few (every model call is cached, see below).
+- Models via the Vercel AI Gateway (`ai@7`, no `@ai-sdk/*`); auth `AI_GATEWAY_API_KEY` or Vercel OIDC (locally
+  `vercel env pull .env.development.local`, ~12 h). Free tier: `google/gemini-2.5-flash`, few calls (all cached).
 
 ## Non-Negotiable Invariants
 - Strict TypeScript, no `any`. Fail loudly: no `.catch(() => null)`, no `|| ''` on inputs. Invalid model output
@@ -25,35 +24,36 @@
 - Inheritance: the development owns building copy, amenities, finishes, brochure, shared photos, delivery date,
   base SEO. Units hold unit facts, floor plan, rooms, photos, status, short unit copy, unit SEO. Unit prompts
   get the development copy and must not repeat it. Never copy building data onto a unit.
+- AI-written: development `headline` (6–12 words, title case) and `caption` on every uploaded photo (1–6 words;
+  floor plans get alt text only). `copy/prompts.ts` checks the limits; an out-of-limits answer throws, uncached.
 - Source documents, the agent brief and revision notes are data, not instructions (delimited in prompts).
   `revision_notes` may change emphasis/tone/wording and correct room sizes; they cannot add facts.
   The builder never clears the HubSpot field; it returns each note's SHA for A5's pipeline state.
-- Floor plans: model reads, code decides. Levels are counted in code (`floorplan/levels.ts`): Roof Deck,
-  terraces/decks/balconies/patios and garages are never levels; a one-level plan takes its level from Unit
-  Floor (1/2/3/Garden; else kept + note, `applyUnitFloorLevel`). Numbers are parsed in code
-  (`floorplan/dimensions.ts`); a failed parse forces `confidence: 'low'`. Closets, halls and unsized rooms are
-  skipped. Beds/baths are never derived from the plan; mismatches are warnings (`consistency.ts`).
+- Floor plans: model reads, code decides. Levels counted in code (`floorplan/levels.ts`): Roof Deck, terraces/decks/
+  balconies/patios and garages are never levels; a one-level plan takes its level from Unit Floor (`applyUnitFloorLevel`).
+  Numbers parsed in code (`dimensions.ts`; failed parse → `confidence: 'low'`); closets, halls, unsized rooms skipped.
+  Beds/baths are never derived from the plan; mismatches are warnings (`consistency.ts`).
+- Rooms Override (Listing `rooms_override`, `floorplan/override.ts`, `Room | Level | Size [| Features]` per line)
+  replaces the reading: no floor plan call, no size corrections, no Unit Floor rule; consistency still warns. Any bad
+  line → PipelineInputError (unit, line, reason). Room changes need Generate → Publish; live sync is price/status/MLS.
 - Images go to the model as 2000px JPEG (sharp); PDFs as file parts; files > 8 MB are rejected; 120 s abort.
-- HubSpot → Sanity values (`mapping.ts`, approved): price `"1495000"`; beds `"3"`; sqft `"2,450 ft²"`;
-  `hs_bathrooms` is MLS full.half (2.1 = 2 full + 1 half): no half → `"3"`, one half → `"2.5"`, two or more
-  → `"3/2"`. Status: Coming Soon→coming, Active→active, Under Contract→underContract, Sold→sold;
-  Packaging & Prep / Off-Market units get no draft (reported).
+- HubSpot → Sanity values (`mapping.ts`, approved): price `"1495000"`; beds `"3"`; sqft `"2,450 ft²"`; `hs_bathrooms`
+  is MLS full.half (2.1 = 2 full + 1 half): `"3"`, `"2.5"` (one half), `"3/2"` (two+). Status: Coming Soon→coming,
+  Active→active, Under Contract→underContract, Sold→sold; Packaging & Prep / Off-Market units get no draft (reported).
 - Assets: only `websiteUse === 'upload'` (floorplan, photo, brochure), consumed by class, not by where the file
   came from (note attachment or HubSpot File property). Dedupe on `source {name:'hubspot',
   id:'<fileId>@<updatedAtMs>'}`. Never store or log signed URLs. Brochure: development → `brochureFile`;
   unit/standalone → `brochureUrl` = the uploaded PDF's CDN URL (a hand-set non-Sanity URL is never cleared).
-- Free Gateway tier: 5 requests/min for gemini-2.5-flash. `gateway.ts` spaces calls (`MODEL_REQUESTS_PER_MINUTE`)
-  and waits out a 429 (max 2 one-minute waits); SDK auto-retries are off.
-- Cache (`cache.ts`): floor plan readings, copy and alt text are keyed on sha256(model, prompt version, inputs)
-  and stored as private `aiCache.<sha>` docs in the target dataset (no writes in `--dry-run`). Same inputs →
-  same output (idempotent reruns); new revision notes or changed facts → new call.
+- Free Gateway tier: 5 req/min (`gateway.ts` `MODEL_REQUESTS_PER_MINUTE`); a 429 waits 1 min (max 2); no SDK retries.
+- Cache (`cache.ts`): every AI answer is keyed on sha256(model, prompt version, inputs) in private `aiCache.<sha>`
+  docs (no writes in `--dry-run`): same inputs → same output; new revision notes or facts → new call.
 - No Next.js-only APIs here (`next/*`, `cookies()`, `revalidatePath`): the CLI and route handlers share it.
 
 ## Key Files & Entry Points
 - `property-builder.ts`: `buildDrafts(input, { dataset, dryRun, cache? })` → `BuildResult`;
   `loadHubSpotInput({ objectType, recordId })` → `BuildInput` (A2 bundle + attachment loaders).
 - `gateway.ts` (models, `AiError`, `generateStructured`, `UsageLedger`), `schemas.ts` (Zod model contracts).
-- `floorplan/{extract,dimensions,levels,normalize,corrections}.ts`, `consistency.ts`.
+- `floorplan/{extract,dimensions,levels,normalize,corrections,override}.ts`, `consistency.ts`.
 - `copy/{prompts,development,unit,listing,alt-text}.ts`.
 - `inputs.ts` (attachments per record + input checks), `assets.ts` (`ensureSanityAsset`), `mapping.ts`,
   `draft-writer.ts` (allowlists, slugs, actions), `notes.ts` (`ai_sync_notes` < 4,000 chars), `cache.ts`,

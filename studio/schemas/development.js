@@ -113,6 +113,14 @@ export const development = defineType({
       description: synced(),
     }),
     defineField({
+      name: "headline",
+      type: "string",
+      group: "copy",
+      // Exactly the approved description (lib/ai writes it; 6 to 12 words, title case).
+      description: aiWritten(),
+      validation: (rule) => rule.max(100).warning("Keep the headline to about 6 to 12 words"),
+    }),
+    defineField({
       name: "architectureNarrative",
       title: "Architecture & Construction Narrative",
       type: "text",

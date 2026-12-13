@@ -39,7 +39,8 @@ export function sentenceCase(name: string): string {
   return joined.charAt(0).toUpperCase() + joined.slice(1)
 }
 
-function roomKey(seed: string, used: Set<string>): string {
+/** Deterministic `_key` for a room; `used` keeps keys unique within one rooms array. */
+export function roomKey(seed: string, used: Set<string>): string {
   const base = `room-${createHash('sha256').update(seed).digest('hex').slice(0, 10)}`
   let key = base
   for (let n = 2; used.has(key); n++) key = `${base}-${n}`
@@ -97,11 +98,14 @@ export function normalizeRooms(modelRooms: ModelRoom[], drawings: FloorplanDrawi
     rooms.push(room)
   }
 
-  // Display order: by level (Lower Level … 3rd Floor, Roof Deck last), reading order within a level.
+  return { rooms: sortRoomsByLevel(rooms), skipped, unparsed, interiorLevels: interiorLevels(levelInputs) }
+}
+
+/** Display order: by level (Lower Level … 3rd Floor, Roof Deck last), original order within a level. */
+export function sortRoomsByLevel(rooms: Room[]): Room[] {
   const levelRank = (room: Room) => ROOM_LEVELS.indexOf(room.level)
-  const sorted = rooms
+  return rooms
     .map((room, index) => ({ room, index }))
     .sort((a, b) => levelRank(a.room) - levelRank(b.room) || a.index - b.index)
     .map(({ room }) => room)
-  return { rooms: sorted, skipped, unparsed, interiorLevels: interiorLevels(levelInputs) }
 }

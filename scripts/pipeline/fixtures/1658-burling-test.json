@@ -59,7 +59,8 @@
         "unit_floor": "Lower level and 1st floor (duplex)",
         "exposure": "East and West",
         "outdoor_space": "Front terrace, private rear terrace and garage roof deck",
-        "parking": "1 indoor garage space"
+        "parking": "1 indoor garage space",
+        "rooms_override": "Living Room | Main Level | 17' x 19'\nDining Room | Main Level | 12' x 13'\nKitchen | Main Level | 10' x 19'\nFamily Room | Main Level | 17' x 14'\nFront Terrace | Main Level | 26' x 9'\nRear Terrace | Main Level | 24' x 24' | Private\n\nPrimary Bedroom | Lower Level | 13' x 16'\nBedroom 2 | Lower Level | 15' x 11'\nBedroom 3 | Lower Level | 11' x 11'\nRec Room | Lower Level | 15' x 12'\nGarage Roof Deck | Roof Deck | 35' x 18'"
       }
     },
     {
@@ -206,7 +207,7 @@
       ]
     },
     "910000012": {
-      "label": "Unit 1S (production propertySite)",
+      "label": "Unit 1S (production propertySite; rooms come from its Rooms Override, the floor plan is not read)",
       "interiorLevels": 2,
       "rooms": [
         { "name": "Living room", "size": "17' x 19'" },

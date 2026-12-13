@@ -86,7 +86,7 @@ function listing(overrides: { website_status?: ListingRecord['sync']['website_st
     unit: {
       listing_type: 'development_unit', unit_number: '1N', mls_number: overrides.mls ?? null, hoa_monthly: null, annual_taxes: null, parking: null,
       outdoor_space: null, listing_status: overrides.listing_status === undefined ? 'active' : overrides.listing_status, exposure: null, unit_floor: null,
-      floor_plan: null, brochure: null,
+      floor_plan: null, brochure: null, rooms_override: null,
     },
   }
 }

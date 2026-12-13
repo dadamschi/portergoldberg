@@ -1,6 +1,6 @@
 /**
- * Development (building) copy: architecture narrative, finish packages and base SEO. Every unit page
- * shows this copy through `parentDevelopment->`, so units never repeat it.
+ * Development (building) copy: headline, architecture narrative, finish packages and base SEO. Every unit
+ * page shows this copy through `parentDevelopment->`, so units never repeat it.
  */
 
 import type { FilePart } from 'ai'
@@ -9,9 +9,20 @@ import { AiError, COPY_MODEL, generateStructured, type UsageLedger } from '../ga
 import type { AttachmentFile } from '../inputs'
 import { prepareForModel } from '../media'
 import { DevelopmentCopy } from '../schemas'
-import { cleanLine, cleanParagraphs, COPY_RULES, dataBlock, factLines, seoWarnings, volatileFactWarnings } from './prompts'
+import {
+  cleanLine,
+  cleanParagraphs,
+  COPY_RULES,
+  dataBlock,
+  factLines,
+  headlineCase,
+  headlineProblems,
+  HEADLINE_WORDS,
+  seoWarnings,
+  volatileFactWarnings,
+} from './prompts'
 
-export const DEVELOPMENT_COPY_PROMPT_VERSION = 'development-copy-v2'
+export const DEVELOPMENT_COPY_PROMPT_VERSION = 'development-copy-v3'
 const COPY_TIMEOUT_MS = 90_000
 
 export type DevelopmentFacts = {
@@ -31,6 +42,7 @@ export type DevelopmentFacts = {
 }
 
 export type CurrentDevelopmentCopy = {
+  headline: string | null
   architectureNarrative: string | null
   finishPackages: { title: string; items: string[] }[]
   seoTitle: string | null
@@ -41,6 +53,7 @@ const INSTRUCTIONS = `${COPY_RULES}
 
 Task: copy for a multi-unit building page. Each unit has its own page that shows this building copy, so write about the building as a whole: architecture, construction, shared amenities, finishes common to all residences, the setting.
 - The building is known by its street address. Refer to it by that address (or "the building"); never invent a name for it.
+- headline: one marketing headline for the top of the page, ${HEADLINE_WORDS.min} to ${HEADLINE_WORDS.max} words, title case, no ending punctuation, in the spirit of "An Exclusive Collection On One Of Lincoln Park's Most Coveted Streets". Use only facts from the data (location, setting, scale, construction); no price, status or invented name, and do not quote the street address.
 - architectureNarrative: two or three paragraphs.
 - finishPackages: group the finish items from <finish_highlights> and attached spec sheets by room or area (e.g. Kitchen, Primary Bath, Throughout). Reword items lightly for consistency, but add nothing. Return an empty list when there is no finish data.
 - seoTitle and seoDescription for the building page.`
@@ -86,6 +99,14 @@ export function developmentPromptText(facts: DevelopmentFacts, revisionNotes: st
 
 export type DevelopmentCopyResult = { copy: DevelopmentCopy; warnings: string[] }
 
+/** Throws on a headline outside the approved limits (called before the answer is cached, and on cache hits). */
+function assertHeadline(purpose: string, headline: string): void {
+  const problems = headlineProblems(headlineCase(headline))
+  if (problems.length > 0) {
+    throw new AiError('invalid_model_output', `${purpose}: ${problems.join('; ')}: "${headline}"`)
+  }
+}
+
 export async function generateDevelopmentCopy(args: {
   facts: DevelopmentFacts
   specSheets: AttachmentFile[]
@@ -115,7 +136,7 @@ export async function generateDevelopmentCopy(args: {
     call: async () => {
       const files: FilePart[] = []
       for (const sheet of args.specSheets) files.push((await prepareForModel(sheet, { imageLongEdge: 2000 })).part)
-      return generateStructured({
+      const output = await generateStructured({
         purpose: args.purpose,
         model: COPY_MODEL,
         instructions: INSTRUCTIONS,
@@ -127,8 +148,12 @@ export async function generateDevelopmentCopy(args: {
         timeoutMs: COPY_TIMEOUT_MS,
         ledger: args.ledger,
       })
+      // An out-of-limits headline is never cached, so the next run asks again.
+      assertHeadline(args.purpose, output.headline)
+      return output
     },
   })
+  assertHeadline(args.purpose, raw.headline)
 
   const hasFinishData = facts.finishHighlights.length > 0 || args.specSheets.length > 0
   const finishPackages = raw.finishPackages
@@ -141,6 +166,7 @@ export async function generateDevelopmentCopy(args: {
     )
   }
   const copy: DevelopmentCopy = {
+    headline: headlineCase(raw.headline),
     architectureNarrative: cleanParagraphs(raw.architectureNarrative),
     finishPackages,
     seoTitle: cleanLine(raw.seoTitle),
@@ -155,6 +181,7 @@ export async function generateDevelopmentCopy(args: {
     warnings: [
       ...seoWarnings(label, { title: copy.seoTitle, description: copy.seoDescription }),
       ...volatileFactWarnings(label, copy.architectureNarrative),
+      ...volatileFactWarnings(`${label} headline`, copy.headline),
     ],
   }
 }

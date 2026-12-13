@@ -319,6 +319,17 @@ export const UNIT_PROPERTIES = {
     fieldType: 'file',
     description: 'Upload the listing brochure as a PDF. The website links to it from the listing, as it does today.',
   },
+  // Parsed by lib/ai/floorplan/override.ts; when set it replaces the AI floor plan reading.
+  rooms_override: {
+    label: 'Rooms Override',
+    type: 'string',
+    fieldType: 'textarea',
+    description:
+      'Optional. Use when the AI gets the rooms wrong and a better floor plan image does not help: these rooms ' +
+      'replace the ones read from the floor plan. One room per line: Room | Level | Size, optionally | Features, ' +
+      "e.g. \"Kitchen | Main Level | 10' x 16'\". Level is Lower Level, Main Level, 2nd Floor, 3rd Floor or Roof Deck. " +
+      'Then set Website Status to "Generate AI Draft" again.',
+  },
 } as const satisfies Record<string, CustomPropertySpec>
 
 // ---------------------------------------------------------------------------------------------

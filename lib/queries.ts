@@ -108,6 +108,7 @@ const developmentFields = /* groq */ `
   projectType,
   totalUnits,
   estimatedDeliveryDate,
+  headline,
   architectureNarrative,
   sharedAmenities,
   finishPackages[] { _key, title, items },
@@ -270,10 +271,16 @@ export const UNIT_PAGE_PARAMS_QUERY = defineQuery(/* groq */ `
   }
 `)
 
+/** Most items in the Halcyon Craftsmanship carousel (user decision 2026-12-13). */
+export const HALCYON_CRAFT_MAX_ITEMS = 15
+
 /**
  * Extras for the brochure-style property pages: the agents (contact band) and, for Halcyon buildings,
  * other Halcyon work (craftsmanship carousel) and the halcyonPage blurb (developer band).
- * `$excludeId` is the page's own development id (published id; never shown in its own carousel).
+ * `$excludeId` is the page's own development (or standalone listing) id, published id: never shown in its own
+ * carousel. `halcyonCraft` is one list of at most HALCYON_CRAFT_MAX_ITEMS: developments first (by name), then
+ * standalone listings by `halcyonOrder`. Units never appear (they have a parentDevelopment), so the current
+ * development's units are excluded too.
  */
 export const PROPERTY_EXTRAS_QUERY = defineQuery(/* groq */ `{
   "agents": *[_type == "agent"] | order(order asc) {
@@ -283,30 +290,35 @@ export const PROPERTY_EXTRAS_QUERY = defineQuery(/* groq */ `{
     email,
     "photo": photo { ${imageFragment} }
   },
-  "halcyonDevelopments": *[
-    _type == "development" && isHalcyonProject == true && _id != $excludeId
-    && defined(slug.current) && defined(image.asset)
-  ] | order(name asc) {
-    _id,
-    name,
-    address,
-    neighborhood,
-    city,
-    "slug": slug.current,
-    "image": image { ${imageFragment} },
-    "units": *[_type == "listing" && parentDevelopment._ref == ^._id] { statusType, price, beds }
-  },
-  "halcyonListings": *[
-    _type == "listing" && isHalcyonProject == true && !defined(parentDevelopment) && defined(image.asset)
-  ] | order(halcyonOrder asc) {
-    _id,
-    address,
-    neighborhood,
-    statusType,
-    listingType,
-    "slug": slug.current,
-    "image": image { ${imageFragment} }
-  },
+  "halcyonCraft": [
+    ...(*[
+      _type == "development" && isHalcyonProject == true && _id != $excludeId
+      && defined(slug.current) && defined(image.asset)
+    ] | order(name asc) {
+      "kind": "development",
+      _id,
+      name,
+      address,
+      neighborhood,
+      city,
+      "slug": slug.current,
+      "image": image { ${imageFragment} },
+      "units": *[_type == "listing" && parentDevelopment._ref == ^._id] { statusType, price, beds }
+    }),
+    ...(*[
+      _type == "listing" && isHalcyonProject == true && !defined(parentDevelopment) && _id != $excludeId
+      && defined(image.asset)
+    ] | order(halcyonOrder asc) {
+      "kind": "listing",
+      _id,
+      address,
+      neighborhood,
+      statusType,
+      listingType,
+      "slug": slug.current,
+      "image": image { ${imageFragment} }
+    })
+  ][0...${HALCYON_CRAFT_MAX_ITEMS}],
   "halcyonPage": *[_type == "halcyonPage"][0] {
     "intro": aboutContent[style == "normal"][0...2] { "text": pt::text(@) }.text,
     quote { text, attribution }

@@ -27,7 +27,7 @@ import {
 } from './assets'
 import { createSanityAiCache, sha256Short, type AiCache } from './cache'
 import { checkFloorplanConsistency } from './consistency'
-import { generateAltText } from './copy/alt-text'
+import { generatePhotoText, type PhotoText } from './copy/alt-text'
 import { generateDevelopmentCopy, type DevelopmentFacts } from './copy/development'
 import { generateListingCopy, type ListingFacts } from './copy/listing'
 import { generateUnitCopy, type DevelopmentContext } from './copy/unit'
@@ -47,9 +47,10 @@ import {
   type FieldValue,
   type SlugScope,
 } from './draft-writer'
-import { correctRoomsFromNotes, type RoomCorrection } from './floorplan/corrections'
+import { correctRoomsFromNotes, notesMentionSizes, type RoomCorrection } from './floorplan/corrections'
 import { readFloorplan } from './floorplan/extract'
 import { applyUnitFloorLevel } from './floorplan/levels'
+import { hasRoomsOverride, parseRoomsOverride, type RoomsOverride } from './floorplan/override'
 import { normalizeRooms } from './floorplan/normalize'
 import { UsageLedger, type CallUsage, type UsageTotals } from './gateway'
 import {
@@ -116,6 +117,8 @@ export type DocumentOutcome = {
   unitNumber: string | null
   statusType: ListingStatusType | null
   rooms: number
+  /** Where the rooms came from: the floor plan reading, the HubSpot Rooms Override, or nowhere. */
+  roomsSource: 'floorplan' | 'override' | 'none'
   interiorLevels: RoomLevel[]
   correctionsApplied: RoomCorrection[]
   /** sha256 (12 hex) of the revision notes used, for A5's pipeline state; null when empty. */
@@ -232,7 +235,9 @@ function orUnset<T extends FieldValue>(value: T | null | undefined): T | undefin
 // ---------------------------------------------------------------------------------------------
 
 type FloorplanOutcome = {
-  source: AttachmentFile
+  /** The floor plan file; null only when Rooms Override supplies the rooms and no plan is attached. */
+  source: AttachmentFile | null
+  roomsSource: 'floorplan' | 'override'
   rooms: Room[]
   levels: RoomLevel[]
   hasRoofDeck: boolean
@@ -240,13 +245,67 @@ type FloorplanOutcome = {
   warnings: string[]
 }
 
+const NO_PRINTED_SUMMARY = { printedInteriorSqft: '', bedroomsShown: '', bathroomsShown: '' } as const
+
+/** Parses a listing's Rooms Override; every bad line goes to the preflight problems with the record named. */
+function roomsOverrideOf(listing: ListingRecord, where: string, problems: string[]): RoomsOverride | null {
+  const text = listing.unit.rooms_override
+  if (!hasRoomsOverride(text)) return null
+  const parsed = parseRoomsOverride(text)
+  if (parsed.ok) return parsed.value
+  for (const problem of parsed.problems) problems.push(`${where}: Rooms Override ${problem}.`)
+  return null
+}
+
+/**
+ * Rooms Override replaces the floor plan reading: no model call, no revision-note size corrections, no Unit
+ * Floor level rule. Consistency with HubSpot beds/baths/sqft is still checked; the plan file is still uploaded.
+ */
+function overrideOutcome(
+  ctx: Ctx,
+  listing: ListingRecord,
+  source: AttachmentFile | null,
+  label: string,
+  override: RoomsOverride
+): FloorplanOutcome {
+  const warnings = checkFloorplanConsistency({
+    label,
+    rooms: override.rooms,
+    interiorLevels: override.interiorLevels,
+    reading: NO_PRINTED_SUMMARY,
+    hubspot: {
+      bedrooms: listing.native.hs_bedrooms,
+      bathrooms: listing.native.hs_bathrooms,
+      squareFootage: listing.native.hs_square_footage,
+    },
+    unparsed: [],
+  })
+  const notes = notesOf(listing)
+  if (notes && notesMentionSizes(notes)) {
+    warnings.push('Size changes in Revision Notes were not applied: Rooms Override sets the rooms, so edit the sizes there.')
+  }
+  if (!source) warnings.push('No floor plan is attached; the rooms table comes from Rooms Override.')
+  ctx.log(`${label}: ${override.rooms.length} rooms from Rooms Override (floor plan not read)`)
+  return {
+    source,
+    roomsSource: 'override',
+    rooms: override.rooms,
+    levels: override.interiorLevels,
+    hasRoofDeck: override.rooms.some((room) => room.level === 'Roof Deck'),
+    diff: [],
+    warnings,
+  }
+}
+
 async function processFloorplan(
   ctx: Ctx,
   listing: ListingRecord,
   assets: RecordAssets,
-  label: string
+  label: string,
+  override: RoomsOverride | null
 ): Promise<FloorplanOutcome | null> {
   const source = assets.floorplanImage ?? assets.floorplanPdf
+  if (override) return overrideOutcome(ctx, listing, source, label, override)
   if (!source) return null
   const purpose = `floorplan:${listing.id}`
   const reading = await readFloorplan({
@@ -299,6 +358,7 @@ async function processFloorplan(
   ctx.log(`${label}: ${rooms.length} rooms, ${levels.length} interior levels (${normalized.skipped.length} skipped)`)
   return {
     source,
+    roomsSource: 'floorplan',
     rooms,
     levels,
     hasRoofDeck: rooms.some((room) => room.level === 'Roof Deck'),
@@ -334,21 +394,21 @@ type MediaFields = {
   pending: string[]
 }
 
-/** photos[] + image (first photo) for a record, with alt text. */
-async function photoFields(book: AssetBook, photos: AttachmentFile[], alts: Map<string, string>): Promise<MediaFields> {
+/** photos[] (alt text + caption) and image (first photo, alt text) for a record. */
+async function photoFields(book: AssetBook, photos: AttachmentFile[], texts: Map<string, PhotoText>): Promise<MediaFields> {
   const pending: string[] = []
   const gallery: FieldValue[] = []
   let main: FieldValue | undefined
   for (const photo of photos) {
     const asset = await book.ensure(photo, 'image')
-    const alt = alts.get(photo.fileId)
-    if (!alt) throw new Error(`No alt text for photo ${fileLabel(photo)}`)
+    const text = texts.get(photo.fileId)
+    if (!text) throw new Error(`No alt text or caption for photo ${fileLabel(photo)}`)
     if (asset.assetId === null) {
       if (!pending.includes('photos')) pending.push('photos', 'image')
       continue
     }
-    gallery.push(galleryImageValue(photo.fileId, asset.assetId, alt))
-    main ??= imageValue(asset.assetId, alt)
+    gallery.push(galleryImageValue(photo.fileId, asset.assetId, text.alt, text.caption))
+    main ??= imageValue(asset.assetId, text.alt)
   }
   return {
     fields: { photos: gallery.length > 0 ? gallery : undefined, image: main },
@@ -417,6 +477,8 @@ type UnitPlan = {
   values: ListingValues
   valueWarnings: string[]
   assets: RecordAssets
+  /** Parsed HubSpot Rooms Override, or null when the property is empty. */
+  override: RoomsOverride | null
 }
 
 async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments: AttachmentFile[]): Promise<BuildResult> {
@@ -464,6 +526,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     const valueWarnings: string[] = []
     const values = mapListingValues(unit, where, problems, valueWarnings)
     const documentId = tryMap(problems, where, () => resolveDocumentId('listing', unit.id, unit.sync.sanity_id))
+    const override = roomsOverrideOf(unit, where, problems)
     const slugKey = unitNumber.trim().toLowerCase()
     if (slugKey && unitNumbers.has(slugKey)) {
       problems.push(`${where}: unit number ${unitNumber} is also used by Listing ${unitNumbers.get(slugKey)}.`)
@@ -471,7 +534,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     unitNumbers.set(slugKey, unit.id)
     const assets = grouped.byRecord.get(unit.id)
     if (!assets) throw new Error(`No asset group for unit ${unit.id}`)
-    if (documentId) units.push({ record: unit, label, unitNumber, documentId, values, valueWarnings, assets })
+    if (documentId) units.push({ record: unit, label, unitNumber, documentId, values, valueWarnings, assets, override })
   }
   if (problems.length > 0) throw new PipelineInputError(problems)
   if (!developmentId) throw new Error('unreachable: development id missing without a problem')
@@ -508,7 +571,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
   // Floor plans.
   const floorplans = new Map<string, FloorplanOutcome | null>()
   await mapLimit(units, 2, async (unit) => {
-    const outcome = await processFloorplan(ctx, unit.record, unit.assets, unit.label)
+    const outcome = await processFloorplan(ctx, unit.record, unit.assets, unit.label, unit.override)
     if (!outcome) warnings.push({ recordId: unit.record.id, message: 'No floor plan is attached, so the rooms table is empty.' })
     floorplans.set(unit.record.id, outcome)
   })
@@ -541,6 +604,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     revisionNotes: developmentNotes,
     current: currentDevelopment
       ? {
+          headline: currentDevelopment.headline,
           architectureNarrative: currentDevelopment.architectureNarrative,
           finishPackages: (currentDevelopment.finishPackages ?? []).map((pkg) => ({ title: pkg.title, items: pkg.items ?? [] })),
           seoTitle: currentDevelopment.seoTitle,
@@ -592,18 +656,18 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
 
   // Alt text.
   const neighborhoodText = development.building.neighborhood ? `, ${development.building.neighborhood}, ${city}` : `, ${city}`
-  const developmentAlts = await generateAltText({
+  const developmentAlts = await generatePhotoText({
     photos: developmentAssets.photos,
     subject: `The residential building at ${address}${neighborhoodText}.`,
     cache: ctx.cache,
     ledger: ctx.ledger,
     purpose: `alt-text:${development.id}`,
   })
-  const unitAlts = new Map<string, Map<string, string>>()
+  const unitAlts = new Map<string, Map<string, PhotoText>>()
   for (const unit of units) {
     unitAlts.set(
       unit.record.id,
-      await generateAltText({
+      await generatePhotoText({
         photos: unit.assets.photos,
         subject: `${unit.label} in the building at ${address}${neighborhoodText}.`,
         cache: ctx.cache,
@@ -646,6 +710,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
         totalUnits: counts.totalUnits,
         unitsAvailable: counts.unitsAvailable,
         estimatedDeliveryDate: deliveryDate,
+        headline: developmentCopy.copy.headline,
         architectureNarrative: developmentCopy.copy.architectureNarrative,
         sharedAmenities: facts.sharedAmenities.length > 0 ? facts.sharedAmenities : undefined,
         finishPackages:
@@ -672,6 +737,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
       unitNumber: null,
       statusType: null,
       rooms: 0,
+      roomsSource: 'none',
       interiorLevels: [],
       correctionsApplied: [],
       revisionNotesSha: developmentNotes ? sha256Short(developmentNotes) : null,
@@ -737,6 +803,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
         unitNumber: unit.unitNumber,
         statusType: unit.values.statusType ?? null,
         rooms: floorplan?.rooms.length ?? 0,
+        roomsSource: floorplan?.roomsSource ?? 'none',
         interiorLevels: floorplan?.levels ?? [],
         correctionsApplied: floorplan?.diff ?? [],
         revisionNotesSha: notes ? sha256Short(notes) : null,
@@ -756,7 +823,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     if (!outcome) throw new Error(`No outcome for unit ${unit.record.id}`)
     const lines = [
       `Draft ${outcome.documentId} (${outcome.mode}), page /inventory/${developmentSlugValue}/${outcome.slug}.`,
-      floorplan ? roomsLine(floorplan.rooms.length, floorplan.levels, floorplan.hasRoofDeck) : 'Floor plan: none attached.',
+      floorplan ? roomsLine(floorplan.rooms.length, floorplan.levels, floorplan.hasRoofDeck, floorplan.roomsSource) : 'Floor plan: none attached.',
     ]
     const corrections = correctionsLine(outcome.correctionsApplied)
     if (corrections) lines.push(corrections)
@@ -804,6 +871,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
   const valueWarnings: string[] = []
   const values = mapListingValues(listing, where, problems, valueWarnings)
   const documentId = tryMap(problems, where, () => resolveDocumentId('listing', listing.id, listing.sync.sanity_id))
+  const override = roomsOverrideOf(listing, where, problems)
   if (problems.length > 0) throw new PipelineInputError(problems)
   if (!documentId) throw new Error('unreachable: listing id missing without a problem')
   warnings.push(...valueWarnings.map((message) => ({ recordId: listing.id, message })))
@@ -827,7 +895,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
   }
   const slug = await planSlug(ctx, pair, standaloneSlug(address, listingType === 'condo' ? unitNumber : null), { kind: 'top' }, documentId)
 
-  const floorplan = await processFloorplan(ctx, listing, assets, label)
+  const floorplan = await processFloorplan(ctx, listing, assets, label, override)
   if (!floorplan) warnings.push({ recordId: listing.id, message: 'No floor plan is attached, so the rooms table is empty.' })
   const notes = notesOf(listing)
   const current = currentDoc(pair)
@@ -858,7 +926,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
     purpose: `listing-copy:${listing.id}`,
   })
   warnings.push(...copy.warnings.map((message) => ({ recordId: listing.id, message })))
-  const alts = await generateAltText({
+  const alts = await generatePhotoText({
     photos: assets.photos,
     subject: `${facts.propertyType} at ${label}${facts.neighborhood ? `, ${facts.neighborhood}` : ''}${facts.city ? `, ${facts.city}` : ''}.`,
     cache: ctx.cache,
@@ -921,6 +989,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
           unitNumber,
           statusType: values.statusType ?? null,
           rooms: floorplan?.rooms.length ?? 0,
+        roomsSource: floorplan?.roomsSource ?? 'none',
           interiorLevels: floorplan?.levels ?? [],
           correctionsApplied: floorplan?.diff ?? [],
           revisionNotesSha: notes ? sha256Short(notes) : null,
@@ -936,7 +1005,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
   const outcome = result.documents[0]
   const lines = [
     `Draft ${outcome.documentId} (${outcome.mode}), page /inventory/${outcome.slug}.`,
-    floorplan ? roomsLine(floorplan.rooms.length, floorplan.levels, floorplan.hasRoofDeck) : 'Floor plan: none attached.',
+    floorplan ? roomsLine(floorplan.rooms.length, floorplan.levels, floorplan.hasRoofDeck, floorplan.roomsSource) : 'Floor plan: none attached.',
   ]
   const corrections = correctionsLine(outcome.correctionsApplied)
   if (corrections) lines.push(corrections)

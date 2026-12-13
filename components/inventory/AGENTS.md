@@ -39,6 +39,9 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
   the `.pg-bro` wrapper in `styles/globals.css` (never leak outside it); fonts are self-hosted via
   `lib/property-fonts.ts` (`next/font/local`, no Google Fonts at build). Render a section only when its
   data exists, and link it in the section nav only then.
+- A development's intro heading is its AI `headline` only; without one the intro has no heading (no computed text).
+- `PROPERTY_EXTRAS_QUERY.halcyonCraft` holds at most `HALCYON_CRAFT_MAX_ITEMS` (15): developments first, then
+  standalone listings by `halcyonOrder`; the current development (`$excludeId`) and all units never appear.
 - Residence type is derived in `residenceType()` (PH in the unit number, else interior levels from
   rooms: 2+ Duplex, 1 Simplex). Change it there only.
 - Adding or renaming a route here means updating `app/sitemap.ts`, `public/llms.txt` and the
@@ -55,7 +58,7 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
   (nav, hero, glance box, features), `BrochureBands` (location, developer, contact), `PlanPanel` +
   `FloorPlanTabs` + `plan-data.ts`, `UnitButtons`, `PhotoMosaic`, `CraftCarousel` (client where needed).
 - Also: `DevelopmentCard` (grids), `ListingJsonLd`, `PropertyBreadcrumbs`, `InquireButton`, `DraftModeBanner`.
-- Queries: `INVENTORY_PAGE_QUERY`, `UNIT_PAGE_QUERY`, `PROPERTY_EXTRAS_QUERY` (agents, Halcyon work,
+- Queries: `INVENTORY_PAGE_QUERY`, `UNIT_PAGE_QUERY`, `PROPERTY_EXTRAS_QUERY` (agents, `halcyonCraft`,
   halcyonPage blurb; `lib/sanity/property-extras.ts`), params, `PREVIEW_TARGET_QUERY`, `SITEMAP_QUERY`.
 
 ## Verification Checklist

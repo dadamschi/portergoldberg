@@ -105,6 +105,8 @@ export type Development = {
   unitsAvailable?: number
   /** YYYY-MM-DD */
   estimatedDeliveryDate?: string
+  /** AI marketing headline for the page intro (lib/ai, 6 to 12 words). Optional: no heading when absent. */
+  headline?: string
   architectureNarrative?: string
   sharedAmenities?: string[]
   finishPackages?: FinishPackage[]
@@ -210,27 +212,33 @@ export type PropertyAgent = {
 }
 
 /** PROPERTY_EXTRAS_QUERY: agents, plus other Halcyon work and the halcyonPage blurb. */
+export type HalcyonCraftItem =
+  | {
+      kind: 'development'
+      _id: string
+      name: string
+      address?: string
+      neighborhood?: string
+      city?: string
+      slug: string
+      image: SanityImage
+      units: Pick<UnitSummary, 'statusType' | 'price' | 'beds'>[]
+    }
+  | {
+      kind: 'listing'
+      _id: string
+      address: string
+      neighborhood?: string
+      statusType: ListingStatusType
+      listingType?: ListingType | null
+      slug?: string | null
+      image: SanityImage
+    }
+
 export type PropertyExtras = {
   agents: PropertyAgent[]
-  halcyonDevelopments: {
-    _id: string
-    name: string
-    address?: string
-    neighborhood?: string
-    city?: string
-    slug: string
-    image: SanityImage
-    units: Pick<UnitSummary, 'statusType' | 'price' | 'beds'>[]
-  }[]
-  halcyonListings: {
-    _id: string
-    address: string
-    neighborhood?: string
-    statusType: ListingStatusType
-    listingType?: ListingType | null
-    slug?: string | null
-    image: SanityImage
-  }[]
+  /** Halcyon Craftsmanship carousel: at most 15 items, developments first, then listings by halcyonOrder. */
+  halcyonCraft: HalcyonCraftItem[]
   halcyonPage: {
     /** First two plain paragraphs of the Halcyon page's about copy. */
     intro?: string[] | null

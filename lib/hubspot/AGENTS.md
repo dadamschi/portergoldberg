@@ -29,10 +29,10 @@
   spec sheets are AI inputs only; `unclassified` is never used (record attachments include legal docs).
 - Property names, types and dropdown values come only from `listing-properties.ts` (user-approved design).
   Built-ins in `BUILT_IN_PROPERTIES_REUSED` are read, never duplicated; Project `hs_name` is the building name AND
-  street address (`building_address` is archived); `hs_pipeline*` stay with agents' tracking; the legacy
-  `jameson_brochure_link` is not read.
-- No Next.js-only APIs (`next/*`, `cookies()`, `revalidatePath`) so CLI scripts and route handlers both work.
-- Downstream rules kept here for reference: AI writes only to `drafts.<id>`; published sync patches structured fields only.
+  street address (`building_address` archived); `hs_pipeline*` stay with agents; `jameson_brochure_link` is not read.
+- Listing `rooms_override` (textarea) is read raw; `lib/ai/floorplan/override.ts` parses it to replace the AI rooms.
+- No Next.js-only APIs (`next/*`, `cookies()`, `revalidatePath`). Downstream, for reference: AI writes only to
+  `drafts.<id>`; published sync patches structured fields only (price, status, MLS).
 
 ## Key Files & Entry Points
 - `http.ts` — `hubspotGet`, `hubspotSearch`, `HubSpotApiError` (status, category, correlationId, scope hint).

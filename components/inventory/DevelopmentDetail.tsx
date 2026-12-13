@@ -141,41 +141,36 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
     ...(development.finishPackages ?? []).map((pkg) => ({ title: pkg.title, items: pkg.items ?? [] })),
   ].filter((group) => group.items.length > 0)
 
+  // The query caps the list at 15: developments first, then listings by halcyonOrder.
   const craftItems: CraftItem[] = development.isHalcyonProject
-    ? [
-        ...extras.halcyonDevelopments.map((other) => {
-          const dimensions = other.image.asset.metadata?.dimensions
-          if (!dimensions) throw new Error(`Image ${other.image.asset._id} has no dimensions`)
-          const otherTitle = developmentNaming(other).title
+    ? extras.halcyonCraft.map((item) => {
+        const dimensions = item.image.asset.metadata?.dimensions
+        if (!dimensions) throw new Error(`Image ${item.image.asset._id} has no dimensions`)
+        if (item.kind === 'development') {
+          const otherTitle = developmentNaming(item).title
           return {
-            key: other._id,
-            src: other.image.asset.url,
+            key: item._id,
+            src: item.image.asset.url,
             width: dimensions.width,
             height: dimensions.height,
-            alt: other.image.alt || `${otherTitle}, Halcyon Development`,
+            alt: item.image.alt || `${otherTitle}, Halcyon Development`,
             caption: [
-              [otherTitle, other.neighborhood].filter(Boolean).join(', '),
-              availabilityLabel(summarizeUnits(other.units)),
+              [otherTitle, item.neighborhood].filter(Boolean).join(', '),
+              availabilityLabel(summarizeUnits(item.units)),
             ].join(' · '),
-            href: propertyPath(other.slug),
+            href: propertyPath(item.slug),
           }
-        }),
-        ...extras.halcyonListings.map((listing) => {
-          const dimensions = listing.image.asset.metadata?.dimensions
-          if (!dimensions) throw new Error(`Image ${listing.image.asset._id} has no dimensions`)
-          return {
-            key: listing._id,
-            src: listing.image.asset.url,
-            width: dimensions.width,
-            height: dimensions.height,
-            alt: listing.image.alt || `${listing.address}, Halcyon Development`,
-            caption: [[listing.address, listing.neighborhood].filter(Boolean).join(', '), STATUS_LABEL[listing.statusType]].join(
-              ' · '
-            ),
-            href: standaloneListingPath(listing),
-          }
-        }),
-      ]
+        }
+        return {
+          key: item._id,
+          src: item.image.asset.url,
+          width: dimensions.width,
+          height: dimensions.height,
+          alt: item.image.alt || `${item.address}, Halcyon Development`,
+          caption: [[item.address, item.neighborhood].filter(Boolean).join(', '), STATUS_LABEL[item.statusType]].join(' · '),
+          href: standaloneListingPath(item),
+        }
+      })
     : []
 
   const brochureHref =
@@ -211,7 +206,8 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
       <section className="pg-bro-band pg-bro-band--intro">
         <div className={`pg-bro-wrap pg-bro-intro${paragraphs.length === 0 ? ' pg-bro-intro--single' : ''}`}>
           <div>
-            <h2>{[projectLabel ?? 'Residences', development.neighborhood].filter(Boolean).join(' in ')}</h2>
+            {/* AI headline (lib/ai); a development without one has no intro heading. */}
+            {development.headline && <h2>{development.headline}</h2>}
             <GlanceBox title="AT A GLANCE" rows={glance} />
           </div>
           {paragraphs.length > 0 && <Narrative paragraphs={paragraphs} />}

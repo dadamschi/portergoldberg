@@ -6,10 +6,28 @@
 import assert from 'node:assert/strict'
 import { cacheKey } from '../../lib/ai/cache'
 import { checkFloorplanConsistency, countBedrooms } from '../../lib/ai/consistency'
-import { cleanParagraphs, dataBlock, normalizeBrand, repeatedPhrases } from '../../lib/ai/copy/prompts'
+import { galleryImageValue } from '../../lib/ai/assets'
+import { photoTextsFromBatch } from '../../lib/ai/copy/alt-text'
+import {
+  CAPTION_MAX_CHARS,
+  CAPTION_WORDS,
+  captionProblems,
+  cleanCaption,
+  cleanParagraphs,
+  dataBlock,
+  HEADLINE_MAX_CHARS,
+  HEADLINE_WORDS,
+  headlineCase,
+  headlineProblems,
+  normalizeBrand,
+  repeatedPhrases,
+  wordCount,
+} from '../../lib/ai/copy/prompts'
+import { AiError } from '../../lib/ai/gateway'
 import {
   assertAllowlisted,
   assertDraftOnly,
+  DEVELOPMENT_FIELDS,
   deterministicDocumentId,
   planDraftAction,
   resolveDocumentId,
@@ -22,6 +40,7 @@ import { applyCorrections, notesMentionSizes } from '../../lib/ai/floorplan/corr
 import { parseDimensions } from '../../lib/ai/floorplan/dimensions'
 import { applyUnitFloorLevel, countInteriorLevels, interiorLevels, levelFromUnitFloor } from '../../lib/ai/floorplan/levels'
 import { normalizeRooms, sentenceCase } from '../../lib/ai/floorplan/normalize'
+import { hasRoomsOverride, parseRoomsOverride } from '../../lib/ai/floorplan/override'
 import {
   developmentSlug,
   InputValueError,
@@ -207,6 +226,7 @@ const existingDoc = (id: string, overrides: Partial<ExistingDoc> = {}): Existing
   slug: 'unit-1n',
   parentRef: null,
   description: null,
+  headline: null,
   architectureNarrative: null,
   finishPackages: null,
   seoTitle: null,
@@ -321,6 +341,105 @@ check('prompts: data blocks cannot be closed early; brand is one word; repeats f
     cleanParagraphs('Bedrooms measure 10\'6" x 11\' and 11\' x 11\'.\n\n\nThe 90\'s style **bar**.'),
     'Bedrooms measure 10′6″ × 11′ and 11′ × 11′.\n\nThe 90\'s style bar.'
   )
+})
+check('headline: approved limits (6–12 words, 100 chars), title case, no price or exclamation', () => {
+  assert.deepEqual(HEADLINE_WORDS, { min: 6, max: 12 })
+  assert.equal(HEADLINE_MAX_CHARS, 100)
+  const example = "An Exclusive Collection On One Of Lincoln Park's Most Coveted Streets"
+  assert.equal(wordCount(example), 11)
+  assert.deepEqual(headlineProblems(example), [])
+  assert.equal(headlineCase("an exclusive collection on one of lincoln park's most coveted streets."), example)
+  assert.equal(headlineCase('Boutique residences near 1658 N. Burling'), 'Boutique Residences Near 1658 N. Burling')
+  assert.equal(headlineCase('Living by Porter Goldberg'), 'Living By PorterGoldberg')
+  assert.deepEqual(headlineProblems('Five Words Is Too Short'), ['the headline has 5 words (6 to 12 allowed)'])
+  assert.equal(headlineProblems('One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen').length, 1)
+  assert.ok(headlineProblems('Six Great Homes From $1.2M Now Selling').some((problem) => problem.includes('price')))
+  assert.ok(headlineProblems('Six Great New Homes Selling Fast!').some((problem) => problem.includes('exclamation')))
+  assert.ok(headlineProblems(`${'Extraordinarily '.repeat(7)}Long`).some((problem) => problem.includes('characters')))
+  assert.ok((DEVELOPMENT_FIELDS as readonly string[]).includes('headline'), 'headline is sync-owned')
+  assert.doesNotThrow(() => assertAllowlisted('development', ['headline']))
+  assert.throws(() => assertAllowlisted('listing', ['headline']), /non-allowlisted/)
+})
+check('captions: approved limits (1–6 words, 48 chars), sentence case, on gallery items only', () => {
+  assert.deepEqual(CAPTION_WORDS, { min: 1, max: 6 })
+  assert.equal(CAPTION_MAX_CHARS, 48)
+  for (const ok of ['Kitchen', 'Primary bath and shower', 'Living room with fireplace']) assert.deepEqual(captionProblems(ok), [], ok)
+  assert.equal(cleanCaption('kitchen with island.'), 'Kitchen with island')
+  assert.equal(captionProblems('A very long caption that has far too many words').length, 1)
+  assert.equal(captionProblems('').length, 1)
+  assert.deepEqual(galleryImageValue('91', 'image-a-1x1-jpg', 'Kitchen with island', 'Kitchen'), {
+    _key: 'hs-91',
+    _type: 'image',
+    asset: { _type: 'reference', _ref: 'image-a-1x1-jpg' },
+    alt: 'Kitchen with island',
+    caption: 'Kitchen',
+  })
+  const batch = {
+    photos: [
+      { photoNumber: 2, alt: 'Primary bath with freestanding tub', caption: 'primary bath.' },
+      { photoNumber: 1, alt: 'Kitchen with a walnut island', caption: 'Kitchen' },
+    ],
+  }
+  assert.deepEqual(photoTextsFromBatch('t', 2, batch), [
+    { alt: 'Kitchen with a walnut island', caption: 'Kitchen' },
+    { alt: 'Primary bath with freestanding tub', caption: 'Primary bath' },
+  ])
+  assert.throws(() => photoTextsFromBatch('t', 3, batch), AiError)
+  assert.throws(
+    () => photoTextsFromBatch('t', 1, { photos: [{ photoNumber: 1, alt: 'x', caption: 'one two three four five six seven' }] }),
+    /7 words/
+  )
+})
+check('rooms override: valid lines, features, blank lines, levels case-insensitive, sorted, numbers in code', () => {
+  const text = [
+    '',
+    "Kitchen | Main Level | 10' x 16'",
+    "Family Room | main level | 17' x 15' | Opens to rear terrace",
+    '   ',
+    "Primary Bedroom | LOWER LEVEL | 13' x 16'",
+    "Garage Roof Deck | Roof Deck | 35' x 18'",
+    "Bedroom 2|Lower Level|14'2\" x 11'8\"",
+  ].join('\r\n')
+  const parsed = parseRoomsOverride(text)
+  if (!parsed.ok) throw new Error(parsed.problems.join('; '))
+  const rooms = parsed.value.rooms
+  assert.deepEqual(
+    rooms.map((room) => [room.level, room.name, room.dimensionsRaw]),
+    [
+      ['Lower Level', 'Primary bedroom', '13′ × 16′'],
+      ['Lower Level', 'Bedroom 2', '14′2″ × 11′8″'],
+      ['Main Level', 'Kitchen', '10′ × 16′'],
+      ['Main Level', 'Family room', '17′ × 15′'],
+      ['Roof Deck', 'Garage roof deck', '35′ × 18′'],
+    ]
+  )
+  assert.ok(rooms.every((room) => room.confidence === 'high' && room._type === 'room'))
+  assert.equal(rooms.find((room) => room.name === 'Family room')?.features, 'Opens to rear terrace')
+  assert.equal(rooms.find((room) => room.name === 'Kitchen')?.features, undefined)
+  assert.equal(rooms.find((room) => room.name === 'Bedroom 2')?.approxSqft, 165)
+  assert.deepEqual(parsed.value.interiorLevels, ['Lower Level', 'Main Level'])
+  assert.equal(new Set(rooms.map((room) => room._key)).size, rooms.length)
+  const again = parseRoomsOverride(text)
+  assert.ok(again.ok && again.value.rooms.every((room, index) => room._key === rooms[index]._key), 'keys are deterministic')
+  assert.equal(hasRoomsOverride(null), false)
+  assert.equal(hasRoomsOverride(' \n \n'), false)
+  assert.equal(hasRoomsOverride('Kitchen | Main Level | 10x16'), true)
+})
+check('rooms override: any bad line invalidates it, with line numbers', () => {
+  const problemsOf = (text: string): string[] => {
+    const parsed = parseRoomsOverride(text)
+    if (parsed.ok) throw new Error(`expected problems for ${JSON.stringify(text)}`)
+    return parsed.problems
+  }
+  const badLevel = problemsOf("Kitchen | Main Level | 10' x 16'\nDen | Main Floor | 10' x 12'")
+  assert.equal(badLevel.length, 1)
+  assert.match(badLevel[0], /^line 2 "Den \| Main Floor \| 10' x 12'": level "Main Floor" is not one of Lower Level, Main Level/)
+  assert.match(problemsOf('Den | Main Level | about ten by twelve')[0], /^line 1 .*: size "about ten by twelve" is not a size/)
+  assert.match(problemsOf("Den | Main Level\n")[0], /^line 1 .*: expected "Room \| Level \| Size, optionally \| Features", found 2 parts/)
+  assert.match(problemsOf("Den\n\nKitchen | Main Level | 10' x 16'")[0], /found 1 part$/)
+  assert.match(problemsOf("Den | Main Level | 10' x 12' | a | b")[0], /found 5 parts/)
+  assert.match(problemsOf(" | Main Level | 10' x 12'")[0], /the room name is empty/)
+  assert.equal(problemsOf("Den | Upstairs | huge\nKitchen | Main Level | 10' x 16'").length, 2, 'every problem on a line is reported')
 })
 check('cache keys are stable and order-independent', () => {
   const a = cacheKey({ kind: 'k', model: 'm', promptVersion: 'v', inputs: { b: 1, a: [1, 2], c: undefined } })

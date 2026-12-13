@@ -26,8 +26,8 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
   `representedParty`, `closingHighlights`, `closingHighlightOrder`. Never reuse those names with a new shape.
 - `price`, `beds`, `baths`, `sqft` stay strings (pages parse and format them). `statusType` stays
   `active | coming | sold | underContract` and required.
-- Parent `development` owns shared building data: name, address, neighborhood, city, developer, narrative,
-  amenities, finish packages, brochure, shared photos, delivery date, base SEO. Its `isHalcyonProject` is
+- Parent `development` owns shared building data: name, address, neighborhood, city, developer, headline,
+  narrative, amenities, finish packages, brochure, shared photos, delivery date, base SEO. Its `isHalcyonProject` is
   synced (Project company); a listing's `isHalcyonProject` stays Studio-only.
   A child `listing` with `listingType: "developmentUnit"` holds unit fields only and points up through
   `parentDevelopment`. Never copy building copy onto units; read it via `parentDevelopment->`.

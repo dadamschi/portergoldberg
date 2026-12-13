@@ -60,14 +60,18 @@ export const FloorplanCorrections = z.strictObject({
 export type FloorplanCorrections = z.infer<typeof FloorplanCorrections>
 
 // ---------------------------------------------------------------------------------------------
-// Copy. Homes in Sanity: development.architectureNarrative / finishPackages / seo, listing.description / seo,
-// photos[].alt. SEO lengths mirror the Studio warnings (title 60, description 160).
+// Copy. Homes in Sanity: development.headline / architectureNarrative / finishPackages / seo, listing.description /
+// seo, photos[].alt / caption. SEO lengths mirror the Studio warnings (title 60, description 160). Word limits for
+// the headline and captions are enforced in code (copy/prompts.ts), since structured output cannot count words.
 // ---------------------------------------------------------------------------------------------
 
 const SeoTitle = z.string().describe('SEO title, at most 60 characters.')
 const SeoDescription = z.string().describe('SEO meta description, at most 160 characters.')
 
 export const DevelopmentCopy = z.strictObject({
+  headline: z
+    .string()
+    .describe('Marketing headline for the building page: 6 to 12 words, title case, no ending punctuation.'),
   architectureNarrative: z
     .string()
     .describe('Two or three paragraphs about the building, separated by a blank line.'),
@@ -101,6 +105,7 @@ export const AltTextBatch = z.strictObject({
     z.strictObject({
       photoNumber: z.number().int().describe('1-based number of the photo, in the order given.'),
       alt: z.string().describe('Alt text, at most 125 characters, describing what the photo shows.'),
+      caption: z.string().describe('Visible caption: 1 to 6 words naming the room or view, e.g. "Primary bath and shower".'),
     })
   ),
 })
