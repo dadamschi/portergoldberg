@@ -15,6 +15,10 @@ export type Stat = {
   description: string
 }
 
+export type ListingStatusType = 'active' | 'coming' | 'sold' | 'underContract'
+
+export type ListingType = 'sfh' | 'condo' | 'developmentUnit'
+
 export type Listing = {
   _id: string
   address: string
@@ -25,13 +29,93 @@ export type Listing = {
   baths?: string
   sqft?: string
   status: string
-  statusType: 'active' | 'coming' | 'sold'
+  statusType: ListingStatusType
   image?: SanityImage
   brochureUrl?: string
   isHalcyonProject?: boolean
   units?: number
   featured?: boolean
   featuredOrder?: number
+  // HubSpot pipeline fields (studio/schemas/listing.js). All optional: listings created before
+  // the pipeline have none of them.
+  hubspotId?: string
+  listingType?: ListingType
+  /** Project as `parentDevelopment->{...}`. Shared building data lives here, not on the unit. */
+  parentDevelopment?: Development
+  unitNumber?: string
+  mlsNumber?: string
+  hoaMonthly?: number
+  annualTaxes?: number
+  parking?: string
+  outdoorSpace?: string
+  exposure?: string
+  floor?: string
+  floorplanFile?: SanityFile
+  floorplanImage?: SanityImage
+  rooms?: Room[]
+  /** Project as `"slug": slug.current`. */
+  slug?: string
+  description?: string
+  photos?: SanityGalleryImage[]
+  seo?: SeoFields
+}
+
+// Stored exactly as these strings (studio/schemas/room.js).
+export type RoomLevel = 'Lower Level' | 'Main Level' | '2nd Floor' | '3rd Floor' | 'Roof Deck'
+
+export type RoomConfidence = 'high' | 'medium' | 'low'
+
+export type Room = {
+  _key: string
+  _type: 'room'
+  name: string
+  level: RoomLevel
+  /** As printed on the floor plan, e.g. 14'2" x 11'8" */
+  dimensionsRaw: string
+  widthFeet?: number
+  lengthFeet?: number
+  approxSqft?: number
+  features?: string
+  confidence: RoomConfidence
+}
+
+export type DevelopmentProjectType = 'newConstruction' | 'gutRehab' | 'teardown'
+
+export type FinishPackage = {
+  _key: string
+  title: string
+  items?: string[]
+}
+
+/** A 4 to 10 unit building. Its units are listings whose parentDevelopment points at it. */
+export type Development = {
+  _id: string
+  name: string
+  /** Project as `"slug": slug.current`. */
+  slug?: string
+  hubspotId?: string
+  address?: string
+  neighborhood?: string
+  city?: string
+  developer?: string
+  projectType?: DevelopmentProjectType
+  totalUnits?: number
+  unitsAvailable?: number
+  /** YYYY-MM-DD */
+  estimatedDeliveryDate?: string
+  architectureNarrative?: string
+  sharedAmenities?: string[]
+  finishPackages?: FinishPackage[]
+  image?: SanityImage
+  photos?: SanityGalleryImage[]
+  brochureFile?: SanityFile
+  brochureUrl?: string
+  seo?: SeoFields
+}
+
+export type SeoFields = {
+  title?: string
+  description?: string
 }
 
 export type ClosingHighlight = {
@@ -188,6 +272,23 @@ export type SanityImage = {
     bottom: number
     left: number
     right: number
+  }
+}
+
+/** An item of a photo gallery array (studio/lib/photos.js). */
+export type SanityGalleryImage = SanityImage & {
+  _key: string
+  caption?: string
+}
+
+/** Project file fields as `asset->{ _id, url, originalFilename, mimeType, size }`. */
+export type SanityFile = {
+  asset: {
+    _id: string
+    url: string
+    originalFilename?: string
+    mimeType?: string
+    size?: number
   }
 }
 
