@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     description: 'Samantha Porter & Lauren Goldberg — boutique Chicago real estate expertise for buying, selling, and building.',
     images: [
       {
-        url: '/PorterGoldberg-Residential.webp',
+        url: '/images/og-pgr-2026.png',
         width: 1200,
         height: 630,
         alt: 'PorterGoldberg Residential',
@@ -56,7 +56,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'PorterGoldberg Residential | Chicago Real Estate',
     description: 'Boutique Chicago real estate expertise for buying, selling, and building.',
-    images: ['/PorterGoldberg-Residential.webp'],
+    images: ['/images/og-pgr-2026.png'],
   },
   robots: {
     index: true,

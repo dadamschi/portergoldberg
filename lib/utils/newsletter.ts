@@ -96,7 +96,7 @@ export const FOOTER_HTML = `<table role="presentation" width="100%" cellpadding=
   <tr>
     <td style="padding:16px 10px;text-align:center;background-color:#000000;">
       <a href="https://www.portergoldberg.com" target="_blank" style="text-decoration:none;display:inline-block;">
-        <img src="https://46095216.fs1.hubspotusercontent-na1.net/hubfs/46095216/Email%20Header%20PGJameson%20logo.png" alt="PorterGoldberg Residential" height="110" style="display:block;border:0;">
+        <img src="https://www.portergoldberg.com/images/email/pgr-2026-jameson-white-on-black.png" alt="PorterGoldberg Residential | Jameson Sotheby's International Realty" width="193" height="110" style="display:block;border:0;">
       </a>
     </td>
   </tr>

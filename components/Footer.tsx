@@ -43,9 +43,9 @@ export function Footer({ agents }: FooterProps) {
         {/* Logo and social */}
         <div className="pg-footer-brand-row">
           <Image
-            src="/PorterGoldberg-Residential.webp"
-            alt="Porter Goldberg Residential"
-            width={160}
+            src="/images/logo/pgr-logo-2026-horizontal-white.svg"
+            alt="PorterGoldberg Residential"
+            width={257}
             height={28}
             className="pg-footer-logo"
           />
