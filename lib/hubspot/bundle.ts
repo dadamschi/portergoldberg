@@ -8,6 +8,7 @@
  */
 
 import { listAssociatedIds } from './associations'
+import { resolveDevelopmentCompany, type DevelopmentCompany } from './companies'
 import { AVAILABLE_LISTING_STATUSES, listingStatusLabel, NEVER_PUBLISHED_LISTING_STATUSES } from './listing-properties'
 import { DEVELOPMENT_OBJECT, LISTING_OBJECT, resolvePipelineObject } from './object-types'
 import {
@@ -36,6 +37,8 @@ export type DevelopmentBundle = {
   development: DevelopmentRecord
   /** Child unit Listings, sorted by unit_number then name. */
   units: ListingRecord[]
+  /** The developer: the Project's Primary (else only) associated Company; null when it has none. */
+  company: DevelopmentCompany | null
 }
 
 export type ListingBundle = StandaloneBundle | DevelopmentBundle
@@ -66,7 +69,8 @@ async function resolveDevelopmentBundle(developmentId: string, requested: Record
       `Listing ${requested.id} points to Development ${developmentId}, but that Development does not list it as a unit.`
     )
   }
-  return { kind: 'development', requested, development, units }
+  const company = await resolveDevelopmentCompany(developmentId)
+  return { kind: 'development', requested, development, units, company }
 }
 
 export async function resolveBundle(target: { objectType: string; recordId: string }): Promise<ListingBundle> {

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "sync-hubspot-listings": {
+      "schedule": "*/10 * * * *",
+      "path": "/api/cron/sync-hubspot-listings",
+      "requestMethod": "POST"
+    }
+  }
+}

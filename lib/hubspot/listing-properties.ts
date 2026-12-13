@@ -11,6 +11,7 @@
  * - Create on both objects (identical names and options): SHARED_SYNC_PROPERTIES.
  * - Create on Projects only: BUILDING_PROPERTIES. Create on Listings only: UNIT_PROPERTIES.
  * - Not stored: total units and units available are computed from the associated Listings.
+ * - Projects building_city (added 2026-12-13) is the Development's city.
  * - File properties (fieldType file, value = HubSpot file id(s)): Listings floor_plan (primary floor plan
  *   input) and brochure, Projects brochure. Note attachments are a secondary input. `building_address` was
  *   archived. The legacy Listing property `jameson_brochure_link` is deliberately not read.
@@ -192,6 +193,14 @@ export const SHARED_SYNC_PROPERTIES = {
 
 /** Created on Projects (Developments) only: shared building data that every unit page inherits. */
 export const BUILDING_PROPERTIES = {
+  // The Development's city comes from the Project, never from unit addresses (corner and large buildings can
+  // have units on different streets). Created 2026-12-13 with the user's approval.
+  building_city: {
+    label: 'Building City',
+    type: 'string',
+    fieldType: 'text',
+    description: 'City of the building, e.g. Chicago. The website shows it with the address and neighborhood.',
+  },
   building_zip: {
     label: 'Building Zip',
     type: 'string',

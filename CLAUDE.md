@@ -166,6 +166,10 @@ Two clients are available in `lib/client.ts`:
 
 Developments, their units and standalone SFH/condo listings have pages at `/inventory/<slug>` and `/inventory/<developmentSlug>/<unitSlug>`. HubSpot's `website_preview_url` is `/client/preview/<sanityId>`, which turns on Next draft mode behind the internal-tools session. Read `components/inventory/AGENTS.md` before working on these pages.
 
+### HubSpot Listing Sync
+
+A Vercel Schedule (`sync-hubspot-listings`, every 10 minutes, `vercel.json`) runs the HubSpot `website_status` state machine: Generate AI Draft → Draft Ready → Publish to Website → Published (price/status/MLS sync) → Unpublish, with Sync Error on failure. Logic is in `lib/listing-sync/`; read `lib/listing-sync/AGENTS.md` first. CLI: `npx tsx scripts/pipeline/sync.ts` (staging only; HubSpot writes need `--allow-records`).
+
 ### Key Schema Fields
 
 - `listing.statusType`: `'active' | 'coming' | 'sold'` - determines filtering
@@ -281,14 +285,14 @@ RESEND_API_KEY=              # Resend API key (required for both systems)
 
 ## Internal Tools Password
 
-Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), everything under `/internal/*`, and the internal APIs (`/api/email-templates*`, `/api/send-test-email`, `/api/send-bulk-email`, `/api/hubspot/*`, `/api/search-contacts`, `/api/search-deals`, `/api/newsletters/*`, `/api/review-links/*`) need the shared password.
+Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), everything under `/internal/*`, and the internal APIs (`/api/email-templates*`, `/api/send-test-email`, `/api/send-bulk-email`, `/api/hubspot/*`, `/api/search-contacts`, `/api/search-deals`, `/api/newsletters/*`, `/api/review-links/*`, `/api/listing-sync/*`) need the shared password.
 
 - **Gate**: `middleware.ts` uses `lib/auth/client-tools.ts`. Pages without a session redirect to `/client/login?next=...`; internal APIs return 401 JSON.
 - **Session**: HMAC-SHA256 signed cookie `pg_client_tools` (`<expiryMs>.<hmac>`, 30 days, httpOnly, secure, sameSite=lax). Log out via the button in `components/ClientToolsNav.tsx`.
 - **Defense in depth**: internal API routes call `clientToolsUnauthorizedResponse()` and any server action used only by the tools must call `requireClientToolsSession()` (`lib/auth/require-session.ts`), because server actions can be invoked from any URL.
 - **Adding a tool**: new pages under `/client` or `/internal` are covered automatically. A new internal API route must be added to `PROTECTED_API_PREFIXES` and call `clientToolsUnauthorizedResponse()`.
 - **Env**: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET` (required; protected routes throw if missing).
-- **Public on purpose**: `/api/subscribe`, `/api/unsubscribe`, `/api/vendor-list`, `/api/submit-testimonial`, `/api/error-notify`, `/api/revalidate` (own secret), `/api/generate-review-link` (HubSpot workflow webhook; requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET` and returns 503 if the secret is unset). The Review Links tool uses the session-gated `/api/review-links/generate` instead; both share `lib/review-links.ts`.
+- **Public on purpose**: `/api/subscribe`, `/api/unsubscribe`, `/api/vendor-list`, `/api/submit-testimonial`, `/api/error-notify`, `/api/revalidate` (own secret), `/api/cron/sync-hubspot-listings` (Vercel Schedule; requires `Authorization: Bearer $CRON_SECRET`, compared timing-safe), `/api/generate-review-link` (HubSpot workflow webhook; requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET` and returns 503 if the secret is unset). The Review Links tool uses the session-gated `/api/review-links/generate` instead; both share `lib/review-links.ts`.
 
 ## API Routes
 
@@ -308,6 +312,8 @@ Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pa
 | `/api/hubspot/lists/[id]/contacts` | GET | Fetch contacts from specific HubSpot list |
 | `/api/review-links/generate` | POST | Review Links tool: create a review link and save it to HubSpot contacts (session required) |
 | `/api/generate-review-link` | POST | HubSpot workflow webhook for review links (requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET`) |
+| `/api/cron/sync-hubspot-listings` | POST | HubSpot → Sanity listing sync, run by the `sync-hubspot-listings` schedule every 10 min (requires `Authorization: Bearer $CRON_SECRET`; `maxDuration` 800) |
+| `/api/listing-sync/run` | POST | Manual listing sync run (session required). Empty body = full scan; `{ "recordId", "objectType": "0-970"\|"0-420" }` = one record |
 
 ## SEO & Schema Markup
 
@@ -453,6 +459,18 @@ GITHUB_TOKEN=                # GitHub Issues for error tracking (fine-grained PA
 # Internal tools (/client/*, /internal/*)
 CLIENT_TOOLS_PASSWORD=       # Shared password for the internal tools
 CLIENT_TOOLS_SESSION_SECRET= # Signs the pg_client_tools session cookie
+
+# HubSpot listing sync (lib/listing-sync, lib/ai)
+CRON_SECRET=                 # Bearer secret for /api/cron/sync-hubspot-listings (random, >= 16 chars)
+SLACK_WEBHOOK_URL=           # Slack incoming webhook; the sync throws when it is missing or Slack answers non-2xx
+PIPELINE_SITE_URL=           # Base URL for website_preview_url / live_website_url (https://www.portergoldberg.com in production)
+LISTING_SYNC_HUBSPOT_ALLOW_RECORDS= # HubSpot record ids the sync may write (comma-separated), or "all" at rollout
+# AI Gateway auth: Vercel OIDC on deployments (automatic); locally `vercel env pull .env.development.local`
+# (VERCEL_OIDC_TOKEN, ~12 h) or AI_GATEWAY_API_KEY
+# Local runs of the routes only (writes are refused outside Vercel production without these):
+LISTING_SYNC_DATASET=        # e.g. staging (production is refused)
+LISTING_SYNC_HUBSPOT=        # print | write
+LISTING_SYNC_SLACK=          # print | send
 
 # Email (SMTP - alternative to Resend)
 SMTP_HOST=                   # SMTP server host

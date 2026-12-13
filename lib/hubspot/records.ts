@@ -4,7 +4,7 @@
  */
 
 import { HUBSPOT_CLIENT_ID } from '../constants'
-import { hubspotGet, hubspotSearch } from './http'
+import { hubspotGet, hubspotSearch, type SearchFilter } from './http'
 import {
   BUILDING_PROPERTIES,
   NATIVE_DEVELOPMENT_PROPERTIES,
@@ -19,6 +19,7 @@ import {
   type SharedSyncProperties,
   type UnitProperties,
   type WebsiteStatus,
+  isWebsiteStatus,
 } from './listing-properties'
 import {
   DEVELOPMENT_OBJECT,
@@ -298,7 +299,29 @@ export async function listDevelopments(): Promise<DevelopmentRecord[]> {
 
 const SEARCH_PAGE_SIZE = 100
 
-async function searchEnvelopes(object: PipelineObject, status: WebsiteStatus): Promise<{
+export type WebsiteStatusQuery = {
+  /** One or more website_status values (IN). */
+  statuses: readonly WebsiteStatus[]
+  /** Only records with hs_lastmodifieddate at or after this ISO time (the incremental sync window). */
+  modifiedSince?: string
+}
+
+function searchFilters(query: WebsiteStatusQuery): SearchFilter[] {
+  if (query.statuses.length === 0) throw new Error('website_status search needs at least one status')
+  const filters: SearchFilter[] = [
+    query.statuses.length === 1
+      ? { propertyName: 'website_status', operator: 'EQ', value: query.statuses[0] }
+      : { propertyName: 'website_status', operator: 'IN', values: [...query.statuses] },
+  ]
+  if (query.modifiedSince !== undefined) {
+    const ms = Date.parse(query.modifiedSince)
+    if (Number.isNaN(ms)) throw new Error(`modifiedSince must be an ISO date, got "${query.modifiedSince}"`)
+    filters.push({ propertyName: 'hs_lastmodifieddate', operator: 'GTE', value: String(ms) })
+  }
+  return filters
+}
+
+async function searchEnvelopes(object: PipelineObject, query: WebsiteStatusQuery): Promise<{
   envelopes: RecordEnvelope[]
   defined: ReadonlySet<string>
 }> {
@@ -310,13 +333,14 @@ async function searchEnvelopes(object: PipelineObject, status: WebsiteStatus): P
     )
   }
   const properties = requestedPropertyNames(object).filter((name) => defined.has(name))
+  const filters = searchFilters(query)
   const envelopes: RecordEnvelope[] = []
   let after: string | null = null
   do {
     const response = await hubspotSearch(
       object.objectTypeId,
       {
-        filterGroups: [{ filters: [{ propertyName: 'website_status', operator: 'EQ', value: status }] }],
+        filterGroups: [{ filters }],
         properties,
         sorts: [{ propertyName: 'hs_lastmodifieddate', direction: 'ASCENDING' }],
         limit: SEARCH_PAGE_SIZE,
@@ -324,7 +348,7 @@ async function searchEnvelopes(object: PipelineObject, status: WebsiteStatus): P
       },
       { scopes: object.scopes }
     )
-    const context = `search ${object.label} website_status=${status}`
+    const context = `search ${object.label} website_status in [${query.statuses.join(', ')}]`
     for (const [index, raw] of expectArray(response.results, `${context} results`).entries()) {
       envelopes.push(parseEnvelope(raw, `${context} results[${index}]`))
     }
@@ -333,12 +357,45 @@ async function searchEnvelopes(object: PipelineObject, status: WebsiteStatus): P
   return { envelopes, defined }
 }
 
-export async function searchListingsByWebsiteStatus(status: WebsiteStatus): Promise<ListingRecord[]> {
-  const { envelopes, defined } = await searchEnvelopes(LISTING_OBJECT, status)
+export async function searchListingsByWebsiteStatus(status: WebsiteStatus | WebsiteStatusQuery): Promise<ListingRecord[]> {
+  const query = typeof status === 'string' ? { statuses: [status] } : status
+  const { envelopes, defined } = await searchEnvelopes(LISTING_OBJECT, query)
   return envelopes.map((envelope) => toListing(envelope, defined, `Listing ${envelope.id}`))
 }
 
-export async function searchDevelopmentsByWebsiteStatus(status: WebsiteStatus): Promise<DevelopmentRecord[]> {
-  const { envelopes, defined } = await searchEnvelopes(DEVELOPMENT_OBJECT, status)
+export async function searchDevelopmentsByWebsiteStatus(status: WebsiteStatus | WebsiteStatusQuery): Promise<DevelopmentRecord[]> {
+  const query = typeof status === 'string' ? { statuses: [status] } : status
+  const { envelopes, defined } = await searchEnvelopes(DEVELOPMENT_OBJECT, query)
   return envelopes.map((envelope) => toDevelopment(envelope, defined, `${DEVELOPMENT_OBJECT.label} ${envelope.id}`))
+}
+
+// ---------------------------------------------------------------------------------------------
+// website_status history (idempotency key for the sync engine)
+// ---------------------------------------------------------------------------------------------
+
+export type WebsiteStatusChange = {
+  value: WebsiteStatus | null
+  /** ISO time the current value was set (latest history entry). */
+  changedAt: string
+}
+
+/** The current website_status and when it was set, from `propertiesWithHistory` (GET). */
+export async function fetchWebsiteStatusChange(object: PipelineObject, id: string): Promise<WebsiteStatusChange> {
+  if (!/^\d+$/.test(id)) throw new Error(`HubSpot record id must be numeric, got "${id}"`)
+  const path = `/crm/v3/objects/${object.objectTypeId}/${id}?properties=website_status&propertiesWithHistory=website_status`
+  const json = await hubspotGet(path, { scopes: object.scopes })
+  const context = `GET ${object.label} ${id} website_status history`
+  const history = expectArray(expectObject(json.propertiesWithHistory, `${context} propertiesWithHistory`).website_status, context)
+  if (history.length === 0) {
+    throw new HubSpotResponseShapeError(context, 'website_status has no history; set Website Status on the record first')
+  }
+  const latest = expectObject(history[0], `${context}[0]`)
+  const raw = expectString(latest, 'value', `${context}[0]`)
+  const changedAt = expectString(latest, 'timestamp', `${context}[0]`)
+  if (Number.isNaN(Date.parse(changedAt))) throw new HubSpotResponseShapeError(context, `timestamp "${changedAt}" is not a date`)
+  if (raw === '') return { value: null, changedAt }
+  if (!isWebsiteStatus(raw)) {
+    throw new Error(`${context}: value "${raw}" is not a known website_status. Update lib/hubspot/listing-properties.ts.`)
+  }
+  return { value: raw, changedAt }
 }

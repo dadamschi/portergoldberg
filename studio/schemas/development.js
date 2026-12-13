@@ -71,6 +71,13 @@ export const development = defineType({
       description: synced("From the Project's associated company, e.g. Halcyon Development."),
     }),
     defineField({
+      name: "isHalcyonProject",
+      title: "Halcyon Project",
+      type: "boolean",
+      group: "building",
+      description: "Synced from HubSpot: the Project's company is Halcyon Development",
+    }),
+    defineField({
       name: "projectType",
       type: "string",
       group: "building",

@@ -453,8 +453,8 @@ export const BUY_PAGE_QUERY = defineQuery(/* groq */ `
 // =============================================================================
 
 /**
- * Units never show as cards: a development is one card. Developments have no isHalcyonProject flag,
- * so Halcyon developments are matched on `developer` (from the HubSpot Project's company).
+ * Units never show as cards: a development is one card. A development's `isHalcyonProject` is synced from
+ * HubSpot (the Project's company is Halcyon); a listing's is set in Studio.
  */
 export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
   "available": *[_type == "listing" && !defined(parentDevelopment) && isHalcyonProject == true && statusType in ["active", "coming"]] | order(halcyonOrder asc) {
@@ -491,7 +491,7 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     listingType,
     "slug": slug.current
   },
-  "developments": *[_type == "development" && defined(slug.current) && developer match "Halcyon"] | order(name asc) {
+  "developments": *[_type == "development" && defined(slug.current) && isHalcyonProject == true] | order(name asc) {
     ${developmentCardProjection}
   }
 }`)

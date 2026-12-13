@@ -15,7 +15,8 @@
   throws `AiError`; input problems are collected and thrown together before any model call.
 - Writes go to `drafts.<id>` only, through one `client.action([...])` per bundle (`sanity.action.document.create`
   or `.edit`). Never touch published docs. Only fields in the `draft-writer.ts` allowlists are set or unset;
-  Studio-only fields (`featured`, order fields, `isHalcyonProject`, `closingHighlight*`, `representation`) never.
+  Studio-only fields (`featured`, order fields, a listing's `isHalcyonProject`, `closingHighlight*`) never. A
+  development's `city` (Project `building_city`), `developer` and `isHalcyonProject` (Project company) are synced.
 - Ids: HubSpot `sanity_id` when set (its `hubspotId` must match), else `development-hs-<id>` / `listing-hs-<id>`.
   Unit → parent refs are weak with `_strengthenOnPublish` until the development is published.
 - The HubSpot Project Name (`hs_name`) is the building address: it becomes development `name` and `address` and
@@ -28,7 +29,8 @@
   `revision_notes` may change emphasis/tone/wording and correct room sizes; they cannot add facts.
   The builder never clears the HubSpot field; it returns each note's SHA for A5's pipeline state.
 - Floor plans: model reads, code decides. Levels are counted in code (`floorplan/levels.ts`): Roof Deck,
-  terraces/decks/balconies/patios and garages are never levels. Numbers are parsed in code
+  terraces/decks/balconies/patios and garages are never levels; a one-level plan takes its level from Unit
+  Floor (1/2/3/Garden; else kept + note, `applyUnitFloorLevel`). Numbers are parsed in code
   (`floorplan/dimensions.ts`); a failed parse forces `confidence: 'low'`. Closets, halls and unsized rooms are
   skipped. Beds/baths are never derived from the plan; mismatches are warnings (`consistency.ts`).
 - Images go to the model as 2000px JPEG (sharp); PDFs as file parts; files > 8 MB are rejected; 120 s abort.

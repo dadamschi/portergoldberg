@@ -7,8 +7,8 @@
 - Upstream: HubSpot CRM v3/v4 and Files v3, private app token `HUBSPOT_API_KEY` (scopes: listings read, projects
   read + schemas read, files read + files.ui_hidden.read). Developments = HubSpot Projects `0-970` (user decision).
 - HubSpot is the agents' only editing surface: property labels/descriptions are written for them.
-- Downstream: Phase 3 (`lib/ai/`) consumes bundles + downloaded files; Phase 4 (`app/api/cron/sync-hubspot-listings/`)
-  calls the fetch-by-`website_status` helpers. Write-back to HubSpot belongs to Phase 4, not here.
+- Downstream: Phase 3 (`lib/ai/`) consumes bundles + downloaded files; Phase 4 (`lib/listing-sync/`) calls the
+  `website_status` search/history helpers. Write-back to HubSpot lives in `lib/listing-sync/hubspot-writer.ts`.
 - `lib/hubspot.ts` (contacts, lists, newsletters) is a separate legacy module. `@/lib/hubspot` must keep resolving
   to it: never add `lib/hubspot/index.ts`. Import from this folder by file, e.g. `@/lib/hubspot/bundle`.
 
@@ -38,16 +38,18 @@
 - `http.ts` — `hubspotGet`, `hubspotSearch`, `HubSpotApiError` (status, category, correlationId, scope hint).
 - `parse.ts` — boundary validators (`expectObject`, `expectString`, ...), `HubSpotResponseShapeError`.
 - `object-types.ts` — `LISTING_OBJECT`, `DEVELOPMENT_OBJECT` (the single place that sets the Development type),
-  scope hints, association type IDs.
+  scope hints, association type IDs. `companies.ts` — Project → Company (Primary 1299, else the only one;
+  several without a Primary throw) = bundle `company`; `HALCYON_COMPANY_IDS` (both Halcyon companies).
 - `listing-properties.ts` — property catalog, dropdown unions (`WebsiteStatus`, `ListingStatus`, ...),
   `BUILT_IN_PROPERTIES_REUSED`, `COMPUTED_NOT_STORED`, `buildPropertyCreatePayload`, `buildPropertyGroupPayload`.
 - `records.ts` — `getPropertyDefinitionNames`, `fetchListing`, `fetchDevelopment`, `listListings`, `listDevelopments`,
-  `searchListingsByWebsiteStatus`, `searchDevelopmentsByWebsiteStatus`.
+  `search{Listings,Developments}ByWebsiteStatus` (status IN, `modifiedSince`), `fetchWebsiteStatusChange` (history).
 - `associations.ts` — `listAssociatedIds` (paginated v4).
 - `bundle.ts` — `resolveBundle({ objectType, recordId })` → `standalone` or `development` bundle;
   `listingPublishEligibility`, `computeDevelopmentUnitCounts`.
 - `attachments.ts` — `collectBundleAttachments` (File properties then notes, deduped by fileId),
-  `listingsWithoutFloorplan` (counts the property and notes), `downloadAttachment` (size + MD5 checked).
+  `listingsWithoutFloorplan` (counts the property and notes), `downloadAttachment` (size + MD5 vs `fileMd5` or the
+  CDN's MD5 ETag: HubSpot's `fileMd5` did not match the bytes of File-property uploads on 2026-12-13).
 - `classify.ts` — `classifyFromProperty` (forced) and `classifyAttachment` →
   `floorplan | spec_sheet | photo | brochure | unclassified` + `websiteUse`.
 - CLIs (gitignored `scripts/`, force-add to track): `scripts/hubspot-listing-dry-run.ts`,

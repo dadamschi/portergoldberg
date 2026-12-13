@@ -8,6 +8,7 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { AttachmentFile, BuildInput } from '../../lib/ai/inputs'
 import type { DevelopmentBundle, StandaloneBundle } from '../../lib/hubspot/bundle'
+import type { DevelopmentCompany } from '../../lib/hubspot/companies'
 import { classifyAttachment, mimeTypeForExtension } from '../../lib/hubspot/classify'
 import {
   BUILDING_PROPERTIES,
@@ -169,6 +170,16 @@ function parseFile(raw: unknown, context: string): FixtureFile {
   }
 }
 
+/** Optional `company` ({id, name, primary}) on a development fixture: the Project's developer company. */
+function fixtureCompany(raw: unknown): DevelopmentCompany | null {
+  if (raw === undefined || raw === null) return null
+  const obj = expectObject(raw, 'company')
+  const id = expectString(obj, 'id', 'company')
+  if (!/^\d+$/.test(id)) throw new Error(`company.id ${id} must be numeric`)
+  if (typeof obj.primary !== 'boolean') throw new Error('company.primary must be a boolean')
+  return { id, name: expectString(obj, 'name', 'company'), primary: obj.primary }
+}
+
 export async function readFixtureJson(fixturePath: string): Promise<JsonObject> {
   return expectObject(JSON.parse(await readFile(fixturePath, 'utf8')), fixturePath)
 }
@@ -211,7 +222,7 @@ export async function loadFixture(fixturePath: string, filesDir: string): Promis
     const units = expectArray(json.units, 'units').map((raw, index) => fixtureListing(raw, `units[${index}]`))
     requested.objectTypeId = development.objectTypeId
     requested.id = development.id
-    bundle = { kind: 'development', requested, development, units }
+    bundle = { kind: 'development', requested, development, units, company: fixtureCompany(json.company) }
   } else if (kind === 'standalone') {
     const listing = fixtureListing(json.listing, 'listing')
     requested.objectTypeId = listing.objectTypeId

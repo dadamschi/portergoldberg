@@ -98,6 +98,8 @@ export type Development = {
   neighborhood?: string
   city?: string
   developer?: string
+  /** Synced: the HubSpot Project's company is Halcyon (lib/hubspot/companies.ts HALCYON_COMPANY_IDS). */
+  isHalcyonProject?: boolean
   projectType?: DevelopmentProjectType
   totalUnits?: number
   unitsAvailable?: number

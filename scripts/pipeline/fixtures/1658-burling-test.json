@@ -10,6 +10,7 @@
       "hs_description": "Boutique new-construction condominium building by Halcyon Development on a tree-lined block of Lincoln Park. Duplex residences on the first floor have private walk-up entrances and covered rear terraces; simplex residences fill the upper floors. Elevator building with indoor garage parking.",
       "hs_target_due_date": "2027-04-01T00:00:00.000Z",
       "website_status": "generate_ai_draft",
+      "building_city": "Chicago",
       "revision_notes": "Lead with the Lincoln Park location and the indoor garage parking.",
       "building_zip": "60614",
       "neighborhood": "Lincoln Park",
@@ -18,6 +19,7 @@
       "finish_highlights": "Extra-wide white oak floors in a satin finish\nFloor-to-ceiling windows\nSolid-wood custom cabinetry with soft-close drawers\nQuartz stone countertops\nViking Professional Series range\nBosch custom-paneled dishwasher\nPrimary baths with frameless glass showers and linear drains\nRadiant-heated primary bath floors\nHeated towel bars\nIn-unit full-size front-loading washer and dryer\nSmart thermostats with Wi-Fi control"
     }
   },
+  "company": { "id": "57601024908", "name": "Halcyon Development Group", "primary": true },
   "units": [
     {
       "id": "910000011",

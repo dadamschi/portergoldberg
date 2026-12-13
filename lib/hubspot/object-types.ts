@@ -41,6 +41,10 @@ export const FILES_SCOPES: ScopeHint = { required: ['files.read', 'files.ui_hidd
 
 export const NOTE_OBJECT_TYPE_ID = '0-46'
 
+/** Companies: the developer of a Development is the Project's associated company. */
+export const COMPANY_OBJECT_TYPE_ID = '0-2'
+export const COMPANY_SCOPES: ScopeHint = { required: ['crm.objects.companies.read'], later: [] }
+
 export const ASSOCIATION_TYPE_IDS = {
   listingToDevelopment: 1321,
   developmentToListing: 1320,
@@ -48,6 +52,10 @@ export const ASSOCIATION_TYPE_IDS = {
   listingToListing: 949,
   listingToNote: 898,
   developmentToNote: 1248,
+  /** Project → Company, label "Primary" (verified 2026-12-13 via /crm/v4/associations/0-970/0-2/labels). */
+  developmentToCompanyPrimary: 1299,
+  /** Project → Company, unlabeled. */
+  developmentToCompany: 1236,
 } as const
 
 export type ListingObjectTypeId = (typeof LISTING_OBJECT)['objectTypeId']

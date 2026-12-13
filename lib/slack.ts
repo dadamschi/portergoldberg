@@ -8,16 +8,36 @@ export function isSlackConfigured(): boolean {
   return !!SLACK_WEBHOOK_URL
 }
 
-type SlackBlock = {
+export type SlackBlock = {
   type: string
   text?: { type: string; text: string }
   fields?: Array<{ type: string; text: string }>
   elements?: Array<{ type: string; text: string }>
 }
 
-type SlackMessage = {
+export type SlackMessage = {
   text: string
   blocks?: SlackBlock[]
+}
+
+/**
+ * Fail-loud send for pipelines that must know the message arrived (the HubSpot listing sync).
+ * Throws when SLACK_WEBHOOK_URL is missing or Slack does not answer 2xx. Reads the env at call time so
+ * CLI scripts that load dotenv after import still work. `notifySlack` below stays best-effort.
+ */
+export async function sendSlackMessageStrict(message: SlackMessage): Promise<void> {
+  const webhookUrl = process.env.SLACK_WEBHOOK_URL
+  if (!webhookUrl) throw new Error('SLACK_WEBHOOK_URL is not set: the listing sync cannot send its Slack message')
+  const response = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(message),
+    cache: 'no-store',
+  })
+  if (!response.ok) {
+    const body = (await response.text()).slice(0, 200)
+    throw new Error(`Slack webhook answered ${response.status}${body ? `: ${body}` : ''}`)
+  }
 }
 
 export async function notifySlack(message: SlackMessage): Promise<void> {

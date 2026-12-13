@@ -16,6 +16,12 @@ export const DEVELOPMENT_FIELDS = [
   'name',
   'address',
   'neighborhood',
+  /** From the Project's Building City (`building_city`). */
+  'city',
+  /** The Project's Primary (else only) associated Company name. */
+  'developer',
+  /** Sync-owned on developments only: the Project's company is in HALCYON_COMPANY_IDS (user decision 2026-12-13). */
+  'isHalcyonProject',
   'projectType',
   'totalUnits',
   'unitsAvailable',
@@ -62,7 +68,10 @@ export const LISTING_FIELDS = [
   'hubspotId',
 ] as const
 
-/** Set by a developer in Studio only. The pipeline never sets or unsets these. */
+/**
+ * Set by a developer in Studio only. The pipeline never sets or unsets these, except where a type's allowlist
+ * names one (`isHalcyonProject` is sync-owned on `development`, Studio-only on `listing`).
+ */
 export const STUDIO_ONLY_FIELDS = [
   'featured',
   'featuredOrder',
@@ -89,7 +98,7 @@ export function allowedFields(type: DocType): readonly string[] {
 /** Throws on any key outside the allowlist for the type (slug is handled separately, create-once). */
 export function assertAllowlisted(type: DocType, keys: readonly string[]): void {
   const allowed = new Set(allowedFields(type))
-  const studioOnly = new Set<string>(STUDIO_ONLY_FIELDS)
+  const studioOnly = new Set<string>(STUDIO_ONLY_FIELDS.filter((field) => !allowed.has(field)))
   for (const key of keys) {
     if (studioOnly.has(key)) throw new Error(`Draft writer refuses Studio-only field "${key}" on ${type}`)
     if (!allowed.has(key)) throw new Error(`Draft writer refuses non-allowlisted field "${key}" on ${type}`)

@@ -13,6 +13,7 @@ import type { Action, SanityClient } from '@sanity/client'
 import { createHash } from 'node:crypto'
 import type { DevelopmentBundle, StandaloneBundle } from '../hubspot/bundle'
 import { computeDevelopmentUnitCounts } from '../hubspot/bundle'
+import { isHalcyonCompany } from '../hubspot/companies'
 import type { DevelopmentRecord, ListingRecord } from '../hubspot/records'
 import type { ListingStatusType, Room, RoomLevel } from '../../types'
 import {
@@ -48,6 +49,7 @@ import {
 } from './draft-writer'
 import { correctRoomsFromNotes, type RoomCorrection } from './floorplan/corrections'
 import { readFloorplan } from './floorplan/extract'
+import { applyUnitFloorLevel } from './floorplan/levels'
 import { normalizeRooms } from './floorplan/normalize'
 import { UsageLedger, type CallUsage, type UsageTotals } from './gateway'
 import {
@@ -274,11 +276,16 @@ async function processFloorplan(
     rooms = corrected.rooms
     diff = corrected.diff
   }
+  // One interior level: the level comes from the Listing's Unit Floor (after corrections, which key on the plan's reading).
+  const floorLevel = applyUnitFloorLevel(rooms, normalized.interiorLevels, listing.unit.unit_floor)
+  rooms = floorLevel.rooms
+  const levels = floorLevel.interiorLevels
+  if (floorLevel.note) warnings.push(floorLevel.note)
   warnings.push(
     ...checkFloorplanConsistency({
       label,
       rooms,
-      interiorLevels: normalized.interiorLevels,
+      interiorLevels: levels,
       reading,
       hubspot: {
         bedrooms: listing.native.hs_bedrooms,
@@ -289,11 +296,11 @@ async function processFloorplan(
     })
   )
   if (reading.notes.trim()) warnings.push(`Floor plan reader note: ${reading.notes.trim()}`)
-  ctx.log(`${label}: ${rooms.length} rooms, ${normalized.interiorLevels.length} interior levels (${normalized.skipped.length} skipped)`)
+  ctx.log(`${label}: ${rooms.length} rooms, ${levels.length} interior levels (${normalized.skipped.length} skipped)`)
   return {
     source,
     rooms,
-    levels: normalized.interiorLevels,
+    levels,
     hasRoofDeck: rooms.some((room) => room.level === 'Roof Deck'),
     diff,
     warnings,
@@ -417,7 +424,9 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
   const problems: string[] = [...checkDevelopmentRecord(development)]
   const warnings: RecordWarning[] = []
 
-  if (bundle.units.length === 0) problems.push(`Development ${development.id} has no unit Listings associated with it.`)
+  if (bundle.units.length === 0) {
+    problems.push(`Development ${development.id} has no unit Listings: add at least one unit Listing and associate it with the Project.`)
+  }
   const { eligible, skipped } = partitionUnits(bundle)
   if (bundle.units.length > 0 && eligible.length === 0) {
     problems.push(`Development ${development.id}: every unit is Internal Only or never published, so there is nothing to draft.`)
@@ -438,6 +447,12 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     : undefined
   if (!development.building.neighborhood) {
     warnings.push({ recordId: development.id, message: 'Neighborhood is empty, so the page shows none.' })
+  }
+  // City comes from the Project's Building City (checked in checkDevelopmentRecord), never from unit addresses.
+  const city = development.building.building_city?.trim() ?? ''
+  const company = bundle.company
+  if (company === null) {
+    warnings.push({ recordId: development.id, message: 'The Project has no associated Company, so the page shows no developer.' })
   }
 
   const units: UnitPlan[] = []
@@ -505,7 +520,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
   const facts: DevelopmentFacts = {
     address,
     neighborhood: development.building.neighborhood,
-    city: 'Chicago',
+    city,
     projectType: development.building.project_type ? development.building.project_type.replace(/_/g, ' ') : null,
     totalUnits: counts.totalUnits,
     estimatedDelivery: deliveryDate ?? null,
@@ -576,7 +591,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
   })
 
   // Alt text.
-  const neighborhoodText = development.building.neighborhood ? `, ${development.building.neighborhood}, Chicago` : ', Chicago'
+  const neighborhoodText = development.building.neighborhood ? `, ${development.building.neighborhood}, ${city}` : `, ${city}`
   const developmentAlts = await generateAltText({
     photos: developmentAssets.photos,
     subject: `The residential building at ${address}${neighborhoodText}.`,
@@ -624,6 +639,9 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
         name: address,
         address,
         neighborhood: orUnset(development.building.neighborhood),
+        city,
+        developer: orUnset(company?.name),
+        isHalcyonProject: company !== null && isHalcyonCompany(company.id),
         projectType,
         totalUnits: counts.totalUnits,
         unitsAvailable: counts.unitsAvailable,

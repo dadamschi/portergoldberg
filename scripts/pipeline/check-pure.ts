@@ -20,7 +20,7 @@ import {
 } from '../../lib/ai/draft-writer'
 import { applyCorrections, notesMentionSizes } from '../../lib/ai/floorplan/corrections'
 import { parseDimensions } from '../../lib/ai/floorplan/dimensions'
-import { countInteriorLevels, interiorLevels } from '../../lib/ai/floorplan/levels'
+import { applyUnitFloorLevel, countInteriorLevels, interiorLevels, levelFromUnitFloor } from '../../lib/ai/floorplan/levels'
 import { normalizeRooms, sentenceCase } from '../../lib/ai/floorplan/normalize'
 import {
   developmentSlug,
@@ -39,6 +39,7 @@ import {
 } from '../../lib/ai/mapping'
 import { renderNotes, MAX_NOTES_CHARS } from '../../lib/ai/notes'
 import type { ModelRoom } from '../../lib/ai/schemas'
+import type { Room } from '../../types'
 
 let passed = 0
 function check(name: string, fn: () => void): void {
@@ -81,6 +82,35 @@ check('levels: roof deck, terraces and garages never count', () => {
   assert.equal(countInteriorLevels(rooms), 2)
   assert.deepEqual(interiorLevels(rooms), ['Lower Level', 'Main Level'])
   assert.equal(countInteriorLevels([{ name: 'Den', level: '2nd Floor', drawingKind: 'outdoor' }]), 0)
+})
+check('levels: a one-level plan takes its level from Unit Floor (decision 2026-12-13)', () => {
+  assert.equal(levelFromUnitFloor('1'), 'Main Level')
+  assert.equal(levelFromUnitFloor(' 2 '), '2nd Floor')
+  assert.equal(levelFromUnitFloor('3'), '3rd Floor')
+  for (const lower of ['Garden', 'g', 'LL', 'lower']) assert.equal(levelFromUnitFloor(lower), 'Lower Level', lower)
+  for (const other of [null, '', '4', 'PH', 'Lower level and 1st floor (duplex)']) assert.equal(levelFromUnitFloor(other), null, String(other))
+
+  const room = (name: string, level: Room['level']): Room => ({ _key: name, _type: 'room', name, level, dimensionsRaw: '10′ × 10′', confidence: 'high' })
+  const plan = [room('Living room', 'Main Level'), room('Bedroom', 'Main Level'), room('Roof deck', 'Roof Deck')]
+  const moved = applyUnitFloorLevel(plan, ['Main Level'], '2')
+  assert.deepEqual(moved.interiorLevels, ['2nd Floor'])
+  assert.deepEqual(moved.rooms.map((r) => r.level), ['2nd Floor', '2nd Floor', 'Roof Deck'], 'Roof Deck stays Roof Deck')
+  assert.equal(moved.note, null)
+  const garden = applyUnitFloorLevel(plan, ['Main Level'], 'Garden')
+  assert.deepEqual(garden.rooms.map((r) => r.level), ['Lower Level', 'Lower Level', 'Roof Deck'])
+
+  const same = applyUnitFloorLevel(plan, ['Main Level'], '1')
+  assert.equal(same.rooms, plan, 'already on the named level: unchanged')
+  for (const floor of [null, 'PH', '4']) {
+    const kept = applyUnitFloorLevel(plan, ['Main Level'], floor)
+    assert.equal(kept.rooms, plan)
+    assert.deepEqual(kept.interiorLevels, ['Main Level'])
+    assert.match(kept.note ?? '', /keeps the level it reads as \(Main Level\)/)
+  }
+  const duplex = [room('Rec room', 'Lower Level'), room('Kitchen', 'Main Level')]
+  const multi = applyUnitFloorLevel(duplex, ['Lower Level', 'Main Level'], '2')
+  assert.equal(multi.rooms, duplex, 'multi-level plans keep their levels')
+  assert.equal(multi.note, null)
 })
 check('normalize: names, skips, keys, levels', () => {
   const model = (name: string, level: ModelRoom['level'], dimensionsRaw: string, drawing = 'Main'): ModelRoom => ({
@@ -196,8 +226,11 @@ const spec = (fields: DraftSpec['fields'], pending: string[] = []): DraftSpec =>
 check('allowlist: Studio-only and unknown fields are refused', () => {
   for (const field of STUDIO_ONLY_FIELDS) {
     assert.throws(() => assertAllowlisted('listing', [field]), /Studio-only/)
-    assert.throws(() => assertAllowlisted('development', [field]), /Studio-only/)
+    // isHalcyonProject is sync-owned on developments (from the Project's company, decision 2026-12-13).
+    if (field === 'isHalcyonProject') assert.doesNotThrow(() => assertAllowlisted('development', [field]))
+    else assert.throws(() => assertAllowlisted('development', [field]), /Studio-only/)
   }
+  assert.doesNotThrow(() => assertAllowlisted('development', ['city', 'developer', 'isHalcyonProject']))
   assert.throws(() => assertAllowlisted('listing', ['slug']), /non-allowlisted/)
   assert.throws(() => assertAllowlisted('listing', ['status']), /non-allowlisted/)
   assert.throws(() => assertAllowlisted('development', ['rooms']), /non-allowlisted/)

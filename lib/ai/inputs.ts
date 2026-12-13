@@ -237,6 +237,8 @@ export function checkDevelopmentRecord(development: DevelopmentRecord): string[]
   if (missing) problems.push(missing)
   // The Project Name is the building address (user decision); building_address is retired and never read.
   if (!development.native.hs_name) problems.push(`Development ${development.id}: Name (the building address) is empty.`)
+  // The city is the Project's, never derived from unit addresses (corner buildings have units on several streets).
+  if (!development.building.building_city?.trim()) problems.push(`Development ${development.id}: Building City is empty.`)
   return problems
 }
 

@@ -318,7 +318,16 @@ export async function downloadAttachment(file: HubSpotFileMeta): Promise<Downloa
   }
   if (file.md5) {
     const md5 = createHash('md5').update(bytes).digest('hex')
-    if (md5 !== file.md5) throw new Error(`Downloaded HubSpot file ${fileId} has MD5 ${md5}; HubSpot metadata says ${file.md5}`)
+    // HubSpot's fileMd5 does not always describe the stored bytes: on 2026-12-13 two File-property uploads had
+    // the right size and a CDN ETag equal to the MD5 of the served bytes, but a different fileMd5. The CDN's
+    // MD5 ETag is therefore accepted as the integrity check too; matching neither still throws.
+    const etag = response.headers.get('etag')?.replace(/^W\//, '').replace(/"/g, '').toLowerCase() ?? null
+    const etagIsMd5 = etag !== null && /^[0-9a-f]{32}$/.test(etag)
+    if (md5 !== file.md5 && !(etagIsMd5 && etag === md5)) {
+      throw new Error(
+        `Downloaded HubSpot file ${fileId} has MD5 ${md5}; HubSpot metadata says ${file.md5} and the CDN ETag is ${etag ?? 'missing'}`
+      )
+    }
   }
   return { fileId, bytes, contentType }
 }
