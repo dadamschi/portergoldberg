@@ -3,7 +3,8 @@
  *
  * Resolves a Listing or Development into its bundle (parent Development + child units, or a
  * standalone listing), shows which website properties are defined / empty / missing, and prints
- * the Note attachment manifest with each file's classification. Never writes to HubSpot or Sanity.
+ * the file manifest (File properties floor_plan/brochure first, then Note attachments) with each file's
+ * classification and source. Never writes to HubSpot or Sanity.
  *
  * Usage (run from the repo root):
  *   npx tsx scripts/hubspot-listing-dry-run.ts --object 0-420 --id 566805651052
@@ -138,8 +139,11 @@ function resolveOutDir(out: string, repoRoot: string): string {
 // Printing
 // ---------------------------------------------------------------------------------------------
 
-function fmt(value: string | number | null): string {
+type DisplayValue = string | number | string[] | null
+
+function fmt(value: DisplayValue): string {
   if (value === null) return '(empty)'
+  if (Array.isArray(value)) return `file(s) ${value.join(';')}`
   return typeof value === 'number' ? String(value) : JSON.stringify(value.length > 80 ? `${value.slice(0, 77)}...` : value)
 }
 
@@ -154,7 +158,7 @@ function printProperties(record: PipelineRecord, indent: string): void {
     .map(([name, value]) => `${name}=${fmt(value)}`)
   console.log(`${indent}native (non-empty): ${native.length > 0 ? native.join(', ') : '(none)'}`)
 
-  const section3: Record<string, string | number | null> =
+  const section3: Record<string, DisplayValue> =
     record.kind === 'listing' ? { ...record.sync, ...record.unit } : { ...record.sync, ...record.building }
   const expected = Object.keys(
     record.kind === 'listing'
@@ -169,7 +173,7 @@ function printProperties(record: PipelineRecord, indent: string): void {
   )
   console.log(`${indent}custom defined but empty (${empty.length}): ${empty.join(', ') || '-'}`)
   console.log(`${indent}custom MISSING definition in HubSpot (${missing.length}): ${missing.join(', ') || '-'}`)
-  const nativeValues = new Map<string, string | number | null>(Object.entries(record.native))
+  const nativeValues = new Map<string, DisplayValue>(Object.entries(record.native))
   const reused = BUILT_IN_PROPERTIES_REUSED.filter((entry) => entry.object === record.kind).map(
     (entry) => `${entry.usedFor}<-${entry.builtInName}=${fmt(nativeValues.get(entry.builtInName) ?? null)}`
   )
@@ -217,7 +221,7 @@ function printBundle(bundle: ListingBundle): void {
 function printManifest(entries: AttachmentManifestEntry[]): void {
   console.log(`\nAttachment manifest: ${entries.length} unique file(s)`)
   if (entries.length === 0) {
-    console.log('  (no Note attachments on any record in the bundle)')
+    console.log('  (no File property values or Note attachments on any record in the bundle)')
     return
   }
   for (const entry of entries) {
@@ -230,9 +234,11 @@ function printManifest(entries: AttachmentManifestEntry[]): void {
     )
     console.log(`      reason: ${classification.reason}`)
     for (const source of entry.sources) {
+      const record = `${source.recordKind} ${source.recordId} ${fmt(source.recordName)}`
       console.log(
-        `      source: ${source.recordKind} ${source.recordId} ${fmt(source.recordName)} / note ${source.noteId} ` +
-          `(${source.noteAttachmentCount} file(s) on note)`
+        source.source === 'property'
+          ? `      source: ${record} / property ${source.property}`
+          : `      source: ${record} / note ${source.noteId} (${source.noteAttachmentCount} file(s) on note)`
       )
     }
   }
@@ -242,6 +248,10 @@ function printManifest(entries: AttachmentManifestEntry[]): void {
 }
 
 function printFloorplanCoverage(bundle: ListingBundle, entries: AttachmentManifestEntry[]): void {
+  if (bundle.kind === 'development' && bundle.units.length === 0) {
+    console.log('Floor plans: the Development has no associated unit Listings yet')
+    return
+  }
   const missing = listingsWithoutFloorplan(bundle, entries)
   console.log(
     missing.length === 0

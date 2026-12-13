@@ -1,5 +1,10 @@
 /**
- * Deterministic attachment classification from file name, extension, HubSpot file type and note text.
+ * Deterministic asset classification.
+ *
+ * Files set in a HubSpot File property are authoritative (`classifyFromProperty`): floor_plan → floorplan,
+ * brochure → brochure, always `upload`. The format is still checked and a wrong format throws.
+ *
+ * Note attachments (secondary input) are classified from file name, extension, HubSpot file type and note text.
  * No AI here: anything ambiguous or signal-free comes back `unclassified` with the reason, and must
  * not be uploaded anywhere public (record attachments include legal documents).
  *
@@ -32,10 +37,18 @@ export type Classification =
   | {
       assetClass: AssetClass
       websiteUse: (typeof WEBSITE_USE_BY_CLASS)[AssetClass]
-      signal: 'file_name' | 'note_text' | 'file_type'
+      signal: 'property' | 'file_name' | 'note_text' | 'file_type'
       reason: string
     }
   | { assetClass: 'unclassified'; websiteUse: 'never'; reason: string }
+
+/** HubSpot File properties and the asset class their files always get. */
+export const FILE_PROPERTY_ASSET_CLASS = {
+  floor_plan: 'floorplan',
+  brochure: 'brochure',
+} as const satisfies Record<string, AssetClass>
+
+export type FileProperty = keyof typeof FILE_PROPERTY_ASSET_CLASS
 
 export type ClassifyInput = {
   fileName: string
@@ -142,7 +155,7 @@ function formatLabel(input: ClassifyInput): string {
 
 function classified(
   assetClass: AssetClass,
-  signal: 'file_name' | 'note_text' | 'file_type',
+  signal: 'property' | 'file_name' | 'note_text' | 'file_type',
   reason: string
 ): Classification {
   return { assetClass, websiteUse: WEBSITE_USE_BY_CLASS[assetClass], signal, reason }
@@ -186,4 +199,23 @@ export function classifyAttachment(input: ClassifyInput): Classification {
     return unclassified(`looks like a legal or transaction document ("${legal[1]}"); not a website asset${noteDetail}`)
   }
   return unclassified(`no signal in file name, note text or file type${noteDetail}`)
+}
+
+/**
+ * Classification for a file set in a HubSpot File property. The property is the agent's explicit
+ * choice, so the class is forced; a file in an unsupported format throws so the agent can fix it.
+ */
+export function classifyFromProperty(
+  property: FileProperty,
+  file: Pick<ClassifyInput, 'fileName' | 'extension' | 'hubspotType'>
+): Classification {
+  const assetClass = FILE_PROPERTY_ASSET_CLASS[property]
+  const input: ClassifyInput = { ...file, singleAttachmentNoteTexts: [] }
+  if (!formatAllowed(assetClass, input)) {
+    throw new Error(
+      `The ${property} property holds "${file.fileName}" (${formatLabel(input)}), which is not a supported ` +
+        `${assetClass} format. Upload a PNG, JPG or PDF instead.`
+    )
+  }
+  return classified(assetClass, 'property', `set in the ${property} property`)
 }

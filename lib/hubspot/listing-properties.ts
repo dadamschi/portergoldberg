@@ -5,11 +5,15 @@
  *
  * Matches the property design the user approved on 2026-12-13:
  * - Reuse built-ins (never duplicated): Listings hs_price, hs_bedrooms, hs_bathrooms, hs_square_footage,
- *   hs_address_1, hs_city, hs_zip, hs_neighborhood; Projects hs_name, hs_description, hs_target_due_date.
+ *   hs_address_1, hs_city, hs_zip, hs_neighborhood; Projects hs_name (building name AND street address),
+ *   hs_description, hs_target_due_date.
  *   hs_pipeline / hs_pipeline_stage stay with the agents' project tracking and are not used here.
  * - Create on both objects (identical names and options): SHARED_SYNC_PROPERTIES.
  * - Create on Projects only: BUILDING_PROPERTIES. Create on Listings only: UNIT_PROPERTIES.
  * - Not stored: total units and units available are computed from the associated Listings.
+ * - File properties (fieldType file, value = HubSpot file id(s)): Listings floor_plan (primary floor plan
+ *   input) and brochure, Projects brochure. Note attachments are a secondary input. `building_address` was
+ *   archived. The legacy Listing property `jameson_brochure_link` is deliberately not read.
  */
 
 import { DEVELOPMENT_OBJECT, LISTING_OBJECT, type PipelineObject } from './object-types'
@@ -18,7 +22,8 @@ type EnumOption = { readonly value: string; readonly label: string }
 
 /** What the read side needs to parse a value. HubSpot returns every value as a string or null. */
 export type ReadSpec =
-  | { readonly type: 'string' }
+  /** `fieldType: 'file'` values are HubSpot file ids and parse to `string[]`. */
+  | { readonly type: 'string'; readonly fieldType?: 'text' | 'textarea' | 'file' }
   | { readonly type: 'number' }
   | { readonly type: 'datetime' }
   | { readonly type: 'enumeration'; readonly options: readonly EnumOption[] }
@@ -31,18 +36,20 @@ type CreateFields = {
 
 /** A custom property this pipeline asks HubSpot to create. */
 export type CustomPropertySpec =
-  | (CreateFields & { readonly type: 'string'; readonly fieldType: 'text' | 'textarea' })
+  | (CreateFields & { readonly type: 'string'; readonly fieldType: 'text' | 'textarea' | 'file' })
   | (CreateFields & { readonly type: 'number'; readonly fieldType: 'number' })
   | (CreateFields & { readonly type: 'datetime'; readonly fieldType: 'date' })
   | (CreateFields & { readonly type: 'enumeration'; readonly fieldType: 'select'; readonly options: readonly EnumOption[] })
 
-type SpecValue<S> = S extends { readonly type: 'enumeration'; readonly options: readonly (infer O)[] }
-  ? O extends { readonly value: infer V }
-    ? V
-    : never
-  : S extends { readonly type: 'number' }
-    ? number
-    : string
+type SpecValue<S> = S extends { readonly fieldType: 'file' }
+  ? string[]
+  : S extends { readonly type: 'enumeration'; readonly options: readonly (infer O)[] }
+    ? O extends { readonly value: infer V }
+      ? V
+      : never
+    : S extends { readonly type: 'number' }
+      ? number
+      : string
 
 /** Parsed values for a spec map. `null` means empty in HubSpot (or the property is not defined yet). */
 export type PropertyValues<T extends Record<string, ReadSpec>> = { -readonly [K in keyof T]: SpecValue<T[K]> | null }
@@ -185,12 +192,6 @@ export const SHARED_SYNC_PROPERTIES = {
 
 /** Created on Projects (Developments) only: shared building data that every unit page inherits. */
 export const BUILDING_PROPERTIES = {
-  building_address: {
-    label: 'Building Address',
-    type: 'string',
-    fieldType: 'text',
-    description: 'Street address of the building, e.g. "2481 N. Milwaukee Ave". The building name goes in Name.',
-  },
   building_zip: {
     label: 'Building Zip',
     type: 'string',
@@ -221,6 +222,12 @@ export const BUILDING_PROPERTIES = {
     type: 'string',
     fieldType: 'textarea',
     description: 'Finishes shared across units (cabinetry, counters, flooring, appliances). One per line.',
+  },
+  brochure: {
+    label: 'Brochure',
+    type: 'string',
+    fieldType: 'file',
+    description: 'Upload the building brochure or flipbook as a PDF. It is offered as a download on the website.',
   },
 } as const satisfies Record<string, CustomPropertySpec>
 
@@ -290,6 +297,19 @@ export const UNIT_PROPERTIES = {
     fieldType: 'text',
     description: 'Floor the unit is on, e.g. 1, 2, 3, Garden, PH.',
   },
+  floor_plan: {
+    label: 'Floor Plan',
+    type: 'string',
+    fieldType: 'file',
+    description:
+      'Upload the unit floor plan as a PNG or JPG (a PDF is fine as well). The website reads the rooms and sizes from it.',
+  },
+  brochure: {
+    label: 'Brochure',
+    type: 'string',
+    fieldType: 'file',
+    description: 'Upload the listing brochure as a PDF. The website links to it from the listing, as it does today.',
+  },
 } as const satisfies Record<string, CustomPropertySpec>
 
 // ---------------------------------------------------------------------------------------------
@@ -313,7 +333,6 @@ export const NATIVE_LISTING_PROPERTIES = {
   hs_square_footage: { type: 'number' },
   hs_year_built: { type: 'number' },
   hs_lot_size: { type: 'number' },
-  jameson_brochure_link: { type: 'string' },
   hs_lastmodifieddate: { type: 'datetime' },
 } as const satisfies Record<string, ReadSpec>
 
@@ -348,7 +367,7 @@ export const BUILT_IN_PROPERTIES_REUSED: readonly BuiltInReuse[] = [
   { object: 'listing', builtInName: 'hs_city', builtInLabel: 'City', usedFor: 'city' },
   { object: 'listing', builtInName: 'hs_zip', builtInLabel: 'Zip', usedFor: 'zip code' },
   { object: 'listing', builtInName: 'hs_neighborhood', builtInLabel: 'Neighborhood', usedFor: 'neighborhood' },
-  { object: 'development', builtInName: 'hs_name', builtInLabel: 'Name', usedFor: 'building name' },
+  { object: 'development', builtInName: 'hs_name', builtInLabel: 'Name', usedFor: 'building name and street address' },
   { object: 'development', builtInName: 'hs_description', builtInLabel: 'Description', usedFor: "agent's brief for the AI" },
   {
     object: 'development',

@@ -109,11 +109,27 @@ export function requestedPropertyNames(object: PipelineObject): string[] {
 // Value parsing
 // ---------------------------------------------------------------------------------------------
 
-function parseValue(name: string, spec: ReadSpec, raw: string | null, context: string): string | number | null {
+type ParsedValue = string | number | string[] | null
+
+/** File-property values: one HubSpot file id, or several separated by `;`. */
+function parseFileIds(name: string, raw: string, context: string): string[] | null {
+  const ids = raw
+    .split(';')
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0)
+  for (const id of ids) {
+    if (!/^\d+$/.test(id)) {
+      throw new HubSpotResponseShapeError(context, `file property "${name}" holds a non-numeric file id "${id}"`)
+    }
+  }
+  return ids.length > 0 ? ids : null
+}
+
+function parseValue(name: string, spec: ReadSpec, raw: string | null, context: string): ParsedValue {
   if (raw === null || raw === '') return null
   switch (spec.type) {
     case 'string':
-      return raw
+      return spec.fieldType === 'file' ? parseFileIds(name, raw, context) : raw
     case 'number': {
       const value = Number(raw)
       if (!Number.isFinite(value)) {
@@ -146,7 +162,7 @@ function parsePropertyValues<T extends Record<string, ReadSpec>>(
   missing: string[],
   context: string
 ): PropertyValues<T> {
-  const values: Record<string, string | number | null> = {}
+  const values: Record<string, ParsedValue> = {}
   for (const [name, spec] of Object.entries(specs)) {
     if (!defined.has(name)) {
       values[name] = null

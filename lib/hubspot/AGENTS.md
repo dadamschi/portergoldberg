@@ -2,7 +2,8 @@
 
 ## Purpose & Ownership
 - Reads HubSpot Listings (`0-420`) and Developments (object type set in `object-types.ts`), resolves a
-  parent Development + child unit Listings into one bundle, and pulls Note attachments as private files.
+  parent Development + child unit Listings into one bundle, and pulls its private files: File properties
+  (Listing `floor_plan` + `brochure`, Project `brochure`) are the primary input, Note attachments the secondary one.
 - Upstream: HubSpot CRM v3/v4 and Files v3, private app token `HUBSPOT_API_KEY` (scopes: listings read, projects
   read + schemas read, files read + files.ui_hidden.read). Developments = HubSpot Projects `0-970` (user decision).
 - HubSpot is the agents' only editing surface: property labels/descriptions are written for them.
@@ -21,10 +22,15 @@
   Packaging & Prep / Off-Market units are never published (`listingPublishEligibility`). Total units and units
   available are computed from associated Listings (`computeDevelopmentUnitCounts`), never stored.
 - Signed file URLs expire and act as credentials: never log or persist them.
-- Classification is deterministic (`classify.ts`). Only `websiteUse: upload` (floorplan, photo, brochure) may be
-  uploaded; spec sheets are AI inputs only; `unclassified` is never used (record attachments include legal docs).
+- The `floor_plan` File property is the primary floor plan input. Files in File properties are forced to
+  floorplan/brochure (`websiteUse: upload`, source `property`); a wrong format throws. A file that is both a
+  property value and a note attachment is listed once and the property decides its class.
+- Note attachments are classified deterministically (`classify.ts`). Only `websiteUse: upload` may be uploaded;
+  spec sheets are AI inputs only; `unclassified` is never used (record attachments include legal docs).
 - Property names, types and dropdown values come only from `listing-properties.ts` (user-approved design).
-  Built-ins in `BUILT_IN_PROPERTIES_REUSED` are read, never duplicated; `hs_pipeline*` stay with agents' tracking.
+  Built-ins in `BUILT_IN_PROPERTIES_REUSED` are read, never duplicated; Project `hs_name` is the building name AND
+  street address (`building_address` is archived); `hs_pipeline*` stay with agents' tracking; the legacy
+  `jameson_brochure_link` is not read.
 - No Next.js-only APIs (`next/*`, `cookies()`, `revalidatePath`) so CLI scripts and route handlers both work.
 - Downstream rules kept here for reference: AI writes only to `drafts.<id>`; published sync patches structured fields only.
 
@@ -40,16 +46,18 @@
 - `associations.ts` — `listAssociatedIds` (paginated v4).
 - `bundle.ts` — `resolveBundle({ objectType, recordId })` → `standalone` or `development` bundle;
   `listingPublishEligibility`, `computeDevelopmentUnitCounts`.
-- `attachments.ts` — `collectBundleAttachments` (deduped by fileId), `listingsWithoutFloorplan`,
-  `downloadAttachment` (size + MD5 checked).
-- `classify.ts` — `classifyAttachment` → `floorplan | spec_sheet | photo | brochure | unclassified` + `websiteUse`.
+- `attachments.ts` — `collectBundleAttachments` (File properties then notes, deduped by fileId),
+  `listingsWithoutFloorplan` (counts the property and notes), `downloadAttachment` (size + MD5 checked).
+- `classify.ts` — `classifyFromProperty` (forced) and `classifyAttachment` →
+  `floorplan | spec_sheet | photo | brochure | unclassified` + `websiteUse`.
 - CLIs (gitignored `scripts/`, force-add to track): `scripts/hubspot-listing-dry-run.ts`,
   `scripts/hubspot-listing-properties.ts`.
 
 ## Verification Checklist
 ```bash
 npm run typecheck && npm run lint && npm run build
-# Read-only dry run (tree, found/missing properties, attachment manifest)
+# Read-only dry run (tree, found/missing properties, file manifest)
+npx tsx scripts/hubspot-listing-dry-run.ts --object 0-970 --id 614298869294   # test Project "123 Test Project"
 npx tsx scripts/hubspot-listing-dry-run.ts --object 0-420 --id 566805651052
 npx tsx scripts/hubspot-listing-dry-run.ts --object 0-970 --list
 # Download private attachments (requires --out outside the repo)

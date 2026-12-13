@@ -1,14 +1,23 @@
 /**
- * Record attachments: HubSpot stores them on associated Notes (`hs_attachment_ids`), not on the record.
- * Traversal: /crm/v4/objects/{type}/{id}/associations/notes → /crm/v3/objects/notes/{id} →
- * /files/v3/files/{fileId} (metadata) → /files/v3/files/{fileId}/signed-url (private download).
+ * Files for a bundle, from two inputs:
+ * 1. Primary: HubSpot File properties on the records (Listing `floor_plan` + `brochure`, Project `brochure`);
+ *    the property value is the file id.
+ * 2. Secondary: Note attachments (`hs_attachment_ids`): /crm/v4/objects/{type}/{id}/associations/notes →
+ *    /crm/v3/objects/notes/{id}.
+ * Both resolve through /files/v3/files/{fileId} (metadata) → /files/v3/files/{fileId}/signed-url (private download).
  *
  * Signed URLs expire and work without auth: never log, return or persist them.
  */
 
 import { createHash } from 'node:crypto'
 import type { ListingBundle } from './bundle'
-import { classifyAttachment, mimeTypeForExtension, type Classification } from './classify'
+import {
+  classifyAttachment,
+  classifyFromProperty,
+  mimeTypeForExtension,
+  type Classification,
+  type FileProperty,
+} from './classify'
 import { hubspotGet } from './http'
 import { listAssociatedIds } from './associations'
 import { FILES_SCOPES } from './object-types'
@@ -115,15 +124,27 @@ export async function fetchFileMeta(fileId: string): Promise<HubSpotFileMeta> {
 // Bundle manifest
 // ---------------------------------------------------------------------------------------------
 
-export type AttachmentSource = {
+type SourceRecord = {
   objectTypeId: string
   recordId: string
   recordKind: PipelineRecord['kind']
   recordName: string | null
-  noteId: string
-  /** How many files the note carries (note text only classifies single-attachment notes). */
-  noteAttachmentCount: number
 }
+
+/**
+ * Where a file was found. File properties (`floor_plan`, `brochure`) are the primary input and
+ * Note attachments the secondary one.
+ */
+export type AttachmentSource =
+  | (SourceRecord & { source: 'property'; property: FileProperty })
+  | (SourceRecord & {
+      source: 'note'
+      noteId: string
+      /** How many files the note carries (note text only classifies single-attachment notes). */
+      noteAttachmentCount: number
+    })
+
+type PropertySource = Extract<AttachmentSource, { source: 'property' }>
 
 export type AttachmentManifestEntry = {
   fileId: string
@@ -131,7 +152,7 @@ export type AttachmentManifestEntry = {
   /** Implied by the extension; the download reports the served Content-Type. */
   mimeType: string | null
   classification: Classification
-  /** Every record + note that references this file (one file can sit on several notes). */
+  /** Every property and note that references this file, property sources first. */
   sources: AttachmentSource[]
 }
 
@@ -139,29 +160,52 @@ function bundleRecords(bundle: ListingBundle): PipelineRecord[] {
   return bundle.kind === 'development' ? [bundle.development, ...bundle.units] : [bundle.listing]
 }
 
+function sourceRecord(record: PipelineRecord): SourceRecord {
+  return { objectTypeId: record.objectTypeId, recordId: record.id, recordKind: record.kind, recordName: recordName(record) }
+}
+
+/** File ids set in the record's File properties (an empty property contributes nothing). */
+function filePropertyValues(record: PipelineRecord): { property: FileProperty; fileIds: string[] }[] {
+  if (record.kind === 'listing') {
+    return [
+      { property: 'floor_plan', fileIds: record.unit.floor_plan ?? [] },
+      { property: 'brochure', fileIds: record.unit.brochure ?? [] },
+    ]
+  }
+  return [{ property: 'brochure', fileIds: record.building.brochure ?? [] }]
+}
+
+function describeSource(source: AttachmentSource): string {
+  const where = `${source.recordKind} ${source.recordId}`
+  return source.source === 'property' ? `${source.property} property on ${where}` : `note ${source.noteId} on ${where}`
+}
+
 /**
- * All Note attachments across every record in the bundle (Development + units, or the one listing),
- * deduplicated by fileId, classified, in first-seen order.
+ * Every file in the bundle (Development + units, or the one listing): File property values first,
+ * then Note attachments. Deduplicated by fileId; when a file is both a property value and a note
+ * attachment, the property decides its classification. First-seen order.
  */
 export async function collectBundleAttachments(bundle: ListingBundle): Promise<AttachmentManifestEntry[]> {
   const sourcesByFile = new Map<string, AttachmentSource[]>()
   const noteTextsByFile = new Map<string, string[]>()
+  const addSource = (fileId: string, source: AttachmentSource): void => {
+    sourcesByFile.set(fileId, [...(sourcesByFile.get(fileId) ?? []), source])
+  }
 
   for (const record of bundleRecords(bundle)) {
+    for (const { property, fileIds } of filePropertyValues(record)) {
+      for (const fileId of fileIds) addSource(fileId, { ...sourceRecord(record), source: 'property', property })
+    }
     const noteIds = await listAssociatedIds(record.objectTypeId, record.id, 'notes')
     for (const noteId of noteIds) {
       const note = await fetchNote(noteId)
       for (const fileId of note.attachmentIds) {
-        const sources = sourcesByFile.get(fileId) ?? []
-        sources.push({
-          objectTypeId: record.objectTypeId,
-          recordId: record.id,
-          recordKind: record.kind,
-          recordName: recordName(record),
+        addSource(fileId, {
+          ...sourceRecord(record),
+          source: 'note',
           noteId,
           noteAttachmentCount: note.attachmentIds.length,
         })
-        sourcesByFile.set(fileId, sources)
         if (note.attachmentIds.length === 1 && note.bodyText) {
           noteTextsByFile.set(fileId, [...(noteTextsByFile.get(fileId) ?? []), note.bodyText])
         }
@@ -170,36 +214,57 @@ export async function collectBundleAttachments(bundle: ListingBundle): Promise<A
   }
 
   const entries: AttachmentManifestEntry[] = []
-  for (const [fileId, sources] of sourcesByFile) {
+  for (const [fileId, unorderedSources] of sourcesByFile) {
+    const propertySources = unorderedSources.filter((source): source is PropertySource => source.source === 'property')
+    const sources = [...propertySources, ...unorderedSources.filter((source) => source.source === 'note')]
+    const where = sources.map(describeSource).join(', ')
+
     let file: HubSpotFileMeta
     try {
       file = await fetchFileMeta(fileId)
     } catch (error) {
-      const where = sources.map((source) => `note ${source.noteId} on ${source.recordKind} ${source.recordId}`).join(', ')
       throw new Error(
-        `Attachment ${fileId} (${where}) could not be read: ${error instanceof Error ? error.message : String(error)}`,
+        `File ${fileId} (${where}) could not be read: ${error instanceof Error ? error.message : String(error)}`,
         { cause: error }
       )
     }
-    entries.push({
-      fileId,
-      file,
-      mimeType: mimeTypeForExtension(file.extension),
-      classification: classifyAttachment({
+
+    const properties = [...new Set(propertySources.map((source) => source.property))]
+    if (properties.length > 1) {
+      throw new Error(
+        `File ${fileId} "${file.name}" is set in several File properties (${where}). ` +
+          'A file can be the floor plan or the brochure, not both.'
+      )
+    }
+
+    let classification: Classification
+    if (properties.length === 1) {
+      try {
+        classification = classifyFromProperty(properties[0], {
+          fileName: file.name,
+          extension: file.extension,
+          hubspotType: file.hubspotType,
+        })
+      } catch (error) {
+        throw new Error(`${where}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+      }
+    } else {
+      classification = classifyAttachment({
         fileName: file.name,
         extension: file.extension,
         hubspotType: file.hubspotType,
         singleAttachmentNoteTexts: noteTextsByFile.get(fileId) ?? [],
-      }),
-      sources,
-    })
+      })
+    }
+
+    entries.push({ fileId, file, mimeType: mimeTypeForExtension(file.extension), classification, sources })
   }
   return entries
 }
 
 /**
- * Listings expected to carry a floor plan (every unit, or the standalone listing) that have no
- * attachment classified as floorplan. Phase 4 reports these in ai_sync_notes.
+ * Listings expected to carry a floor plan (every unit, or the standalone listing) with no floorplan file,
+ * counting both the floor_plan property and Note attachments. Phase 4 reports these in ai_sync_notes.
  */
 export function listingsWithoutFloorplan(bundle: ListingBundle, entries: AttachmentManifestEntry[]): string[] {
   const listings = bundle.kind === 'development' ? bundle.units : [bundle.listing]
