@@ -34,7 +34,7 @@ function NavLink({ href, className, children, onClick }: {
   )
 }
 
-export function Nav({ items, logoSrc = '/PorterGoldberg-Residential.webp' }: NavProps) {
+export function Nav({ items, logoSrc = '/images/logo/pgr-logo-2026-horizontal-white.svg' }: NavProps) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [hoveredItem, setHoveredItem] = useState<string | null>(null)
   const [expandedMobileItems, setExpandedMobileItems] = useState<string[]>([])
@@ -46,8 +46,8 @@ export function Nav({ items, logoSrc = '/PorterGoldberg-Residential.webp' }: Nav
           <Image
             src={logoSrc}
             alt="PorterGoldberg Residential"
-            width={340}
-            height={48}
+            width={550}
+            height={60}
             className="pg-logo-img"
             style={{ height: 'auto' }}
             priority

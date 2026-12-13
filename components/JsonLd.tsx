@@ -9,7 +9,7 @@ export function LocalBusinessJsonLd({ agents }: { agents?: Agent[] } = {}) {
     name: 'PorterGoldberg Residential',
     description: 'Boutique Chicago real estate expertise for buying, selling, and building homes. Samantha Porter & Lauren Goldberg at Jameson Sotheby\'s International Realty.',
     url: SITE_URL,
-    logo: `${SITE_URL}/PorterGoldberg-Residential.webp`,
+    logo: `${SITE_URL}/images/logo/pgr-logo-2026-horizontal-navy.png`,
     image: `${SITE_URL}/Lauren-and-Samantha-Oval.webp`,
     telephone: '+1-312-944-8900',
     email: EMAIL_INFO,
@@ -133,7 +133,7 @@ export function WebsiteJsonLd() {
       name: 'PorterGoldberg Residential',
       logo: {
         '@type': 'ImageObject',
-        url: `${SITE_URL}/PorterGoldberg-Residential.webp`,
+        url: `${SITE_URL}/images/logo/pgr-logo-2026-horizontal-navy.png`,
       },
     },
   }

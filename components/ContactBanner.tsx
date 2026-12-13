@@ -18,7 +18,7 @@ export function ContactBanner({
   href,
   title = 'Contact Us',
   cta = 'Send Message',
-  image = '/PorterGoldberg-Residential.webp',
+  image = '/images/logo/pgr-logo-2026-horizontal-white.svg',
   imageAlt = 'PorterGoldberg',
   openContactForm = false,
   contactMessage,
