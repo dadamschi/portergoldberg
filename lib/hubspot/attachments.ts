@@ -98,6 +98,8 @@ export type HubSpotFileMeta = {
   /** MD5 reported by HubSpot; Phase 3 can use it with fileId to dedupe Sanity uploads. */
   md5: string | null
   createdAt: string
+  /** ISO time of the last change to the file. `lib/ai/assets.ts` dedupes Sanity uploads on fileId@updatedAt. */
+  updatedAt: string
 }
 
 export async function fetchFileMeta(fileId: string): Promise<HubSpotFileMeta> {
@@ -117,6 +119,7 @@ export async function fetchFileMeta(fileId: string): Promise<HubSpotFileMeta> {
     path: optionalString(file, 'path', context),
     md5: optionalString(file, 'fileMd5', context),
     createdAt: expectString(file, 'createdAt', context),
+    updatedAt: expectString(file, 'updatedAt', context),
   }
 }
 
