@@ -1,11 +1,9 @@
 /**
- * Pure checks for lib/listing-sync (no HubSpot, Sanity or model calls; the Slack check uses a local HTTP server):
+ * Pure checks for lib/listing-sync (no HubSpot, Sanity or model calls):
  *   npx tsx scripts/pipeline/check-sync.ts
  */
 
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { pickDevelopmentCompany } from '../../lib/hubspot/companies'
 import type { ListingRecord } from '../../lib/hubspot/records'
 import { bearerMatches } from '../../lib/listing-sync/auth'
@@ -36,7 +34,6 @@ import {
   type PipelineState,
   type SyncDoc,
 } from '../../lib/listing-sync/transitions'
-import { sendSlackMessageStrict } from '../../lib/slack'
 
 let passed = 0
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -117,16 +114,16 @@ async function main(): Promise<void> {
     assert.throws(() => idempotencyKey(DEV, 'generate', 'yesterday'), /not a date/)
 
     const fresh = planSteps(null, key, 'generate')
-    assert.deepEqual(fresh, { resumed: false, alreadyComplete: false, done: [], todo: ['build', 'hubspot-fields', 'slack', 'hubspot-status'] })
+    assert.deepEqual(fresh, { resumed: false, alreadyComplete: false, done: [], todo: ['build', 'hubspot-fields', 'hubspot-status'] })
     const state: PipelineState = {
       key, transition: 'generate', runId: 'run-1', startedAt: '2026-12-13T20:00:01Z', completedAt: null, failed: null,
       steps: { build: { doneAt: '2026-12-13T20:01:00Z', output: '{}' }, 'hubspot-fields': { doneAt: '2026-12-13T20:01:01Z', output: '{}' } },
     }
     const resumed = planSteps(state, key, 'generate')
-    assert.deepEqual(resumed.todo, ['slack', 'hubspot-status'])
+    assert.deepEqual(resumed.todo, ['hubspot-status'])
     assert.equal(resumed.resumed, true)
-    assert.equal(planSteps(state, idempotencyKey(DEV, 'generate', '2026-12-13T21:00:00Z'), 'generate').todo.length, 4, 'an older key is ignored')
-    const complete = planSteps({ ...state, completedAt: 'x', steps: { ...state.steps, slack: { doneAt: 'x', output: '{}' }, 'hubspot-status': { doneAt: 'x', output: '{}' } } }, key, 'generate')
+    assert.equal(planSteps(state, idempotencyKey(DEV, 'generate', '2026-12-13T21:00:00Z'), 'generate').todo.length, 3, 'an older key is ignored')
+    const complete = planSteps({ ...state, completedAt: 'x', steps: { ...state.steps, 'hubspot-status': { doneAt: 'x', output: '{}' } } }, key, 'generate')
     assert.equal(complete.alreadyComplete, true)
   })
 
@@ -367,17 +364,15 @@ async function main(): Promise<void> {
     assert.throws(() => resolveSyncTarget({}), /refuses to write outside Vercel production/)
     assert.throws(() => resolveSyncTarget({ VERCEL_ENV: 'preview', LISTING_SYNC_DATASET: 'production' }), /refused outside Vercel production/)
     assert.throws(() => resolveSyncTarget({ LISTING_SYNC_DATASET: 'staging' }), /LISTING_SYNC_HUBSPOT/)
-    assert.throws(() => resolveSyncTarget({ LISTING_SYNC_DATASET: 'staging', LISTING_SYNC_HUBSPOT: 'write', LISTING_SYNC_SLACK: 'print' }), /approved record ids/)
-    assert.deepEqual(resolveSyncTarget({ LISTING_SYNC_DATASET: 'staging', LISTING_SYNC_HUBSPOT: 'print', LISTING_SYNC_SLACK: 'print' }), {
+    assert.throws(() => resolveSyncTarget({ LISTING_SYNC_DATASET: 'staging', LISTING_SYNC_HUBSPOT: 'write' }), /approved record ids/)
+    assert.deepEqual(resolveSyncTarget({ LISTING_SYNC_DATASET: 'staging', LISTING_SYNC_HUBSPOT: 'print' }), {
       environment: 'explicit-local',
       dataset: 'staging',
       hubspot: { mode: 'print', allow: null },
-      slack: 'print',
     })
     assert.throws(() => resolveSyncTarget({ VERCEL_ENV: 'production', NEXT_PUBLIC_SANITY_DATASET: 'production' }), /LISTING_SYNC_HUBSPOT_ALLOW_RECORDS/)
     const prod = resolveSyncTarget({ VERCEL_ENV: 'production', NEXT_PUBLIC_SANITY_DATASET: 'production', LISTING_SYNC_HUBSPOT_ALLOW_RECORDS: 'all' })
     assert.equal(prod.hubspot.mode, 'write')
-    assert.equal(prod.slack, 'send')
   })
 
   await check('companies: Primary wins, else the only one; several without a Primary throws', () => {
@@ -385,30 +380,6 @@ async function main(): Promise<void> {
     assert.deepEqual(pickDevelopmentCompany('1', [{ companyId: '57601024908', typeIds: [1236, 1299] }, { companyId: '2', typeIds: [1236] }]), { companyId: '57601024908', primary: true })
     assert.deepEqual(pickDevelopmentCompany('1', [{ companyId: '3', typeIds: [1236] }]), { companyId: '3', primary: false })
     assert.throws(() => pickDevelopmentCompany('1', [{ companyId: '2', typeIds: [1236] }, { companyId: '3', typeIds: [1236] }]), /none is marked Primary/)
-  })
-
-  await check('Slack strict send: throws without SLACK_WEBHOOK_URL or on a non-2xx answer', async () => {
-    let status = 500
-    const server = createServer((request, response) => {
-      request.resume()
-      response.writeHead(status, { 'Content-Type': 'text/plain' })
-      response.end(status === 200 ? 'ok' : 'invalid_payload')
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const { port } = server.address() as AddressInfo
-    const previous = process.env.SLACK_WEBHOOK_URL
-    try {
-      delete process.env.SLACK_WEBHOOK_URL
-      await assert.rejects(sendSlackMessageStrict({ text: 'x' }), /SLACK_WEBHOOK_URL is not set/)
-      process.env.SLACK_WEBHOOK_URL = `http://127.0.0.1:${port}/hook`
-      await assert.rejects(sendSlackMessageStrict({ text: 'x' }), /answered 500: invalid_payload/)
-      status = 200
-      await sendSlackMessageStrict({ text: 'x' })
-    } finally {
-      if (previous === undefined) delete process.env.SLACK_WEBHOOK_URL
-      else process.env.SLACK_WEBHOOK_URL = previous
-      server.close()
-    }
   })
 
   console.log(`\n${passed} checks passed`)

@@ -107,7 +107,7 @@ export function renderSyncErrorNotes(input: SyncErrorNoteInput): string {
   } else {
     lines.push(`Error: ${input.message}`)
   }
-  lines.push('', 'Nothing else on this record changed. The website team got a Slack alert with this run id.')
+  lines.push('', 'Nothing else on this record changed. The run id is also in the website logs.')
   return capNotes(lines.join('\n'))
 }
 
@@ -132,7 +132,7 @@ export function renderRemovedNote(at: Date, runId: string, reason: string): stri
 
 export type DraftedRecord = { hubspotId: string; objectTypeId: SyncObjectTypeId; documentId: string }
 
-/** Generate AI Draft, data fields (before Slack): the status flip comes last, separately. */
+/** Generate AI Draft, data fields: the status flip comes last, separately. */
 export function generateFieldUpdates(siteUrl: string, records: DraftedRecord[], notesByRecord: Record<string, string>, now: Date): RecordUpdate[] {
   return records.map((record) => {
     const notes = notesByRecord[record.hubspotId]
