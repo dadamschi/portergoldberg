@@ -1,128 +1,325 @@
-import { ContactBanner } from '@/components/ContactBanner'
+import Link from 'next/link'
+import { PROPERTY_FONT_VARIABLES } from '@/lib/property-fonts'
+import { addUtmParams } from '@/lib/utils/utm'
 import {
   PROJECT_TYPE_LABEL,
+  STATUS_LABEL,
   absoluteUrl,
   availabilityLabel,
+  bedroomsSummary,
   developmentNaming,
   formatDeliveryDate,
+  groupByResidenceType,
+  heroAddressParts,
+  interiorLevels,
+  joinAnd,
+  placeLine,
   propertyPath,
+  residenceType,
+  sentence,
+  sharedValue,
+  standaloneListingPath,
   summarizeUnits,
   toGalleryPhotos,
   toParagraphs,
+  unitPath,
+  type ResidenceGroup,
+  type ResidenceType,
 } from '@/lib/inventory'
-import type { DevelopmentPageData } from '@/types'
-import { BuildingFeatures } from './BuildingFeatures'
-import { DevelopmentHeader } from './DevelopmentHeader'
-import { ListingGallery } from './ListingGallery'
+import type { DevelopmentPageData, DevelopmentPageUnit, PropertyExtras } from '@/types'
 import { ListingJsonLd } from './ListingJsonLd'
 import { PropertyBreadcrumbs } from './PropertyBreadcrumbs'
-import { UnitAvailabilityTable } from './UnitAvailabilityTable'
+import { BrochureHero, BrochureNav, FeaturesGrid, GlanceBox, Narrative, type FeatureGroup, type HeroFact, type NavLink } from './brochure/BrochureParts'
+import { ContactBand, DeveloperBand, LocationBand } from './brochure/BrochureBands'
+import { CraftCarousel, type CraftItem } from './brochure/CraftCarousel'
+import { FloorPlanTabs } from './brochure/FloorPlanTabs'
+import { PhotoMosaic } from './brochure/PhotoMosaic'
+import { UnitButtons, type UnitButtonData } from './brochure/UnitButtons'
+import { hasPlanContent, toPlanUnit } from './brochure/plan-data'
 
-/** `/inventory/[slug]` for a development: the building and its residences. */
-export function DevelopmentDetail({ development }: { development: DevelopmentPageData }) {
-  const summary = summarizeUnits(development.units)
+type DevelopmentDetailProps = {
+  development: DevelopmentPageData
+  extras: PropertyExtras
+}
+
+const TYPE_INTRO: Record<ResidenceType, string> = {
+  Duplex: 'Living on two levels',
+  Simplex: 'Single-level living',
+  Penthouse: 'Top-floor living',
+}
+
+/** Derived bullets for a residence-type box: levels, roof deck, outdoor spaces. */
+function typeBullets(group: ResidenceGroup<DevelopmentPageUnit>): string[] {
+  const bullets: string[] = []
+  const levels = interiorLevels(group.units.flatMap((unit) => unit.levels ?? []))
+  if (group.type && levels.length > 0) bullets.push(`${TYPE_INTRO[group.type]}: ${joinAnd(levels)}`)
+  const outdoor = new Map<string, string>()
+  for (const unit of group.units) {
+    const value = unit.outdoorSpace?.trim()
+    if (value) outdoor.set(value.toLowerCase(), value)
+  }
+  const hasRoofDeck = group.units.some((unit) => unit.levels?.includes('Roof Deck'))
+  if (hasRoofDeck && ![...outdoor.keys()].some((value) => value.includes('roof'))) bullets.push('Roof deck')
+  bullets.push(...outdoor.values())
+  return bullets
+}
+
+function groupLine(group: ResidenceGroup<DevelopmentPageUnit>): string {
+  const numbers = group.units.map((unit) => unit.unitNumber)
+  const beds = sharedValue(group.units.map((unit) => unit.beds))
+  const baths = sharedValue(group.units.map((unit) => unit.baths))
+  return [
+    `Unit${numbers.length === 1 ? '' : 's'} ${joinAnd(numbers)}`,
+    beds ? `${beds} bed` : null,
+    baths ? `${baths} bath` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** `/inventory/[slug]` for a development, laid out like the property brochure site. */
+export function DevelopmentDetail({ development, extras }: DevelopmentDetailProps) {
+  const naming = developmentNaming(development)
+  const { title } = naming
   const path = propertyPath(development.slug)
+  const units = development.units
+  const summary = summarizeUnits(units)
   const paragraphs = toParagraphs(development.architectureNarrative)
-  const { title, nameIsAddress } = developmentNaming(development)
-  const photos = toGalleryPhotos([development.image, ...(development.photos ?? [])], title)
+  const photos = toGalleryPhotos(development.photos ?? [], title)
+  const projectLabel = development.projectType ? PROJECT_TYPE_LABEL[development.projectType] : null
+  const sharedBeds = sharedValue(units.map((unit) => unit.beds))
+  const beds = bedroomsSummary(units.map((unit) => unit.beds))
+  const parking = sharedValue(units.map((unit) => unit.parking))
+  const delivery = development.estimatedDeliveryDate ? formatDeliveryDate(development.estimatedDeliveryDate) : null
+  const groups = groupByResidenceType(units)
+  const types = groups.map((group) => group.type).filter((type): type is ResidenceType => type !== null)
+  const place = placeLine(development.neighborhood, development.city)
+
+  const heading =
+    naming.nameIsAddress && development.address
+      ? (heroAddressParts(development.address) ?? development.address)
+      : development.name
+  const heroPlace = naming.nameIsAddress ? place : [development.address, place].filter(Boolean).join(' | ')
+
+  const facts: HeroFact[] = []
+  if (summary.total > 0) facts.push({ value: String(summary.total), label: summary.total === 1 ? 'residence' : 'residences' })
+  if (beds) facts.push(beds)
+  if (parking) facts.push({ value: 'Parking', label: parking })
+  if (delivery) facts.push({ value: delivery, label: 'expected delivery' })
 
   const glance: [string, string][] = []
   const addGlance = (label: string, value: string | null | undefined) => {
     if (value) glance.push([label, value])
   }
-  addGlance('Address', nameIsAddress ? null : development.address)
-  addGlance('Neighborhood', development.neighborhood)
-  addGlance('Developer', development.developer)
-  addGlance('Construction', development.projectType ? PROJECT_TYPE_LABEL[development.projectType] : null)
   addGlance('Residences', summary.total > 0 ? String(summary.total) : null)
-  addGlance('Availability', availabilityLabel(summary))
-  addGlance('Bedrooms', summary.bedsRange)
-  addGlance('Priced From', summary.fromPrice)
-  addGlance(
-    'Estimated Delivery',
-    development.estimatedDeliveryDate ? formatDeliveryDate(development.estimatedDeliveryDate) : null
-  )
+  addGlance('Availability', summary.total > 0 ? availabilityLabel(summary) : null)
+  addGlance('Bedrooms', sharedBeds ? `${sharedBeds} in every home` : beds?.value)
+  addGlance('Residence types', types.length > 0 ? types.join(', ') : null)
+  addGlance('Parking', parking)
+  addGlance('Priced from', summary.fromPrice)
+  addGlance('Construction', projectLabel)
+  addGlance('Delivery', delivery)
+
+  const unitHref = (slug: string | null) => (slug ? unitPath(development.slug, slug) : null)
+  const planUnits = units
+    .filter(hasPlanContent)
+    .map((unit) => toPlanUnit(unit, { label: unit.unitNumber, title: `Unit ${unit.unitNumber}`, href: unitHref(unit.slug) }))
+  const unitButtons: UnitButtonData[] = units.map((unit) => ({
+    id: unit._id,
+    label: unit.unitNumber,
+    summary: [residenceType(unit), unit.beds ? `${unit.beds} bed` : null, unit.baths ? `${unit.baths} bath` : null]
+      .filter(Boolean)
+      .join(' · '),
+    statusType: unit.statusType,
+    statusLabel: STATUS_LABEL[unit.statusType],
+    href: unitHref(unit.slug),
+    hasPlan: hasPlanContent(unit),
+  }))
+
+  const featureGroups: FeatureGroup[] = [
+    { title: 'The Building', items: development.sharedAmenities ?? [] },
+    ...(development.finishPackages ?? []).map((pkg) => ({ title: pkg.title, items: pkg.items ?? [] })),
+  ].filter((group) => group.items.length > 0)
+
+  const craftItems: CraftItem[] = development.isHalcyonProject
+    ? [
+        ...extras.halcyonDevelopments.map((other) => {
+          const dimensions = other.image.asset.metadata?.dimensions
+          if (!dimensions) throw new Error(`Image ${other.image.asset._id} has no dimensions`)
+          const otherTitle = developmentNaming(other).title
+          return {
+            key: other._id,
+            src: other.image.asset.url,
+            width: dimensions.width,
+            height: dimensions.height,
+            alt: other.image.alt || `${otherTitle}, Halcyon Development`,
+            caption: [
+              [otherTitle, other.neighborhood].filter(Boolean).join(', '),
+              availabilityLabel(summarizeUnits(other.units)),
+            ].join(' · '),
+            href: propertyPath(other.slug),
+          }
+        }),
+        ...extras.halcyonListings.map((listing) => {
+          const dimensions = listing.image.asset.metadata?.dimensions
+          if (!dimensions) throw new Error(`Image ${listing.image.asset._id} has no dimensions`)
+          return {
+            key: listing._id,
+            src: listing.image.asset.url,
+            width: dimensions.width,
+            height: dimensions.height,
+            alt: listing.image.alt || `${listing.address}, Halcyon Development`,
+            caption: [[listing.address, listing.neighborhood].filter(Boolean).join(', '), STATUS_LABEL[listing.statusType]].join(
+              ' · '
+            ),
+            href: standaloneListingPath(listing),
+          }
+        }),
+      ]
+    : []
+
+  const brochureHref =
+    development.brochureFile?.asset?.url ??
+    (development.brochureUrl ? addUtmParams(development.brochureUrl, { campaign: 'development-brochure' }) : null)
+
+  const featuresId = featureGroups.length > 0 ? 'features' : 'gallery'
+  const links: NavLink[] = [
+    units.length > 0 ? { id: 'residences', label: 'Residences' } : null,
+    planUnits.length > 0 ? { id: 'plans', label: 'Floor Plans' } : null,
+    featureGroups.length > 0 || photos.length > 0 ? { id: featuresId, label: 'Features' } : null,
+    development.address ? { id: 'location', label: 'Location' } : null,
+    development.developer ? { id: 'developer', label: 'Developer' } : null,
+    { id: 'contact', label: 'Contact' },
+  ].filter((link): link is NavLink => link !== null)
 
   return (
-    <main className="pg-property">
+    <main className={`pg-bro ${PROPERTY_FONT_VARIABLES}`}>
       <ListingJsonLd
         kind="development"
         url={absoluteUrl(path)}
         development={development}
         summary={summary}
         description={development.seo?.description || paragraphs[0] || ''}
-        photos={photos}
+        photos={toGalleryPhotos([development.image, ...(development.photos ?? [])], title)}
       />
-      <DevelopmentHeader development={development} summary={summary} />
-
-      <div className="pg-property-container">
+      <BrochureNav title={title} links={links} />
+      <BrochureHero image={development.image} imageAlt={title} heading={heading} place={heroPlace} facts={facts} />
+      <div className="pg-bro-crumbs">
         <PropertyBreadcrumbs trail={[{ name: title, path }]} />
       </div>
 
-      <section
-        className={`pg-property-section pg-property-container pg-dev-overview${paragraphs.length === 0 ? ' pg-dev-overview--facts-only' : ''}`}
-      >
-        {paragraphs.length > 0 && (
-          <div className="pg-dev-overview-text">
-            <p className="pg-property-kicker">The Building</p>
-            <h2 className="pg-property-h2">Architecture &amp; Construction</h2>
-            <div className="pg-property-prose">
-              {paragraphs.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
-              ))}
-            </div>
-          </div>
-        )}
-        <aside className="pg-property-card">
-          <h2 className="pg-property-card-title">At a Glance</h2>
-          <dl className="pg-facts">
-            {glance.map(([label, value]) => (
-              <div key={label} className="pg-facts-row">
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </aside>
-      </section>
-
-      <section id="residences" className="pg-property-section pg-property-container">
-        <div className="pg-property-section-head">
+      <section className="pg-bro-band pg-bro-band--intro">
+        <div className={`pg-bro-wrap pg-bro-intro${paragraphs.length === 0 ? ' pg-bro-intro--single' : ''}`}>
           <div>
-            <p className="pg-property-kicker">Availability</p>
-            <h2 className="pg-property-h2">Residences</h2>
+            <h2>{[projectLabel ?? 'Residences', development.neighborhood].filter(Boolean).join(' in ')}</h2>
+            <GlanceBox title="AT A GLANCE" rows={glance} />
           </div>
-          <p className="pg-property-section-meta">{availabilityLabel(summary)}</p>
+          {paragraphs.length > 0 && <Narrative paragraphs={paragraphs} />}
         </div>
-        <UnitAvailabilityTable units={development.units} developmentSlug={development.slug} />
       </section>
 
-      {((development.sharedAmenities?.length ?? 0) > 0 || (development.finishPackages?.length ?? 0) > 0) && (
-        <section className="pg-property-band">
-          <div className="pg-property-section pg-property-container">
-            <p className="pg-property-kicker">Shared by every residence</p>
-            <h2 className="pg-property-h2">Amenities &amp; Finishes</h2>
-            <BuildingFeatures amenities={development.sharedAmenities} finishPackages={development.finishPackages} />
+      {units.length > 0 && (
+        <section className="pg-bro-band pg-bro-navy" id="residences">
+          <div className="pg-bro-wrap">
+            <h2>The Residences</h2>
+            <p className="pg-bro-lede">
+              {[
+                sharedBeds ? `Every home has ${sharedBeds} bedroom${sharedBeds === '1' ? '' : 's'}.` : null,
+                summary.total > 0 ? `${availabilityLabel(summary)}.` : null,
+                planUnits.length > 0 ? 'Choose a unit to open its floor plan.' : null,
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            </p>
+            {types.length > 0 && (
+              <div className={`pg-bro-types pg-bro-types--${groups.length}`}>
+                {groups.map((group) => {
+                  const bullets = typeBullets(group)
+                  const plural = group.units.length > 1 ? 's' : ''
+                  return (
+                    <div key={group.type ?? 'other'} className="pg-bro-type">
+                      <h3>{group.type ? `${group.type} Residence${plural}` : `Residence${plural}`}</h3>
+                      <div className="pg-bro-type-units">{groupLine(group)}</div>
+                      {bullets.length > 0 && (
+                        <ul>
+                          {bullets.map((bullet) => (
+                            <li key={bullet}>{bullet}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <UnitButtons units={unitButtons} mode="plans" />
           </div>
         </section>
       )}
 
-      {photos.length > 1 && (
-        <section className="pg-property-section pg-property-container">
-          <p className="pg-property-kicker">Gallery</p>
-          <h2 className="pg-property-h2">{title}</h2>
-          <ListingGallery photos={photos} variant="grid" label={`${title} photos`} />
+      {planUnits.length > 0 && (
+        <section className="pg-bro-band" id="plans">
+          <div className="pg-bro-wrap">
+            <h2>Floor Plans</h2>
+            <FloorPlanTabs units={planUnits} />
+          </div>
         </section>
       )}
 
-      <div className="pg-property-container">
-        <ContactBanner
-          title={`Interested in ${title}?`}
-          cta="Reach Out"
-          openContactForm
-          contactMessage={`I'm interested in ${title}.`}
-        />
-      </div>
+      {featureGroups.length > 0 && (
+        <section className="pg-bro-band pg-bro-card" id="features">
+          <div className="pg-bro-wrap">
+            <h2>Features &amp; Finishes</h2>
+            <FeaturesGrid groups={featureGroups} />
+          </div>
+        </section>
+      )}
+
+      {photos.length > 0 && (
+        <section className="pg-bro-band" id="gallery">
+          <div className="pg-bro-wrap">
+            <h2>Gallery</h2>
+            <p className="pg-bro-lede">{sentence(`Photos and renderings of ${title}`)} Final selections may vary by residence.</p>
+            <PhotoMosaic photos={photos} label={`${title} photos`} />
+          </div>
+        </section>
+      )}
+
+      {craftItems.length > 0 && (
+        <section className="pg-bro-band" id="craft">
+          <div className="pg-bro-wrap">
+            <CraftCarousel
+              items={craftItems}
+              heading={
+                <>
+                  <h2>Halcyon Craftsmanship</h2>
+                  <p className="pg-bro-lede">
+                    Buildings from Halcyon’s current and past projects across Chicago. {sentence(`None of these are ${title}`)}{' '}
+                    <Link href="/halcyon-development" className="pg-bro-goldlink">
+                      See all Halcyon developments
+                    </Link>
+                  </p>
+                </>
+              }
+            />
+          </div>
+        </section>
+      )}
+
+      {development.address && (
+        <LocationBand address={development.address} neighborhood={development.neighborhood} city={development.city} />
+      )}
+
+      {development.developer && (
+        <DeveloperBand developer={development.developer} halcyon={development.isHalcyonProject ? extras.halcyonPage : false} />
+      )}
+
+      <ContactBand
+        agents={extras.agents}
+        brochureHref={brochureHref}
+        inquiryMessage={`I'm interested in ${title}.`}
+        inquiryAddress={development.address ?? title}
+      />
     </main>
   )
 }

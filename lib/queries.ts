@@ -45,7 +45,39 @@ const developmentUnitsFragment = /* groq */ `
     beds,
     baths,
     sqft,
-    floor
+    floor,
+    "levels": array::unique(rooms[].level)
+  }
+`
+
+const publicRoomsFragment = /* groq */ `
+  // Room confidence is internal (Studio review only) and is never fetched for public pages.
+  rooms[] { _key, _type, name, level, dimensionsRaw, widthFeet, lengthFeet, approxSqft, features }
+`
+
+/**
+ * Full unit rows for the development page: everything the residences list and floor plan viewer show.
+ * Same join as `developmentUnitsFragment`.
+ */
+const developmentPageUnitsFragment = /* groq */ `
+  *[_type == "listing" && parentDevelopment._ref == ^._id] | order(unitNumber asc) {
+    _id,
+    unitNumber,
+    "slug": slug.current,
+    statusType,
+    status,
+    price,
+    beds,
+    baths,
+    sqft,
+    floor,
+    "levels": array::unique(rooms[].level),
+    parking,
+    outdoorSpace,
+    exposure,
+    "floorplanImage": floorplanImage { ${imageFragment} },
+    "floorplanFile": floorplanFile { ${fileFragment} },
+    ${publicRoomsFragment}
   }
 `
 
@@ -63,7 +95,7 @@ const developmentCardProjection = /* groq */ `
 `
 
 /** Shared building data. Units read it through `parentDevelopment->`, never from copies. */
-const developmentProjection = /* groq */ `
+const developmentFields = /* groq */ `
   _id,
   name,
   "slug": slug.current,
@@ -72,6 +104,7 @@ const developmentProjection = /* groq */ `
   neighborhood,
   city,
   developer,
+  isHalcyonProject,
   projectType,
   totalUnits,
   estimatedDeliveryDate,
@@ -82,8 +115,7 @@ const developmentProjection = /* groq */ `
   "photos": photos[] { ${galleryFragment} },
   "brochureFile": brochureFile { ${fileFragment} },
   brochureUrl,
-  seo { title, description },
-  "units": ${developmentUnitsFragment}
+  seo { title, description }
 `
 
 /** Unit or standalone listing fields. Never includes building copy. */
@@ -114,8 +146,7 @@ const listingPageProjection = /* groq */ `
   floor,
   "floorplanFile": floorplanFile { ${fileFragment} },
   "floorplanImage": floorplanImage { ${imageFragment} },
-  // Room confidence is internal (Studio review only) and is never fetched for public pages.
-  rooms[] { _key, _type, name, level, dimensionsRaw, widthFeet, lengthFeet, approxSqft, features },
+  ${publicRoomsFragment},
   "slug": slug.current,
   description,
   "photos": photos[] { ${galleryFragment} },
@@ -202,7 +233,7 @@ export const INVENTORY_PAGE_QUERY = defineQuery(/* groq */ `
     (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && listingType in ["sfh", "condo"]))
     && slug.current == $slug
   ] {
-    _type == "development" => { _type, _updatedAt, ${developmentProjection} },
+    _type == "development" => { _type, _updatedAt, ${developmentFields}, "units": ${developmentPageUnitsFragment} },
     _type == "listing" => { _type, ${listingPageProjection} }
   }
 `)
@@ -216,7 +247,7 @@ export const UNIT_PAGE_QUERY = defineQuery(/* groq */ `
     && parentDevelopment->slug.current == $slug
   ] {
     ${listingPageProjection},
-    "parentDevelopment": parentDevelopment->{ ${developmentProjection} }
+    "parentDevelopment": parentDevelopment->{ ${developmentFields}, "units": ${developmentUnitsFragment} }
   }
 `)
 
@@ -238,6 +269,49 @@ export const UNIT_PAGE_PARAMS_QUERY = defineQuery(/* groq */ `
     "unit": slug.current
   }
 `)
+
+/**
+ * Extras for the brochure-style property pages: the agents (contact band) and, for Halcyon buildings,
+ * other Halcyon work (craftsmanship carousel) and the halcyonPage blurb (developer band).
+ * `$excludeId` is the page's own development id (published id; never shown in its own carousel).
+ */
+export const PROPERTY_EXTRAS_QUERY = defineQuery(/* groq */ `{
+  "agents": *[_type == "agent"] | order(order asc) {
+    _id,
+    name,
+    phone,
+    email,
+    "photo": photo { ${imageFragment} }
+  },
+  "halcyonDevelopments": *[
+    _type == "development" && isHalcyonProject == true && _id != $excludeId
+    && defined(slug.current) && defined(image.asset)
+  ] | order(name asc) {
+    _id,
+    name,
+    address,
+    neighborhood,
+    city,
+    "slug": slug.current,
+    "image": image { ${imageFragment} },
+    "units": *[_type == "listing" && parentDevelopment._ref == ^._id] { statusType, price, beds }
+  },
+  "halcyonListings": *[
+    _type == "listing" && isHalcyonProject == true && !defined(parentDevelopment) && defined(image.asset)
+  ] | order(halcyonOrder asc) {
+    _id,
+    address,
+    neighborhood,
+    statusType,
+    listingType,
+    "slug": slug.current,
+    "image": image { ${imageFragment} }
+  },
+  "halcyonPage": *[_type == "halcyonPage"][0] {
+    "intro": aboutContent[style == "normal"][0...2] { "text": pt::text(@) }.text,
+    quote { text, attribution }
+  }
+}`)
 
 /** Read in the drafts perspective by /client/preview/[id]. Only property types, never private ids. */
 export const PREVIEW_TARGET_QUERY = defineQuery(/* groq */ `

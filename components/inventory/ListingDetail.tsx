@@ -1,93 +1,131 @@
 import Link from 'next/link'
-import { ContactBanner } from '@/components/ContactBanner'
+import { PROPERTY_FONT_VARIABLES } from '@/lib/property-fonts'
 import { addUtmParams } from '@/lib/utils/utm'
 import {
   LISTING_TYPE_LABEL,
+  STATUS_LABEL,
   absoluteUrl,
   availabilityLabel,
   developmentNaming,
+  formatPrice,
+  heroAddressParts,
+  listingFactRows,
+  placeLine,
   propertyPath,
+  residenceType,
   summarizeUnits,
   toGalleryPhotos,
   toParagraphs,
   unitPath,
 } from '@/lib/inventory'
-import type { StandaloneListingPageData, UnitPageData } from '@/types'
-import { BuildingFeatures } from './BuildingFeatures'
-import { FloorplanViewer } from './FloorplanViewer'
-import { ListingFacts } from './ListingFacts'
-import { ListingGallery } from './ListingGallery'
-import { ListingHeader } from './ListingHeader'
+import type { PropertyExtras, StandaloneListingPageData, UnitPageData } from '@/types'
 import { ListingJsonLd } from './ListingJsonLd'
 import { PropertyBreadcrumbs } from './PropertyBreadcrumbs'
-import { RoomsTable } from './RoomsTable'
-import { UnitAvailabilityTable } from './UnitAvailabilityTable'
+import { BrochureHero, BrochureNav, FeaturesGrid, GlanceBox, Narrative, type FeatureGroup, type HeroFact, type NavLink } from './brochure/BrochureParts'
+import { ContactBand } from './brochure/BrochureBands'
+import { PhotoMosaic } from './brochure/PhotoMosaic'
+import { PlanPanel } from './brochure/PlanPanel'
+import { UnitButtons, type UnitButtonData } from './brochure/UnitButtons'
+import { hasPlanContent, toPlanUnit } from './brochure/plan-data'
 
 type ListingDetailProps =
-  | { kind: 'unit'; unit: UnitPageData }
-  | { kind: 'standalone'; listing: StandaloneListingPageData }
+  | { kind: 'unit'; unit: UnitPageData; extras: PropertyExtras }
+  | { kind: 'standalone'; listing: StandaloneListingPageData; extras: PropertyExtras }
 
 /**
- * `/inventory/[slug]/[unit]` (a unit, with its building read through `parentDevelopment->`) and
- * `/inventory/[slug]` for a standalone SFH or condo.
+ * `/inventory/[slug]/[unit]` (a unit; its building is read through `parentDevelopment->`) and
+ * `/inventory/[slug]` for a standalone SFH or condo, in the same brochure layout as the development page.
  */
 export function ListingDetail(props: ListingDetailProps) {
   const listing = props.kind === 'unit' ? props.unit : props.listing
   const building = props.kind === 'unit' ? props.unit.parentDevelopment : null
-  // The building's display title: its address when the name is the address (the usual case).
-  const buildingNaming = building ? developmentNaming(building) : null
-  const buildingTitle = buildingNaming?.title ?? null
+  const buildingTitle = building ? developmentNaming(building).title : null
 
   const title = props.kind === 'unit' ? `Unit ${props.unit.unitNumber}` : props.listing.address
   const path =
-    props.kind === 'unit'
-      ? unitPath(props.unit.parentDevelopment.slug, props.unit.slug)
-      : propertyPath(props.listing.slug)
+    props.kind === 'unit' ? unitPath(props.unit.parentDevelopment.slug, props.unit.slug) : propertyPath(props.listing.slug)
   const trail =
-    props.kind === 'unit'
+    building && buildingTitle
       ? [
-          { name: developmentNaming(props.unit.parentDevelopment).title, path: propertyPath(props.unit.parentDevelopment.slug) },
+          { name: buildingTitle, path: propertyPath(building.slug) },
           { name: title, path },
         ]
       : [{ name: title, path }]
+  const navTitle = buildingTitle ? `${title} · ${buildingTitle}` : title
 
-  const eyebrow = building
-    ? [buildingTitle, building.neighborhood].filter(Boolean).join(' · ')
-    : [listing.neighborhood, listing.listingType ? LISTING_TYPE_LABEL[listing.listingType] : null]
-        .filter(Boolean)
-        .join(' · ')
-  const city = listing.city || building?.city
-  // When the building's title is its address the kicker already shows it, so no address line.
-  const addressLine = building
-    ? buildingNaming?.nameIsAddress
-      ? null
-      : [listing.address || building.address, city].filter(Boolean).join(', ')
-    : city ?? null
+  const heading =
+    props.kind === 'unit'
+      ? { number: title, street: buildingTitle ?? '' }
+      : (heroAddressParts(props.listing.address) ?? props.listing.address)
+  const place = placeLine(listing.neighborhood || building?.neighborhood, listing.city || building?.city)
 
-  const photos = toGalleryPhotos(
-    [listing.image, ...(listing.photos ?? []), building?.image, ...(building?.photos ?? [])],
-    building ? `${title}, ${buildingTitle}` : title
-  )
+  const unitPhotos = toGalleryPhotos([listing.image, ...(listing.photos ?? [])], building ? `${title}, ${buildingTitle}` : title)
+  const heroImage = listing.image ?? listing.photos?.[0] ?? building?.image
+  const galleryPhotos = toGalleryPhotos(listing.photos ?? [], building ? `${title}, ${buildingTitle}` : title)
   const paragraphs = toParagraphs(listing.description)
   const buildingParagraphs = toParagraphs(building?.architectureNarrative).slice(0, 2)
-  const rooms = listing.rooms ?? []
-  const hasFloorplan = Boolean(listing.floorplanImage?.asset || listing.floorplanFile?.asset)
+  const price = formatPrice(listing.price)
+
+  const facts: HeroFact[] = []
+  if (price) facts.push({ value: price, label: listing.statusType === 'sold' ? 'sold' : 'list price' })
+  if (listing.beds) facts.push({ value: listing.beds, label: listing.beds === '1' ? 'bedroom' : 'bedrooms' })
+  if (listing.baths) facts.push({ value: listing.baths, label: listing.baths === '1' ? 'bathroom' : 'bathrooms' })
+  if (listing.sqft) facts.push({ value: listing.sqft, label: 'interior' })
+
+  const planUnit = hasPlanContent(listing)
+    ? toPlanUnit(listing, { label: props.kind === 'unit' ? props.unit.unitNumber : title, title, href: null })
+    : null
+
+  const featureGroups: FeatureGroup[] = building
+    ? [
+        { title: 'The Building', items: building.sharedAmenities ?? [] },
+        ...(building.finishPackages ?? []).map((pkg) => ({ title: pkg.title, items: pkg.items ?? [] })),
+      ].filter((group) => group.items.length > 0)
+    : []
+
+  const siblings: UnitButtonData[] =
+    props.kind === 'unit'
+      ? props.unit.parentDevelopment.units.map((unit) => ({
+          id: unit._id,
+          label: unit.unitNumber,
+          summary: [residenceType(unit), unit.beds ? `${unit.beds} bed` : null, unit.baths ? `${unit.baths} bath` : null]
+            .filter(Boolean)
+            .join(' · '),
+          statusType: unit.statusType,
+          statusLabel: STATUS_LABEL[unit.statusType],
+          href: unit.slug ? unitPath(props.unit.parentDevelopment.slug, unit.slug) : null,
+          hasPlan: false,
+          current: unit._id === props.unit._id,
+        }))
+      : []
+
   const externalBrochure = listing.brochureUrl || building?.brochureUrl
   const brochureHref =
     building?.brochureFile?.asset?.url ??
     (externalBrochure ? addUtmParams(externalBrochure, { campaign: 'listing-brochure' }) : null)
   const inquiryAddress = building ? `${building.address ?? building.name} Unit ${listing.unitNumber}` : listing.address
-  const descriptionHeading = props.kind === 'unit' ? 'About this residence' : 'About this home'
+  const inquiryName = building ? `${title} at ${buildingTitle}` : listing.address
+
+  const links: NavLink[] = [
+    { id: 'overview', label: 'Overview' },
+    planUnit ? { id: 'plans', label: 'Floor Plan' } : null,
+    galleryPhotos.length > 0 ? { id: 'gallery', label: 'Gallery' } : null,
+    building ? { id: 'building', label: 'The Building' } : null,
+    siblings.length > 0 ? { id: 'residences', label: 'Residences' } : null,
+    { id: 'contact', label: 'Contact' },
+  ].filter((link): link is NavLink => link !== null)
+
+  const typeLabel = building ? null : listing.listingType ? LISTING_TYPE_LABEL[listing.listingType] : null
 
   return (
-    <main className="pg-property pg-property--listing">
+    <main className={`pg-bro ${PROPERTY_FONT_VARIABLES}`}>
       {props.kind === 'unit' ? (
         <ListingJsonLd
           kind="unit"
           url={absoluteUrl(path)}
           unit={props.unit}
           description={listing.seo?.description || paragraphs[0] || ''}
-          photos={photos}
+          photos={unitPhotos}
         />
       ) : (
         <ListingJsonLd
@@ -95,136 +133,86 @@ export function ListingDetail(props: ListingDetailProps) {
           url={absoluteUrl(path)}
           listing={props.listing}
           description={listing.seo?.description || paragraphs[0] || ''}
-          photos={photos}
+          photos={unitPhotos}
         />
       )}
-
-      <div className="pg-property-container">
+      <BrochureNav title={navTitle} links={links} />
+      <BrochureHero
+        image={heroImage}
+        imageAlt={building ? `${title}, ${buildingTitle}` : title}
+        heading={heading}
+        place={place}
+        facts={facts}
+        eyebrow={[listing.status || STATUS_LABEL[listing.statusType], typeLabel].filter(Boolean).join(' · ')}
+      />
+      <div className="pg-bro-crumbs">
         <PropertyBreadcrumbs trail={trail} />
-        <ListingGallery photos={photos} variant="hero" label={`${title} photos`} />
-        <ListingHeader
-          eyebrow={eyebrow || undefined}
-          title={title}
-          addressLine={addressLine}
-          statusType={listing.statusType}
-          status={listing.status}
-          price={listing.price}
-          beds={listing.beds}
-          baths={listing.baths}
-          sqft={listing.sqft}
-          inquiryMessage={`I'm interested in ${building ? `${title} at ${buildingTitle}` : listing.address}.`}
-          inquiryAddress={inquiryAddress}
-          brochureHref={brochureHref}
-        />
       </div>
 
-      <section
-        className={`pg-property-section pg-property-container pg-listing-body${paragraphs.length === 0 ? ' pg-listing-body--facts-only' : ''}`}
-      >
-        {paragraphs.length > 0 && (
-          <div className="pg-listing-body-main">
-            <h2 className="pg-property-h2">{descriptionHeading}</h2>
-            <div className="pg-property-prose">
-              {paragraphs.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
-              ))}
-            </div>
+      <section className="pg-bro-band pg-bro-band--intro" id="overview">
+        <div className={`pg-bro-wrap pg-bro-intro${paragraphs.length === 0 ? ' pg-bro-intro--single' : ''}`}>
+          <div>
+            <h2>{props.kind === 'unit' ? 'About This Residence' : 'About This Home'}</h2>
+            <GlanceBox title="PROPERTY DETAILS" rows={listingFactRows(listing)} />
           </div>
-        )}
-        <aside className="pg-property-card">
-          <h2 className="pg-property-card-title">Property Details</h2>
-          <ListingFacts
-            statusType={listing.statusType}
-            status={listing.status}
-            price={listing.price}
-            beds={listing.beds}
-            baths={listing.baths}
-            sqft={listing.sqft}
-            floor={listing.floor}
-            exposure={listing.exposure}
-            outdoorSpace={listing.outdoorSpace}
-            parking={listing.parking}
-            hoaMonthly={listing.hoaMonthly}
-            annualTaxes={listing.annualTaxes}
-            mlsNumber={listing.mlsNumber}
-          />
-        </aside>
+          {paragraphs.length > 0 && <Narrative paragraphs={paragraphs} />}
+        </div>
       </section>
 
-      {(hasFloorplan || rooms.length > 0) && (
-        <section id="floor-plan" className="pg-property-band">
-          <div
-            className={`pg-property-section pg-property-container pg-plan-grid${hasFloorplan && rooms.length > 0 ? '' : ' pg-plan-grid--single'}`}
-          >
-            {hasFloorplan && (
-              <div className="pg-plan-grid-plan">
-                <p className="pg-property-kicker">Layout</p>
-                <h2 className="pg-property-h2">Floor Plan</h2>
-                <FloorplanViewer
-                  floorplanImage={listing.floorplanImage}
-                  floorplanFile={listing.floorplanFile}
-                  title={`${title} floor plan`}
-                />
-              </div>
-            )}
-            {rooms.length > 0 && (
-              <div className="pg-plan-grid-rooms">
-                <p className="pg-property-kicker">By level</p>
-                <h2 className="pg-property-h2">Rooms &amp; Dimensions</h2>
-                <RoomsTable rooms={rooms} />
-              </div>
-            )}
+      {planUnit && (
+        <section className="pg-bro-band pg-bro-card" id="plans">
+          <div className="pg-bro-wrap">
+            <h2>Floor Plan</h2>
+            <PlanPanel unit={planUnit} />
           </div>
         </section>
       )}
 
-      {building && props.kind === 'unit' && (
-        <>
-          <section className="pg-property-section pg-property-container pg-unit-building">
-            <div className="pg-property-section-head">
-              <div>
-                <p className="pg-property-kicker">The Building</p>
-                <h2 className="pg-property-h2">{buildingTitle}</h2>
-              </div>
-              <Link href={propertyPath(building.slug)} className="pg-property-link">
-                View the building →
-              </Link>
-            </div>
+      {galleryPhotos.length > 0 && (
+        <section className="pg-bro-band" id="gallery">
+          <div className="pg-bro-wrap">
+            <h2>Gallery</h2>
+            <PhotoMosaic photos={galleryPhotos} label={`${title} photos`} />
+          </div>
+        </section>
+      )}
+
+      {building && buildingTitle && (
+        <section className="pg-bro-band pg-bro-card" id="building">
+          <div className="pg-bro-wrap">
+            <p className="pg-bro-kick pg-bro-kick--gold">THE BUILDING</p>
+            <h2>{buildingTitle}</h2>
             {buildingParagraphs.length > 0 && (
-              <div className="pg-property-prose pg-unit-building-prose">
+              <div className="pg-bro-building-copy">
                 {buildingParagraphs.map((paragraph) => (
                   <p key={paragraph}>{paragraph}</p>
                 ))}
               </div>
             )}
-            <BuildingFeatures amenities={building.sharedAmenities} finishPackages={building.finishPackages} />
-          </section>
-
-          <section className="pg-property-section pg-property-container">
-            <div className="pg-property-section-head">
-              <div>
-                <p className="pg-property-kicker">Availability</p>
-                <h2 className="pg-property-h2">All Residences</h2>
-              </div>
-              <p className="pg-property-section-meta">{availabilityLabel(summarizeUnits(building.units))}</p>
-            </div>
-            <UnitAvailabilityTable
-              units={building.units}
-              developmentSlug={building.slug}
-              currentUnitId={props.unit._id}
-            />
-          </section>
-        </>
+            {featureGroups.length > 0 && <FeaturesGrid groups={featureGroups} />}
+            <Link href={propertyPath(building.slug)} className="pg-bro-textlink">
+              View the building →
+            </Link>
+          </div>
+        </section>
       )}
 
-      <div className="pg-property-container">
-        <ContactBanner
-          title={`Interested in ${building ? `${title} at ${buildingTitle}` : listing.address}?`}
-          cta="Reach Out"
-          openContactForm
-          contactMessage={`I'm interested in ${building ? `${title} at ${buildingTitle}` : listing.address}.`}
-        />
-      </div>
+      {props.kind === 'unit' && siblings.length > 0 && (
+        <section className="pg-bro-band pg-bro-navy" id="residences">
+          <div className="pg-bro-wrap">
+            <h2>All Residences</h2>
+            <p className="pg-bro-lede">{availabilityLabel(summarizeUnits(props.unit.parentDevelopment.units))}.</p>
+            <UnitButtons units={siblings} mode="links" />
+          </div>
+        </section>
+      )}
+
+      <ContactBand
+        agents={props.extras.agents}
+        brochureHref={brochureHref}
+        inquiryMessage={`I'm interested in ${inquiryName}.`}
+        inquiryAddress={inquiryAddress}
+      />
     </main>
   )
 }

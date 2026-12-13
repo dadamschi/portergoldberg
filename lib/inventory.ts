@@ -14,7 +14,7 @@ import type {
   UnitSummary,
 } from '@/types'
 import { textToMoney } from '@/lib/utils/text'
-import { SITE_URL } from '@/lib/constants'
+import { BUSINESS_INFO, SITE_URL } from '@/lib/constants'
 
 // =============================================================================
 // PATHS
@@ -324,6 +324,163 @@ export function formatDeliveryDate(date: string): string {
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+// =============================================================================
+// BROCHURE PAGE HELPERS (pure)
+// =============================================================================
+
+export type ResidenceType = 'Duplex' | 'Simplex' | 'Penthouse'
+
+const RESIDENCE_TYPE_ORDER: readonly ResidenceType[] = ['Duplex', 'Simplex', 'Penthouse']
+
+type TypedUnit = { unitNumber: string; levels?: RoomLevel[] | null }
+
+/** Interior levels a unit spans (Roof Deck is outdoor space, never a level), in floor order. */
+export function interiorLevels(levels: RoomLevel[] | null | undefined): RoomLevel[] {
+  return ROOM_LEVEL_ORDER.filter((level) => level !== 'Roof Deck' && (levels ?? []).includes(level))
+}
+
+/**
+ * Residence type, derived because no field stores it yet: "PH" in the unit number is a Penthouse,
+ * otherwise 2+ interior levels (from the floor plan rooms) is a Duplex and 1 is a Simplex.
+ * Null when the unit has no rooms yet, so it can't be classified.
+ */
+export function residenceType(unit: TypedUnit): ResidenceType | null {
+  if (/ph/i.test(unit.unitNumber)) return 'Penthouse'
+  const levels = interiorLevels(unit.levels).length
+  if (levels >= 2) return 'Duplex'
+  if (levels === 1) return 'Simplex'
+  return null
+}
+
+export type ResidenceGroup<T extends TypedUnit> = { type: ResidenceType | null; units: T[] }
+
+/** Units grouped Duplex, Simplex, Penthouse, then any unclassified units. Empty groups are dropped. */
+export function groupByResidenceType<T extends TypedUnit>(units: T[]): ResidenceGroup<T>[] {
+  const types: (ResidenceType | null)[] = [...RESIDENCE_TYPE_ORDER, null]
+  return types
+    .map((type) => ({ type, units: units.filter((unit) => residenceType(unit) === type) }))
+    .filter((group) => group.units.length > 0)
+}
+
+/** The value every item shares (case and spacing ignored), or null when they differ or any is empty. */
+export function sharedValue(values: (string | null | undefined)[]): string | null {
+  const first = values[0]?.trim()
+  if (!first) return null
+  const key = first.toLowerCase().replace(/\s+/g, ' ')
+  return values.every((value) => value?.trim().toLowerCase().replace(/\s+/g, ' ') === key) ? first : null
+}
+
+/** "3" + "bedrooms in every home" when all match, "2–3" + "bedrooms" for a range, null without data. */
+export function bedroomsSummary(beds: (string | null | undefined)[]): { value: string; label: string } | null {
+  const shared = sharedValue(beds)
+  if (shared) return { value: shared, label: `bedroom${shared === '1' ? '' : 's'} in every home` }
+  const numbers = beds.map((value) => (value ? parseFloat(value) : NaN)).filter((value) => !Number.isNaN(value))
+  if (numbers.length === 0) return null
+  const min = Math.min(...numbers)
+  const max = Math.max(...numbers)
+  return { value: min === max ? String(min) : `${min}–${max}`, label: 'bedrooms' }
+}
+
+const DIRECTIONS: Record<string, string> = { n: 'North', s: 'South', e: 'East', w: 'West' }
+
+/** "2150 N. Seminary Ave." → { number: "2150", street: "North Seminary Ave." } for the hero; null when no house number. */
+export function heroAddressParts(address: string): { number: string; street: string } | null {
+  const match = /^\s*(\d[\d-]*[A-Za-z]?)\s+(.+?)\s*$/.exec(address)
+  if (!match) return null
+  const street = match[2]
+    .split(/\s+/)
+    .map((word) => DIRECTIONS[word.replace(/\.$/, '').toLowerCase()] ?? word)
+    .join(' ')
+  return { number: match[1], street }
+}
+
+/** "Lincoln Park | Chicago, IL". Every listing is in Illinois; no state or zip field exists. */
+export function placeLine(neighborhood: string | null | undefined, city: string | null | undefined): string {
+  return [neighborhood, city ? `${city}, ${BUSINESS_INFO.state}` : null].filter(Boolean).join(' | ')
+}
+
+export function googleMapsUrl(address: string, city: string | null | undefined): string {
+  const query = [address, city, BUSINESS_INFO.state].filter(Boolean).join(', ')
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+}
+
+/** `tel:` link and display form ("773-988-7898") for a US phone number. Throws on anything else. */
+export function phoneLink(phone: string): { href: string; display: string } {
+  const digits = phone.replace(/\D/g, '')
+  const local = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits
+  if (local.length !== 10) throw new Error(`Unexpected phone number "${phone}"`)
+  return { href: `tel:+1${local}`, display: `${local.slice(0, 3)}-${local.slice(3, 6)}-${local.slice(6)}` }
+}
+
+/** Ends a sentence without doubling a period an address already has ("2150 N. Seminary Ave."). */
+export function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`
+}
+
+/** ["1N", "1S"] → "1N & 1S"; ["2N", "2S", "3N"] → "2N, 2S & 3N". */
+export function joinAnd(items: string[]): string {
+  if (items.length <= 1) return items.join('')
+  return `${items.slice(0, -1).join(', ')} & ${items[items.length - 1]}`
+}
+
+type ListingFactsSource = {
+  statusType: ListingStatusType
+  status?: string | null
+  price?: string | null
+  beds?: string | null
+  baths?: string | null
+  sqft?: string | null
+  floor?: string | null
+  exposure?: string | null
+  outdoorSpace?: string | null
+  parking?: string | null
+  hoaMonthly?: number | null
+  annualTaxes?: number | null
+  mlsNumber?: string | null
+}
+
+/** Label/value rows for a unit or standalone listing. Only facts that are set. */
+export function listingFactRows(listing: ListingFactsSource): [string, string][] {
+  const rows: [string, string][] = []
+  const add = (label: string, value: string | null | undefined) => {
+    if (value) rows.push([label, value])
+  }
+  add('Price', formatPrice(listing.price))
+  add('Status', listing.status || STATUS_LABEL[listing.statusType])
+  add('Bedrooms', listing.beds)
+  add('Bathrooms', listing.baths)
+  add('Interior', listing.sqft)
+  add('Floor', listing.floor)
+  add('Exposure', listing.exposure)
+  add('Outdoor Space', listing.outdoorSpace)
+  add('Parking', listing.parking)
+  if (typeof listing.hoaMonthly === 'number') add('HOA', `${formatMoney(listing.hoaMonthly)} / month`)
+  if (typeof listing.annualTaxes === 'number') add('Property Taxes', `${formatMoney(listing.annualTaxes)} / year`)
+  add('MLS #', listing.mlsNumber)
+  return rows
+}
+
+/** Mosaic slot for each photo: rows of tall+wide, three small, landscape+small (6-column grid). */
+export type MosaicSlot = 'tall' | 'wide' | 'small' | 'landscape' | 'full'
+
+const MOSAIC_ROWS: MosaicSlot[][] = [
+  ['tall', 'wide'],
+  ['small', 'small', 'small'],
+  ['landscape', 'small'],
+]
+
+export function mosaicLayout(count: number): MosaicSlot[] {
+  const slots: MosaicSlot[] = []
+  for (let row = 0; slots.length < count; row++) {
+    const template = MOSAIC_ROWS[row % MOSAIC_ROWS.length]
+    const remaining = count - slots.length
+    if (remaining >= template.length) slots.push(...template)
+    else if (remaining === 1) slots.push('full')
+    else slots.push('wide', 'tall')
+  }
+  return slots
 }
 
 // =============================================================================
