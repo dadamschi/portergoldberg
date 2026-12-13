@@ -46,8 +46,8 @@ export function Nav({ items, logoSrc = '/images/logo/pgr-logo-2026-horizontal-wh
           <Image
             src={logoSrc}
             alt="PorterGoldberg Residential"
-            width={644}
-            height={70}
+            width={550}
+            height={60}
             className="pg-logo-img"
             style={{ height: 'auto' }}
             priority

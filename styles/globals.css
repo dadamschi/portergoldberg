@@ -291,9 +291,8 @@ body {
 }
 
 .pg-logo-img {
-  height: 48px;
-  width: auto;
-  object-fit: contain;
+  width: 550px;
+  height: auto;
 }
 
 .pg-nav-links {
