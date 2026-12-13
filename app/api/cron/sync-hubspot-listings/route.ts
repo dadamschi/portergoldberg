@@ -4,7 +4,7 @@ import { bearerMatches } from '@/lib/listing-sync/auth'
 import { runSyncFromRoute } from '@/lib/listing-sync/route-runner'
 
 /**
- * Vercel Schedules `sync-hubspot-listings` (vercel.json, every 10 minutes, POST). Runs the HubSpot
+ * Vercel Schedules `sync-hubspot-listings` (vercel.json, every 2 minutes, POST). Runs the HubSpot
  * website_status state machine. Contract: lib/listing-sync/AGENTS.md.
  */
 export const dynamic = 'force-dynamic'

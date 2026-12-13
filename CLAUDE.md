@@ -168,7 +168,7 @@ Developments, their units and standalone SFH/condo listings have pages at `/inve
 
 ### HubSpot Listing Sync
 
-A Vercel Schedule (`sync-hubspot-listings`, every 10 minutes, `vercel.json`) runs the HubSpot `website_status` state machine: Generate AI Draft → Draft Ready → Publish to Website → Published (price/status/MLS sync) → Unpublish, with Sync Error on failure. HubSpot is its only notification surface (`website_status` + `ai_sync_notes`); failed runs answer non-2xx so they show in the Vercel logs. Logic is in `lib/listing-sync/`; read `lib/listing-sync/AGENTS.md` first. CLI: `npx tsx scripts/pipeline/sync.ts` (staging only; HubSpot writes need `--allow-records`).
+A Vercel Schedule (`sync-hubspot-listings`, every 2 minutes, `vercel.json`) runs the HubSpot `website_status` state machine: Generate AI Draft → Draft Ready → Publish to Website → Published (price/status/MLS sync) → Unpublish, with Sync Error on failure. HubSpot is its only notification surface (`website_status` + `ai_sync_notes`); failed runs answer non-2xx so they show in the Vercel logs. Logic is in `lib/listing-sync/`; read `lib/listing-sync/AGENTS.md` first. CLI: `npx tsx scripts/pipeline/sync.ts` (staging only; HubSpot writes need `--allow-records`).
 
 ### Key Schema Fields
 
@@ -312,7 +312,7 @@ Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pa
 | `/api/hubspot/lists/[id]/contacts` | GET | Fetch contacts from specific HubSpot list |
 | `/api/review-links/generate` | POST | Review Links tool: create a review link and save it to HubSpot contacts (session required) |
 | `/api/generate-review-link` | POST | HubSpot workflow webhook for review links (requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET`) |
-| `/api/cron/sync-hubspot-listings` | POST | HubSpot → Sanity listing sync, run by the `sync-hubspot-listings` schedule every 10 min (requires `Authorization: Bearer $CRON_SECRET`; `maxDuration` 800) |
+| `/api/cron/sync-hubspot-listings` | POST | HubSpot → Sanity listing sync, run by the `sync-hubspot-listings` schedule every 2 min (requires `Authorization: Bearer $CRON_SECRET`; `maxDuration` 800) |
 | `/api/listing-sync/run` | POST | Manual listing sync run (session required). Empty body = full scan; `{ "recordId", "objectType": "0-970"\|"0-420" }` = one record |
 
 ## SEO & Schema Markup

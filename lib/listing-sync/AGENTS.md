@@ -8,7 +8,7 @@
   Downstream: Sanity `development`/`listing` docs, HubSpot write-back, `revalidatePath('/', 'layout')`.
 - HubSpot is the only notification surface (user decision): `website_status` (Draft Ready / Published /
   Sync Error) and `ai_sync_notes`. Add no other channel (chat, email, GitHub issues); failed runs end non-2xx.
-- Schedule: Vercel Schedules `sync-hubspot-listings` (`vercel.json`, `*/10`, path target, POST, `CRON_SECRET`).
+- Schedule: Vercel Schedules `sync-hubspot-listings` (`vercel.json`, `*/2`, path target, POST, `CRON_SECRET`). Runs can overlap: per-record locks make a later run skip a bundle that is still in progress.
 
 ## Non-Negotiable Invariants
 - Strict TypeScript, no `any`. Fail loudly: no `.catch(() => null)`. A failed record → `website_status` Sync Error,

@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "schedules": {
     "sync-hubspot-listings": {
-      "schedule": "*/10 * * * *",
+      "schedule": "*/2 * * * *",
       "path": "/api/cron/sync-hubspot-listings",
       "requestMethod": "POST"
     }
