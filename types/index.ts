@@ -118,6 +118,84 @@ export type SeoFields = {
   description?: string
 }
 
+// =============================================================================
+// PROPERTY PAGE TYPES (/inventory/[slug], /inventory/[slug]/[unit])
+// Shapes returned by the property queries in lib/queries.ts.
+// =============================================================================
+
+/** A room as the public pages fetch it: `confidence` is internal and never queried. */
+export type PublicRoom = Omit<Room, 'confidence'>
+
+/** One unit of a development, as listed in availability tables and cards. */
+export type UnitSummary = {
+  _id: string
+  unitNumber: string
+  /** Project as `"slug": slug.current`. Null until the sync sets it. */
+  slug: string | null
+  statusType: ListingStatusType
+  status?: string
+  price?: string
+  beds?: string
+  baths?: string
+  sqft?: string
+  floor?: string
+}
+
+/** A development card on /inventory and /halcyon-development. */
+export type DevelopmentCardData = {
+  _id: string
+  name: string
+  slug: string
+  address?: string
+  neighborhood?: string
+  city?: string
+  developer?: string
+  image?: SanityImage
+  brochureUrl?: string
+  units: UnitSummary[]
+}
+
+/** A development page. Its units come from the child listings, not from the development doc. */
+export type DevelopmentPageData = Omit<Development, 'slug'> & {
+  _type: 'development'
+  _updatedAt: string
+  slug: string
+  units: UnitSummary[]
+}
+
+/** A standalone SFH or condo page (a listing with no parentDevelopment). */
+export type StandaloneListingPageData = Omit<Listing, 'slug' | 'parentDevelopment' | 'rooms'> & {
+  _type: 'listing'
+  _updatedAt: string
+  slug: string
+  rooms?: PublicRoom[]
+}
+
+/** `/inventory/[slug]` is either a development or a standalone listing. */
+export type InventoryPageData = DevelopmentPageData | StandaloneListingPageData
+
+/** A unit page. Shared building data is read through `parentDevelopment->`. */
+export type UnitPageData = Omit<Listing, 'slug' | 'parentDevelopment' | 'unitNumber' | 'rooms'> & {
+  _updatedAt: string
+  slug: string
+  unitNumber: string
+  rooms?: PublicRoom[]
+  parentDevelopment: Omit<Development, 'slug'> & {
+    slug: string
+    units: UnitSummary[]
+  }
+}
+
+/** What the preview route needs to compute a page path (read in the drafts perspective). */
+export type PreviewTarget = {
+  _id: string
+  _type: 'development' | 'listing'
+  slug: string | null
+  listingType: ListingType | null
+  hasParent: boolean
+  parentSlug: string | null
+}
+
 export type ClosingHighlight = {
   _id: string
   address: string

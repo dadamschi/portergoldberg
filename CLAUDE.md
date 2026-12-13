@@ -51,7 +51,7 @@ npm run test:screenshots # Screenshot tests only
 npx playwright test tests/screenshots.spec.ts --grep "homepage" # Run single test
 
 # Utility Scripts
-npm run check:sitemap    # Verify sitemap.xml is up-to-date
+npm run check:sitemap    # Verify app/sitemap.ts lists every static route
 npx tsx scripts/<script-name>.ts  # Run TypeScript scripts directly (preferred)
 npx ts-node scripts/<script-name>.ts  # Alternative script runner
 
@@ -61,7 +61,7 @@ cd studio && npm run deploy
 
 ## Before Pushing
 
-- **Check `public/sitemap.xml`** - update if routes were added/removed/renamed
+- **Check `app/sitemap.ts`** - update if routes were added/removed/renamed (property pages are added from Sanity automatically)
 - **Check `public/llms.txt`** - update if site structure or content changed significantly
 - **Check breadcrumb schemas** - update if navigation structure changed (see SEO section below)
 
@@ -126,12 +126,13 @@ On-demand revalidation via `/api/revalidate` webhook from Sanity (requires `SANI
 
 `middleware.ts` runs on all routes and:
 
+- Gates the internal tools (`/client/*` except `/client/login`, `/internal/*`, and the internal APIs) with the shared-password session: pages redirect to `/client/login?next=...`, APIs return 401 (see Internal Tools Password)
 - Sets `x-url` and `x-pathname` headers for server components (used for 404 tracking)
-- Adds security headers (X-Content-Type-Options, X-Frame-Options, etc.)
+- Adds security headers (X-Content-Type-Options, X-Frame-Options, etc.), plus `Cache-Control: private, no-store` on protected routes
 
 ## Sanity
 
-**Project ID**: `mw8duas2` | **Dataset**: `production` | **API Version**: `2024-01-01`
+**Project ID**: `mw8duas2` | **Dataset**: `production` | **API Version**: `2026-02-01` (`lib/client.ts`; default perspective is `published`)
 
 Studio is standalone in `/studio` with separate `package.json`.
 
@@ -160,6 +161,10 @@ Two clients are available in `lib/client.ts`:
 
 - Create them only from Studio > Client Pages > "New client page" (sets the dotted `_id`). The global Create menu and Duplicate are disabled for this type (`studio/sanity.config.js`), because both would make a public random `_id`.
 - `scripts/migrate-client-pages-to-private-ids.ts` moves any root-ID client pages to dotted IDs (dry run by default, `--apply --backup <file>`).
+
+### Property Pages & Draft Preview
+
+Developments, their units and standalone SFH/condo listings have pages at `/inventory/<slug>` and `/inventory/<developmentSlug>/<unitSlug>`. HubSpot's `website_preview_url` is `/client/preview/<sanityId>`, which turns on Next draft mode behind the internal-tools session. Read `components/inventory/AGENTS.md` before working on these pages.
 
 ### Key Schema Fields
 
@@ -315,6 +320,8 @@ Pages use `BreadcrumbJsonLd` component from `components/JsonLd.tsx` for search e
 **Current implementations:**
 - `/buying` - Home → Buying a Home in Chicago
 - `/selling/our-process` - Home → Sell Your Home → Our Process
+- `/inventory/[slug]` (development or standalone listing) - Home → Inventory → {name} (`components/inventory/PropertyBreadcrumbs.tsx`)
+- `/inventory/[slug]/[unit]` - Home → Inventory → {Development} → Unit {n}
 
 **Example:**
 ```tsx

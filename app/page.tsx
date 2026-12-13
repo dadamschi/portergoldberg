@@ -29,14 +29,9 @@ type HomePageData = {
   agents: Agent[]
 }
 
+// No catch: on a Sanity error ISR keeps serving the last good page instead of caching an empty one.
 async function getHomePageData(): Promise<HomePageData> {
-  try {
-    const data = await client.fetch<HomePageData>(HOME_PAGE_QUERY)
-    return data
-  } catch (error) {
-    console.error('Failed to fetch from Sanity:', error)
-    return { settings: null, listings: [], closingHighlights: [], testimonials: [], agents: [] }
-  }
+  return client.fetch<HomePageData>(HOME_PAGE_QUERY)
 }
 
 type HomePageProps = {

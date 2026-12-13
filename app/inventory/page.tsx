@@ -3,13 +3,15 @@ import { ListingsGrid } from '@/components/ListingsGrid'
 import { client } from '@/lib/client'
 import { ALL_LISTINGS_QUERY } from '@/lib/queries'
 import { addUtmParams } from '@/lib/utils/utm'
-import { Listing } from "@/types"
+import type { DevelopmentCardData, Listing } from '@/types'
 import { ContentTemplate } from '@/components/contentTemplate'
 import { createMetadata } from '@/lib/metadata'
+import { summarizeUnits } from '@/lib/inventory'
 
 type InventoryData = {
   available: Listing[],
-  sold: Listing[]
+  sold: Listing[],
+  developments: DevelopmentCardData[]
 }
 
 export const metadata = createMetadata({
@@ -18,19 +20,15 @@ export const metadata = createMetadata({
     path: '/inventory',
   })
 
+// No catch: on a Sanity error ISR keeps serving the last good page instead of caching an empty one.
 async function getInventoryData(): Promise<InventoryData> {
-  try {
-    const data = await client.fetch<InventoryData>(ALL_LISTINGS_QUERY)
-    console.log('data', data)
-    return data
-  } catch (error) {
-    console.error('Failed to fetch from Sanity:', error)
-    return { available: [], sold: [] }
-  }
+  return client.fetch<InventoryData>(ALL_LISTINGS_QUERY)
 }
 
 export default async function InventoryPage() {
-  const { available, sold } = await getInventoryData()
+  const { available, sold, developments } = await getInventoryData()
+  // Sold-out developments drop off the inventory grid; the sold grid stays curated by soldOrder.
+  const currentDevelopments = developments.filter((development) => !summarizeUnits(development.units).soldOut)
   const title = 'Properties'
   const heroData = {
     heroHeadline: 'Explore our current listings and recently sold properties in Chicago',
@@ -43,7 +41,7 @@ export default async function InventoryPage() {
     >
         <div>
           <h2>Inventory</h2>
-          <ListingsGrid listings={available} maxItems={6} />
+          <ListingsGrid listings={available} developments={currentDevelopments} maxItems={6} />
         </div>
 
           <ContactBanner
