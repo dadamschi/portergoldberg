@@ -75,7 +75,7 @@ const FOOTER_HTML = `<table style="width: 100%; max-width: 600px; background-col
         <tr>
           <td style="vertical-align: middle; text-align: center; width: 50%;">
             <a href="https://www.portergoldberg.com" style="text-decoration: none; display: inline-block; vertical-align: middle;">
-              <img src="https://www.portergoldberg.com/images/email/pgr-2026-jameson-white-on-black.png" alt="PorterGoldberg Residential | Jameson Sotheby's International Realty" width="217" height="124" style="display: block; border: none;">
+              <img src="https://46095216.fs1.hubspotusercontent-na1.net/hubfs/46095216/Logos%20%2B%20Images/2026/PGR26%20Email%20Header%20-%20PGR%20Jameson%20White%20on%20Black.png" alt="PorterGoldberg Residential | Jameson Sotheby's International Realty" width="217" height="124" style="display: block; border: none;">
             </a>
           </td>
           <td style="vertical-align: middle; text-align: right; width: 50%;">
