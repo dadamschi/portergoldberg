@@ -1,0 +1,69 @@
+# lib/hubspot/ — HubSpot Listings & Developments read + attachment ingestion (Phase 2)
+
+## Purpose & Ownership
+- Reads HubSpot Listings (`0-420`) and Developments (object type set in `object-types.ts`), resolves a
+  parent Development + child unit Listings into one bundle, and pulls Note attachments as private files.
+- Upstream: HubSpot CRM v3/v4 and Files v3, private app token `HUBSPOT_API_KEY` (scopes: listings read, projects
+  read + schemas read, files read + files.ui_hidden.read). Developments = HubSpot Projects `0-970` (user decision).
+- HubSpot is the agents' only editing surface: property labels/descriptions are written for them.
+- Downstream: Phase 3 (`lib/ai/`) consumes bundles + downloaded files; Phase 4 (`app/api/cron/sync-hubspot-listings/`)
+  calls the fetch-by-`website_status` helpers. Write-back to HubSpot belongs to Phase 4, not here.
+- `lib/hubspot.ts` (contacts, lists, newsletters) is a separate legacy module. `@/lib/hubspot` must keep resolving
+  to it: never add `lib/hubspot/index.ts`. Import from this folder by file, e.g. `@/lib/hubspot/bundle`.
+
+## Non-Negotiable Invariants
+- Read-only: `http.ts` only sends GET, plus POST to `/crm/v3/objects/{type}/search`. No other verbs live here.
+- Strict TypeScript, no `any`. Every API response is validated in `parse.ts` helpers; shape drift throws.
+- Fail loudly: no `.catch(() => null)`, no `|| ''` defaults on API data, no fallback between object types.
+  A 403 names the missing scope. A 404 attachment, unknown dropdown value or non-numeric number throws.
+- Parent Development owns shared building data; a child Listing overrides unit fields only.
+- Publishing is driven by the Development's `website_status`. Units set to Internal Only are excluded, and
+  Packaging & Prep / Off-Market units are never published (`listingPublishEligibility`). Total units and units
+  available are computed from associated Listings (`computeDevelopmentUnitCounts`), never stored.
+- Signed file URLs expire and act as credentials: never log or persist them.
+- Classification is deterministic (`classify.ts`). Only `websiteUse: upload` (floorplan, photo, brochure) may be
+  uploaded; spec sheets are AI inputs only; `unclassified` is never used (record attachments include legal docs).
+- Property names, types and dropdown values come only from `listing-properties.ts` (user-approved design).
+  Built-ins in `BUILT_IN_PROPERTIES_REUSED` are read, never duplicated; `hs_pipeline*` stay with agents' tracking.
+- No Next.js-only APIs (`next/*`, `cookies()`, `revalidatePath`) so CLI scripts and route handlers both work.
+- Downstream rules kept here for reference: AI writes only to `drafts.<id>`; published sync patches structured fields only.
+
+## Key Files & Entry Points
+- `http.ts` — `hubspotGet`, `hubspotSearch`, `HubSpotApiError` (status, category, correlationId, scope hint).
+- `parse.ts` — boundary validators (`expectObject`, `expectString`, ...), `HubSpotResponseShapeError`.
+- `object-types.ts` — `LISTING_OBJECT`, `DEVELOPMENT_OBJECT` (the single place that sets the Development type),
+  scope hints, association type IDs.
+- `listing-properties.ts` — property catalog, dropdown unions (`WebsiteStatus`, `ListingStatus`, ...),
+  `BUILT_IN_PROPERTIES_REUSED`, `COMPUTED_NOT_STORED`, `buildPropertyCreatePayload`, `buildPropertyGroupPayload`.
+- `records.ts` — `getPropertyDefinitionNames`, `fetchListing`, `fetchDevelopment`, `listListings`, `listDevelopments`,
+  `searchListingsByWebsiteStatus`, `searchDevelopmentsByWebsiteStatus`.
+- `associations.ts` — `listAssociatedIds` (paginated v4).
+- `bundle.ts` — `resolveBundle({ objectType, recordId })` → `standalone` or `development` bundle;
+  `listingPublishEligibility`, `computeDevelopmentUnitCounts`.
+- `attachments.ts` — `collectBundleAttachments` (deduped by fileId), `listingsWithoutFloorplan`,
+  `downloadAttachment` (size + MD5 checked).
+- `classify.ts` — `classifyAttachment` → `floorplan | spec_sheet | photo | brochure | unclassified` + `websiteUse`.
+- CLIs (gitignored `scripts/`, force-add to track): `scripts/hubspot-listing-dry-run.ts`,
+  `scripts/hubspot-listing-properties.ts`.
+
+## Verification Checklist
+```bash
+npm run typecheck && npm run lint && npm run build
+# Read-only dry run (tree, found/missing properties, attachment manifest)
+npx tsx scripts/hubspot-listing-dry-run.ts --object 0-420 --id 566805651052
+npx tsx scripts/hubspot-listing-dry-run.ts --object 0-970 --list
+# Download private attachments (requires --out outside the repo)
+npx tsx scripts/hubspot-listing-dry-run.ts --object 0-420 --id <listingId> --download --out /tmp/hubspot-files
+# Print property payloads (no HubSpot writes); --check compares with existing definitions (GET only)
+npx tsx scripts/hubspot-listing-properties.ts --object all
+npx tsx scripts/hubspot-listing-properties.ts --object listings --check
+```
+- `--apply` on the properties script writes to HubSpot: run it only after the user explicitly approves.
+- Exit gate: dry run resolves a test Development with child units and downloads a private floor plan (PNG/JPG
+  or PDF), with zero HubSpot or Sanity writes.
+
+## Do Not Touch
+- `lib/hubspot.ts` behavior (contacts, lists, subscriptions, vendor fetch, bulk email).
+- Newsletter sync (`app/api/newsletters/`, `scripts/sync-newsletter-to-hubspot.ts`, newsletter templates).
+- HubSpot marketing lists, contact properties, published listing pages and `lib/queries.ts` behavior.
+- `studio/`, `types/index.ts`, `lib/ai/`, `components/` (owned by other phases).
