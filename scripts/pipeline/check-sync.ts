@@ -1,24 +1,35 @@
 /**
- * Pure checks for lib/listing-sync (no HubSpot, Sanity or model calls):
+ * Checks for lib/listing-sync with no HubSpot, Sanity or model calls: pure plans, and whole runs against the
+ * in-memory harness (scripts/pipeline/sync-test-harness.ts).
  *   npx tsx scripts/pipeline/check-sync.ts
  */
 
 import assert from 'node:assert/strict'
 import { pickDevelopmentCompany } from '../../lib/hubspot/companies'
-import type { ListingRecord } from '../../lib/hubspot/records'
+import type { DevelopmentRecord, ListingRecord } from '../../lib/hubspot/records'
 import { bearerMatches } from '../../lib/listing-sync/auth'
 import { resolveSyncTarget } from '../../lib/listing-sync/config'
-import { buildBatchRequests, checkBatchResponse, createHubSpotWriter, parseRecordAllowlist } from '../../lib/listing-sync/hubspot-writer'
+import { buildBatchRequests, checkBatchResponse, createHubSpotWriter, parseRecordAllowlist, type HubSpotWriter } from '../../lib/listing-sync/hubspot-writer'
+import { advanceSweep, generateBaseline, planSweep } from '../../lib/listing-sync/out-of-date'
 import {
   generateFieldUpdates,
+  MAX_OUT_OF_DATE_BLOCK_CHARS,
+  NO_AI_REWRITE_LINE,
   parseSiteUrl,
+  planOutOfDateWrite,
   publishFieldUpdates,
+  renderOutOfDateBlock,
   renderSyncErrorNotes,
+  splitOutOfDateBlock,
   SYNC_ERROR_HEADING,
+  withOutOfDateBlock,
 } from '../../lib/listing-sync/payloads'
+import { SimulatedCrashError } from '../../lib/listing-sync/run'
+import { fingerprintId, writeBaseline } from '../../lib/listing-sync/state'
 import {
   diffListingFields,
   idempotencyKey,
+  incrementalTouchesLivePages,
   isEmptyIncrementalPlan,
   listingTarget,
   planDevelopmentPublish,
@@ -34,6 +45,21 @@ import {
   type PipelineState,
   type SyncDoc,
 } from '../../lib/listing-sync/transitions'
+import {
+  AI_NOTES,
+  DEV_DOC,
+  DEV_ID,
+  developmentBundle,
+  developmentRecord,
+  harness,
+  runOnce,
+  sanityDoc,
+  UNIT_A,
+  UNIT_B,
+  unitRecord,
+  writesTo,
+  type Harness,
+} from './sync-test-harness'
 
 let passed = 0
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -81,7 +107,8 @@ function listing(overrides: { website_status?: ListingRecord['sync']['website_st
     },
     sync: {
       website_status: overrides.website_status === undefined ? 'published' : overrides.website_status,
-      sanity_id: null, website_preview_url: null, live_website_url: null, photo_gallery_url: null, revision_notes: null, ai_sync_notes: null, last_synced_at: null,
+      sanity_id: null, website_preview_url: null, live_website_url: null, photo_gallery_url: null, revision_notes: null, ai_sync_notes: null,
+      website_out_of_date: null, last_synced_at: null,
     },
     unit: {
       listing_type: 'development_unit', unit_number: '1N', mls_number: overrides.mls ?? null, hoa_monthly: null, annual_taxes: null, parking: null,
@@ -98,7 +125,9 @@ async function main(): Promise<void> {
     assert.equal(transitionFor('publish_to_website'), 'publish')
     assert.equal(transitionFor('unpublish'), 'unpublish')
     assert.equal(transitionFor('published'), 'incremental')
-    for (const idle of ['internal_only', 'draft_ready', 'sync_error', null] as const) assert.equal(transitionFor(idle), null)
+    assert.equal(transitionFor('draft_ready'), 'incremental', 'Draft Ready drivers get structured fields and the out-of-date check')
+    for (const idle of ['internal_only', 'sync_error', null] as const) assert.equal(transitionFor(idle), null)
+    assert.deepEqual([...TRANSITION_STEPS.generate], ['build', 'baseline', 'hubspot-fields', 'hubspot-status'], 'the baseline is stored before the status flip')
     assert.ok(TRANSITION_PRIORITY.unpublish < TRANSITION_PRIORITY.publish && TRANSITION_PRIORITY.publish < TRANSITION_PRIORITY.incremental)
     assert.ok(TRANSITION_PRIORITY.incremental < TRANSITION_PRIORITY.generate, 'the one AI bundle runs after the quick work')
     for (const steps of Object.values(TRANSITION_STEPS)) assert.equal(steps[steps.length - 1], 'hubspot-status')
@@ -114,15 +143,19 @@ async function main(): Promise<void> {
     assert.throws(() => idempotencyKey(DEV, 'generate', 'yesterday'), /not a date/)
 
     const fresh = planSteps(null, key, 'generate')
-    assert.deepEqual(fresh, { resumed: false, alreadyComplete: false, done: [], todo: ['build', 'hubspot-fields', 'hubspot-status'] })
+    assert.deepEqual(fresh, { resumed: false, alreadyComplete: false, done: [], todo: ['build', 'baseline', 'hubspot-fields', 'hubspot-status'] })
     const state: PipelineState = {
       key, transition: 'generate', runId: 'run-1', startedAt: '2026-12-13T20:00:01Z', completedAt: null, failed: null,
-      steps: { build: { doneAt: '2026-12-13T20:01:00Z', output: '{}' }, 'hubspot-fields': { doneAt: '2026-12-13T20:01:01Z', output: '{}' } },
+      steps: {
+        build: { doneAt: '2026-12-13T20:01:00Z', output: '{}' },
+        baseline: { doneAt: '2026-12-13T20:01:00Z', output: '{}' },
+        'hubspot-fields': { doneAt: '2026-12-13T20:01:01Z', output: '{}' },
+      },
     }
     const resumed = planSteps(state, key, 'generate')
     assert.deepEqual(resumed.todo, ['hubspot-status'])
     assert.equal(resumed.resumed, true)
-    assert.equal(planSteps(state, idempotencyKey(DEV, 'generate', '2026-12-13T21:00:00Z'), 'generate').todo.length, 3, 'an older key is ignored')
+    assert.equal(planSteps(state, idempotencyKey(DEV, 'generate', '2026-12-13T21:00:00Z'), 'generate').todo.length, 4, 'an older key is ignored')
     const complete = planSteps({ ...state, completedAt: 'x', steps: { ...state.steps, 'hubspot-status': { doneAt: 'x', output: '{}' } } }, key, 'generate')
     assert.equal(complete.alreadyComplete, true)
   })
@@ -253,7 +286,7 @@ async function main(): Promise<void> {
     assert.deepEqual(plan.removed.map((r) => r.role), ['unit', 'development'])
   })
 
-  await check('incremental: no change → empty plan (ends the hs_lastmodifieddate loop); price → published + draft patches only', () => {
+  await check('incremental: no change → empty plan (ends the hs_lastmodifieddate loop); price → every existing doc; last_synced_at only for live changes', () => {
     const live = doc('listing-hs-910000011')
     const devLive = doc(DEV)
     const same = planIncremental({
@@ -273,9 +306,11 @@ async function main(): Promise<void> {
     assert.deepEqual(priced.patches.map((p) => [p.id, p.rev, p.operations.set]), [
       ['listing-hs-910000011', 'rev-listing-hs-910000011', { price: '1995000' }],
       ['drafts.listing-hs-910000011', 'rev-drafts.listing-hs-910000011', { price: '1995000' }],
+      ['drafts.listing-hs-910000012', 'rev-drafts.listing-hs-910000012', { price: '1' }],
     ])
-    assert.deepEqual(priced.changedRecords, ['910000001', '910000011'])
+    assert.deepEqual(priced.changedRecords, ['910000001', '910000011'], 'a draft-only change writes nothing to HubSpot')
     assert.equal(priced.unpublish.length, 0)
+    assert.equal(incrementalTouchesLivePages(priced), true)
 
     const offMarket = planIncremental({
       development: { hubspotId: '910000001', documentId: DEV, pair: { draft: null, published: devLive }, unitsAvailable: 2 },
@@ -283,6 +318,33 @@ async function main(): Promise<void> {
     })
     assert.deepEqual(offMarket.unpublish.map((a) => a.actionType), ['sanity.action.document.unpublish'])
     assert.deepEqual(offMarket.patches.map((p) => [p.id, p.operations.set]), [[DEV, { unitsAvailable: 2 }]])
+  })
+
+  await check('incremental on drafts: Draft Ready drafts patched (no live change, no revalidate); draft-only problems and exclusions skipped', () => {
+    const drafts = planIncremental({
+      development: { hubspotId: '910000001', documentId: DEV, pair: { draft: doc(`drafts.${DEV}`), published: null }, unitsAvailable: 1 },
+      listings: [
+        { hubspotId: '910000011', label: 'Unit 1N', documentId: 'listing-hs-910000011', pair: { draft: doc('drafts.listing-hs-910000011'), published: null }, target: publishable('1995000', 'underContract', 'MLS1') },
+        { hubspotId: '910000012', label: 'Unit 1S', documentId: 'listing-hs-910000012', pair: { draft: doc('drafts.listing-hs-910000012'), published: null }, target: { kind: 'problem', problem: 'Unit 1S: Website Listing Status is empty.' } },
+        { hubspotId: '910000013', label: 'Unit 2N', documentId: 'listing-hs-910000013', pair: { draft: doc('drafts.listing-hs-910000013'), published: null }, target: { kind: 'remove', reason: 'Off-Market', internalOnly: false } },
+        { hubspotId: '910000014', label: 'Unit 2S (no draft)', documentId: 'listing-hs-910000014', pair: { draft: null, published: null }, target: publishable('5') },
+      ],
+    })
+    assert.deepEqual(drafts.problems, [], 'a draft-only problem does not fail the sync (Publish checks it again)')
+    assert.deepEqual(drafts.skippedDrafts, ['Unit 1S: Website Listing Status is empty. (draft not updated)'])
+    assert.deepEqual(drafts.patches.map((p) => [p.id, p.operations.set]), [
+      ['drafts.listing-hs-910000011', { price: '1995000', statusType: 'underContract', mlsNumber: 'MLS1' }],
+      [`drafts.${DEV}`, { unitsAvailable: 1 }],
+    ])
+    assert.deepEqual(drafts.unpublish, [], 'a draft-only unit is not on the site')
+    assert.deepEqual(drafts.changedRecords, [])
+    assert.equal(incrementalTouchesLivePages(drafts), false)
+
+    const liveProblem = planIncremental({
+      development: null,
+      listings: [{ hubspotId: '910000011', label: 'Unit 1N', documentId: 'listing-hs-910000011', pair: { draft: doc('drafts.listing-hs-910000011'), published: doc('listing-hs-910000011') }, target: { kind: 'problem', problem: 'Unit 1N: bad price' } }],
+    })
+    assert.deepEqual(liveProblem.problems, ['Unit 1N: bad price'], 'a live doc that cannot be updated is still a Sync Error')
   })
 
   await check('cron secret: timing-safe Bearer compare', () => {
@@ -344,13 +406,25 @@ async function main(): Promise<void> {
     assert.throws(() => parseSiteUrl('www.portergoldberg.com'), /not a URL/)
     assert.throws(() => parseSiteUrl('https://www.portergoldberg.com/inventory'), /bare origin/)
     assert.equal(parseSiteUrl('http://localhost:3000/'), 'http://localhost:3000')
-    const [update] = generateFieldUpdates('http://localhost:3000', [{ hubspotId: '910000001', objectTypeId: '0-970', documentId: DEV }], { '910000001': 'notes' }, new Date('2026-12-13T20:00:00Z'))
+    const [update, unitUpdate] = generateFieldUpdates(
+      'http://localhost:3000',
+      [{ hubspotId: '910000001', objectTypeId: '0-970', documentId: DEV }, { hubspotId: '910000011', objectTypeId: '0-420', documentId: 'listing-hs-910000011' }],
+      { '910000001': 'notes', '910000011': 'unit notes' },
+      new Date('2026-12-13T20:00:00Z'),
+      { objectTypeId: '0-970', hubspotId: '910000001' }
+    )
     assert.deepEqual(update.properties, {
       sanity_id: DEV,
       website_preview_url: `http://localhost:3000/client/preview/${DEV}`,
       ai_sync_notes: 'notes',
       last_synced_at: '2026-12-13T20:00:00.000Z',
+      website_out_of_date: 'false',
     })
+    assert.equal(unitUpdate.properties.website_out_of_date, undefined, 'the flag lives on the driver only')
+    assert.throws(
+      () => generateFieldUpdates('http://localhost:3000', [], {}, new Date('2026-12-13T20:00:00Z'), { objectTypeId: '0-970', hubspotId: '910000001' }),
+      /do not include the driver/
+    )
     const notes = renderSyncErrorNotes({ at: new Date('2026-12-13T20:00:00Z'), runId: 'run-x', transition: 'publish', step: 'publish', message: 'm', problems: Array.from({ length: 300 }, (_, i) => `problem ${i} `.repeat(4)) })
     assert.ok(notes.startsWith(SYNC_ERROR_HEADING))
     assert.ok(notes.length <= 4000)
@@ -382,7 +456,368 @@ async function main(): Promise<void> {
     assert.throws(() => pickDevelopmentCompany('1', [{ companyId: '2', typeIds: [1236] }, { companyId: '3', typeIds: [1236] }]), /none is marked Primary/)
   })
 
+  await outOfDateChecks()
+
   console.log(`\n${passed} checks passed`)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Website Out of Date (pure parts, then whole runs against the in-memory harness)
+// ---------------------------------------------------------------------------------------------
+
+const CHECKED_AT = new Date('2026-12-13T21:40:00Z')
+const BEDROOMS_BLOCK = 'Website out of date (checked 2026-12-13 21:40 UTC):\n- Bedrooms (#1N): 2 → 3\nGenerate AI Draft will redo: Unit #1N description.'
+const RECORD = { kind: 'record', objectType: '0-970', recordId: DEV_ID } as const
+const SCAN = { kind: 'scan' } as const
+
+/** A Draft Ready building whose drafts match HubSpot, with a Generate baseline of the current records. */
+async function draftReadyBuilding(options: { baseline: boolean; flag?: boolean | null; notes?: string | null } = { baseline: true }): Promise<Harness> {
+  const h = harness()
+  const bundle = developmentBundle(developmentRecord({ notes: options.notes === undefined ? AI_NOTES : options.notes, flag: options.flag ?? false }), [
+    unitRecord(UNIT_A, '1N'),
+    unitRecord(UNIT_B, '1S'),
+  ])
+  h.hubspot.add(bundle)
+  h.sanity.put(sanityDoc(`drafts.${DEV_DOC}`, {}))
+  h.sanity.put(sanityDoc(`drafts.listing-hs-${UNIT_A}`, { unitNumber: '1N' }))
+  h.sanity.put(sanityDoc(`drafts.listing-hs-${UNIT_B}`, { unitNumber: '1S' }))
+  if (options.baseline) {
+    await writeBaseline(
+      h.sanity,
+      DEV_DOC,
+      generateBaseline({
+        driver: `0-970/${DEV_ID}`,
+        fingerprint: h.fingerprints.fingerprintBundle({ bundle, attachments: [] }),
+        inputLoadedAt: '2026-12-13T20:00:00.000Z',
+        key: `${DEV_DOC}:generate:2026-12-13T19:59:00.000Z`,
+        runId: 'run-generate',
+      })
+    )
+  }
+  h.hubspot.work = [{ driver: { objectTypeId: '0-970', id: DEV_ID }, reason: 'changed', status: null, via: `unit Listing ${UNIT_A} changed` }]
+  return h
+}
+
+function unitOf(h: Harness, id: string): ListingRecord {
+  const unit = h.hubspot.records().find((record): record is ListingRecord => record.kind === 'listing' && record.id === id)
+  if (!unit) throw new Error(`no unit ${id}`)
+  return unit
+}
+
+function devOf(h: Harness, id: string = DEV_ID): DevelopmentRecord {
+  const dev = h.hubspot.records().find((record): record is DevelopmentRecord => record.kind === 'development' && record.id === id)
+  if (!dev) throw new Error(`no development ${id}`)
+  return dev
+}
+
+function storedBaseline(h: Harness, docId: string = DEV_DOC): NonNullable<ReturnType<Harness['sanity']['get']>> {
+  const doc = h.sanity.get(fingerprintId(docId))
+  if (!doc) throw new Error(`no ${fingerprintId(docId)}`)
+  return doc
+}
+
+function lastCheckOf(h: Harness): { result: string; changed: number; full: boolean } {
+  const json = storedBaseline(h).lastCheckJson
+  if (typeof json !== 'string') throw new Error('no lastCheckJson')
+  return JSON.parse(json)
+}
+
+function allProperties(writer: HubSpotWriter): string[] {
+  return writer.requests.flatMap(({ request }) => request.body.inputs.flatMap((input) => Object.keys(input.properties)))
+}
+
+async function outOfDateChecks(): Promise<void> {
+  await check('out-of-date block: format, flattened values, caps, 4,000-character notes', () => {
+    const block = renderOutOfDateBlock({ changed: [{ label: 'Bedrooms (#1N)', before: '2', after: '3' }], aiRedo: ['Unit #1N description'] }, CHECKED_AT)
+    assert.equal(block, BEDROOMS_BLOCK)
+    const facts = renderOutOfDateBlock({ changed: [{ label: 'Monthly HOA (#1N)', before: null, after: '450' }], aiRedo: [] }, CHECKED_AT).split('\n')
+    assert.deepEqual(facts.slice(1), ['- Monthly HOA (#1N): (empty) → 450', NO_AI_REWRITE_LINE])
+    const multiline = renderOutOfDateBlock({ changed: [{ label: 'Revision Notes', before: null, after: `Line one\n\nLine two ${'x'.repeat(200)}` }], aiRedo: ['Building description'] }, CHECKED_AT)
+    assert.equal(multiline.includes('\n\n'), false, 'a value never adds a blank line (the block ends at the first one)')
+    assert.match(multiline, /- Revision Notes: \(empty\) → Line one Line two x+…\n/)
+    const many = renderOutOfDateBlock(
+      { changed: Array.from({ length: 200 }, (_, i) => ({ label: `Field ${i}`, before: 'a', after: 'b' })), aiRedo: Array.from({ length: 60 }, (_, i) => `Unit #${i} description`) },
+      CHECKED_AT
+    )
+    assert.ok(many.length <= MAX_OUT_OF_DATE_BLOCK_CHARS, `${many.length} characters`)
+    assert.match(many, /\n- … and \d+ more changes\nGenerate AI Draft will redo: Unit #0 description, .* and \d+ more\.$/)
+    assert.throws(() => renderOutOfDateBlock({ changed: [], aiRedo: [] }, CHECKED_AT), /at least one change/)
+
+    const notes = withOutOfDateBlock(block, AI_NOTES)
+    assert.equal(notes, `${block}\n\n${AI_NOTES}`, 'block on top, the rest intact')
+    assert.deepEqual(splitOutOfDateBlock(notes), { block, rest: AI_NOTES })
+    assert.deepEqual(splitOutOfDateBlock(AI_NOTES), { block: null, rest: AI_NOTES })
+    assert.deepEqual(splitOutOfDateBlock(null), { block: null, rest: '' })
+    assert.deepEqual(splitOutOfDateBlock(block), { block, rest: '' })
+    const full = withOutOfDateBlock(many, 'n'.repeat(4000))
+    assert.ok(full.length <= 4000 && full.startsWith(`${many}\n\nnnn`) && full.endsWith('Generate AI Draft rewrites these notes)'))
+  })
+
+  await check('out-of-date write plan: only what differs; the same body is kept (no "checked" refresh); take-down notes as the base', () => {
+    const later = renderOutOfDateBlock({ changed: [{ label: 'Bedrooms (#1N)', before: '2', after: '3' }], aiRedo: ['Unit #1N description'] }, new Date('2026-12-13T23:00:00Z'))
+    assert.deepEqual(planOutOfDateWrite({ flag: null, notes: AI_NOTES }, { kind: 'flag', block: BEDROOMS_BLOCK }), {
+      website_out_of_date: 'true',
+      ai_sync_notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}`,
+    })
+    assert.equal(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }), null)
+    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: AI_NOTES }, { kind: 'flag', block: BEDROOMS_BLOCK }), { ai_sync_notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` })
+    assert.deepEqual(planOutOfDateWrite({ flag: false, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }), { website_out_of_date: 'true' })
+    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'clear' }), { website_out_of_date: 'false', ai_sync_notes: AI_NOTES })
+    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: BEDROOMS_BLOCK }, { kind: 'clear' }), { website_out_of_date: 'false', ai_sync_notes: '' })
+    assert.equal(planOutOfDateWrite({ flag: null, notes: AI_NOTES }, { kind: 'clear' }), null)
+    assert.equal(planOutOfDateWrite({ flag: false, notes: null }, { kind: 'clear' }), null)
+    assert.equal(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'keep' }), null)
+    const takeDown = 'Taken off the website 2026-12-13 21:40 UTC · run r: Website Listing Status is "Off-Market" (never published).'
+    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }, takeDown), {
+      ai_sync_notes: `${BEDROOMS_BLOCK}\n\n${takeDown}`,
+    })
+    assert.equal(planOutOfDateWrite({ flag: false, notes: AI_NOTES }, { kind: 'clear' }, takeDown), null)
+  })
+
+  await check('publish keeps an out-of-date block above the note that replaces a Sync Error', () => {
+    const error = renderSyncErrorNotes({ at: CHECKED_AT, runId: 'run-x', transition: 'publish', step: 'publish', message: 'm', problems: [] })
+    const [update] = publishFieldUpdates({
+      siteUrl: 'https://www.portergoldberg.com',
+      live: [{ objectTypeId: '0-970', hubspotId: DEV_ID, path: '/inventory/x' }],
+      removed: [],
+      now: CHECKED_AT,
+      runId: 'run-y',
+      driver: { hubspotId: DEV_ID, currentNotes: `${BEDROOMS_BLOCK}\n\n${error}` },
+    })
+    assert.match(update.properties.ai_sync_notes ?? '', new RegExp(`^${BEDROOMS_BLOCK.replace(/[()#.]/g, '\\$&')}\\n\\nPublished `))
+  })
+
+  await check('sweep cadence (pure): first sweep, not due within the hour, continues until done, then hourly; force / off', () => {
+    const t0 = new Date('2026-12-13T20:00:00Z')
+    assert.equal(planSweep(null, t0, 'auto').kind, 'start')
+    assert.equal(planSweep(null, t0, 'off').kind, 'off')
+    const running = { startedAt: t0.toISOString(), completedAt: null, pending: ['0-970/1', '0-970/2'] }
+    assert.equal(planSweep(running, new Date('2026-12-13T22:00:00Z'), 'auto').kind, 'continue', 'an unfinished sweep continues')
+    const half = advanceSweep(running, new Set(['0-970/1']), new Date('2026-12-13T20:02:00Z'))
+    assert.deepEqual(half, { startedAt: t0.toISOString(), completedAt: null, pending: ['0-970/2'] })
+    const done = advanceSweep(half, new Set(['0-970/2']), new Date('2026-12-13T20:04:00Z'))
+    assert.equal(done.completedAt, '2026-12-13T20:04:00.000Z')
+    assert.deepEqual(planSweep(done, new Date('2026-12-13T20:30:00Z'), 'auto'), { kind: 'not-due', nextAt: '2026-12-13T21:00:00.000Z' })
+    assert.equal(planSweep(done, new Date('2026-12-13T21:00:00Z'), 'auto').kind, 'start')
+    assert.equal(planSweep(done, new Date('2026-12-13T20:30:00Z'), 'force').kind, 'start')
+  })
+
+  await check('run: Generate stores the baseline of its exact input before any HubSpot write, then clears the flag and the block', async () => {
+    const h = harness()
+    h.hubspot.add(developmentBundle(developmentRecord({ website_status: 'generate_ai_draft', flag: true, notes: `${BEDROOMS_BLOCK}\n\nold notes` }), [unitRecord(UNIT_A, '1N'), unitRecord(UNIT_B, '1S')]))
+    await assert.rejects(runOnce(h, RECORD, '2026-12-13T20:01:00Z', { simulateCrashAfter: 'baseline' }), SimulatedCrashError)
+    const early = storedBaseline(h)
+    assert.equal(early.source, 'generate')
+    assert.equal(early.key, `${DEV_DOC}:generate:2026-12-13T20:00:00.000Z`)
+    assert.equal(early.baselineAt, '2026-12-13T20:01:00.000Z')
+    assert.equal(early.fingerprintJson, JSON.stringify(h.fingerprints.fingerprintBundle(h.build.inputs[0])), 'the fingerprint of the input the build got')
+    assert.equal(devOf(h).sync.website_status, 'generate_ai_draft', 'the baseline lands before the status flip')
+    assert.equal(devOf(h).sync.website_out_of_date, true)
+
+    const { report, writer } = await runOnce(h, RECORD, '2026-12-13T20:30:00Z')
+    assert.equal(report.ok, true, report.errors.join('; '))
+    assert.deepEqual(report.bundles[0].stepsSkipped, ['build', 'baseline'])
+    assert.deepEqual(report.bundles[0].stepsRun, ['hubspot-fields', 'hubspot-status'])
+    const [fields, status] = writesTo(writer, DEV_ID)
+    assert.equal(fields.website_out_of_date, 'false')
+    assert.equal(fields.ai_sync_notes, AI_NOTES, 'the new notes drop the block')
+    assert.deepEqual(status, { website_status: 'draft_ready' })
+    assert.equal(writesTo(writer, UNIT_A)[0].website_out_of_date, undefined, 'the flag lives on the driver only')
+  })
+
+  await check('run: a resumed Generate stores the fingerprint of the first input (no second build); the next scan flags a later edit', async () => {
+    const h = harness()
+    h.hubspot.add(developmentBundle(developmentRecord({ website_status: 'generate_ai_draft', notes: null }), [unitRecord(UNIT_A, '1N'), unitRecord(UNIT_B, '1S')]))
+    await assert.rejects(runOnce(h, RECORD, '2026-12-13T20:01:00Z', { simulateCrashAfter: 'build' }), SimulatedCrashError)
+    assert.equal(h.sanity.get(fingerprintId(DEV_DOC)), null, 'not yet: the build crashed before the baseline step')
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
+    const resumed = await runOnce(h, RECORD, '2026-12-13T20:30:00Z')
+    assert.equal(resumed.report.ok, true, resumed.report.errors.join('; '))
+    assert.deepEqual(resumed.report.bundles[0].stepsRun, ['baseline', 'hubspot-fields', 'hubspot-status'])
+    assert.equal(h.build.inputs.length, 1)
+    const stored: { pieces: Record<string, { inputs: Record<string, string | null> }> } = JSON.parse(String(storedBaseline(h).fingerprintJson))
+    assert.equal(stored.pieces[`unit-copy:${UNIT_A}`].inputs['Bedrooms (#1N)'], '2')
+
+    h.hubspot.work = [{ driver: { objectTypeId: '0-970', id: DEV_ID }, reason: 'changed', status: null, via: 'test' }]
+    const scan = await runOnce(h, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    assert.equal(writesTo(scan.writer, DEV_ID)[0].website_out_of_date, 'true')
+  })
+
+  await check('run: a Draft Ready edit sets the flag and puts the block on top of the notes (no AI, no status change)', async () => {
+    const h = await draftReadyBuilding()
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
+    const { report, writer } = await runOnce(h, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    assert.equal(report.ok, true, report.errors.join('; '))
+    assert.deepEqual(writesTo(writer, DEV_ID), [{ website_out_of_date: 'true', ai_sync_notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }])
+    assert.equal(writer.requests.length, 1, 'one batch update, on the driver only')
+    assert.equal(allProperties(writer).includes('website_status'), false)
+    assert.equal(h.build.inputs.length, 0, 'no AI')
+    assert.equal(report.bundles[0].outcome, 'completed')
+    assert.deepEqual(lastCheckOf(h), { ...lastCheckOf(h), result: 'out-of-date', changed: 1, full: false })
+  })
+
+  await check('run: a repeat scan writes nothing (one recompute after our own write, then none)', async () => {
+    const h = await draftReadyBuilding()
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
+    await runOnce(h, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    const reads = h.hubspot.loadInputCalls
+    const second = await runOnce(h, SCAN, '2026-12-13T21:42:00Z', { sweep: 'off' })
+    assert.equal(second.writer.requests.length, 0)
+    assert.equal(h.hubspot.loadInputCalls, reads + 1, 'our write bumped hs_lastmodifieddate: one recompute finds nothing new')
+    assert.equal(second.report.bundles[0].outcome, 'no-change')
+    const third = await runOnce(h, SCAN, '2026-12-13T21:44:00Z', { sweep: 'off' })
+    assert.equal(third.writer.requests.length, 0)
+    assert.equal(h.hubspot.loadInputCalls, reads + 1, 'nothing changed since the last check: no recompute, no reads')
+    assert.match(third.report.bundles[0].outOfDate ?? '', /no record changed since the last check/)
+    const forced = await runOnce(h, RECORD, '2026-12-13T21:46:00Z')
+    assert.equal(forced.writer.requests.length, 0, 'a full check (one record) recomputes and still writes nothing')
+    assert.equal(h.hubspot.loadInputCalls, reads + 2)
+  })
+
+  await check('run: reverting the change clears the flag and removes the block, then stays quiet', async () => {
+    const h = await draftReadyBuilding()
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
+    await runOnce(h, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_bedrooms = 2))
+    const reverted = await runOnce(h, SCAN, '2026-12-13T21:50:00Z', { sweep: 'off' })
+    assert.deepEqual(writesTo(reverted.writer, DEV_ID), [{ website_out_of_date: 'false', ai_sync_notes: AI_NOTES }])
+    assert.equal(devOf(h).sync.ai_sync_notes, AI_NOTES)
+    assert.equal(lastCheckOf(h).result, 'up-to-date')
+    const again = await runOnce(h, SCAN, '2026-12-13T21:52:00Z', { sweep: 'off' })
+    assert.equal(again.writer.requests.length, 0)
+  })
+
+  await check('run: no stored fingerprint → the current one is adopted without flagging; later edits compare with it', async () => {
+    const h = await draftReadyBuilding({ baseline: false })
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
+    const adopt = await runOnce(h, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    assert.equal(adopt.report.ok, true, adopt.report.errors.join('; '))
+    assert.equal(adopt.writer.requests.length, 0)
+    const stored = storedBaseline(h)
+    assert.equal(stored.source, 'adopted')
+    assert.match(String(stored.adoptedBecause), /no stored fingerprint/)
+    assert.equal(stored.flagCarried, false)
+    assert.ok(h.logs.some((line) => /baseline adopted, not flagged/.test(line)))
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.unit.hoa_monthly = 500))
+    const later = await runOnce(h, SCAN, '2026-12-13T21:50:00Z', { sweep: 'off' })
+    const [write] = writesTo(later.writer, DEV_ID)
+    assert.equal(write.website_out_of_date, 'true')
+    assert.match(write.ai_sync_notes ?? '', /\n- Monthly HOA \(#1N\): 450 → 500\nNo AI rewrite is needed: Generate AI Draft only updates the page facts\.\n\n/)
+  })
+
+  await check('run: incomparable → adopted without flagging (version change or compare refuses); a carried flag stays until Generate', async () => {
+    const versioned = await draftReadyBuilding()
+    versioned.sanity.put({ ...storedBaseline(versioned), version: 0 })
+    versioned.hubspot.edit(unitOf(versioned, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
+    const v = await runOnce(versioned, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    assert.equal(v.writer.requests.length, 0)
+    assert.match(String(storedBaseline(versioned).adoptedBecause), /version 0, the current one 1/)
+
+    const h = await draftReadyBuilding({ baseline: true, flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` })
+    h.fingerprints.setIncomparable(true)
+    const refused = await runOnce(h, RECORD, '2026-12-13T21:40:00Z')
+    assert.equal(refused.writer.requests.length, 0)
+    assert.equal(storedBaseline(h).flagCarried, true)
+    assert.match(String(storedBaseline(h).adoptedBecause), /compareFingerprints/)
+    h.fingerprints.setIncomparable(false)
+    const quiet = await runOnce(h, RECORD, '2026-12-13T21:42:00Z')
+    assert.equal(quiet.writer.requests.length, 0, 'no change since the adopted baseline: the carried flag and block stay')
+    h.hubspot.edit(unitOf(h, UNIT_B), (unit) => (unit.native.hs_bedrooms = 4))
+    const changed = await runOnce(h, RECORD, '2026-12-13T21:44:00Z')
+    assert.deepEqual(Object.keys(writesTo(changed.writer, DEV_ID)[0]), ['ai_sync_notes'], 'already flagged: only the block changes')
+    assert.match(devOf(h).sync.ai_sync_notes ?? '', /^Website out of date \(checked 2026-12-13 21:44 UTC\):\n- Bedrooms \(#1S\): 2 → 4\n/)
+  })
+
+  await check('run: structured fields on a Draft Ready building reach its drafts (no HubSpot write, no revalidate, no flag)', async () => {
+    const h = await draftReadyBuilding()
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_price = 1995000))
+    const { report, writer } = await runOnce(h, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    assert.equal(report.ok, true, report.errors.join('; '))
+    assert.deepEqual(h.sanity.patchTransactions.at(-1)?.map((patch) => [patch.id, patch.operations.set]), [[`drafts.listing-hs-${UNIT_A}`, { price: '1995000' }]])
+    assert.equal(h.sanity.get(`drafts.listing-hs-${UNIT_A}`)?.price, '1995000')
+    assert.equal(writer.requests.length, 0, 'drafts only: nothing for HubSpot, and price never sets the flag')
+    assert.equal(h.revalidations, 0)
+  })
+
+  await check('run: re-drafting a live building keeps live docs and drafts current, and takes an Off-Market unit off the site', async () => {
+    const h = await draftReadyBuilding()
+    for (const id of [DEV_DOC, `listing-hs-${UNIT_A}`, `listing-hs-${UNIT_B}`]) {
+      h.sanity.put(sanityDoc(id, { unitNumber: id.endsWith(UNIT_B) ? '1S' : id.endsWith(UNIT_A) ? '1N' : null }))
+    }
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_price = 1995000))
+    h.hubspot.edit(unitOf(h, UNIT_B), (unit) => (unit.unit.listing_status = 'off_market'))
+    const { report, writer } = await runOnce(h, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    assert.equal(report.ok, true, report.errors.join('; '))
+    assert.deepEqual(
+      h.sanity.patchTransactions.at(-1)?.map((patch) => [patch.id, patch.operations.set]),
+      [
+        [`listing-hs-${UNIT_A}`, { price: '1995000' }],
+        [`drafts.listing-hs-${UNIT_A}`, { price: '1995000' }],
+        [DEV_DOC, { unitsAvailable: 1 }],
+        [`drafts.${DEV_DOC}`, { unitsAvailable: 1 }],
+      ]
+    )
+    assert.deepEqual(h.sanity.actionTransactions.at(-1)?.map((action) => action.actionType), ['sanity.action.document.unpublish'])
+    assert.equal(h.revalidations, 1)
+    assert.deepEqual(Object.keys(writesTo(writer, DEV_ID)[0]), ['last_synced_at'])
+    assert.deepEqual(Object.keys(writesTo(writer, UNIT_A)[0]), ['last_synced_at'])
+    const [removed] = writesTo(writer, UNIT_B)
+    assert.equal(removed.website_status, 'draft_ready')
+    assert.equal(removed.live_website_url, '')
+    assert.match(removed.ai_sync_notes ?? '', /^Taken off the website /)
+    assert.equal(devOf(h).sync.website_status, 'draft_ready', 'the driver keeps Draft Ready')
+    assert.equal(devOf(h).sync.website_out_of_date, false, 'structured changes never set the flag')
+  })
+
+  await check('run: hourly sweep checks every Draft Ready / Published driver in batches, then waits an hour', async () => {
+    const h = await draftReadyBuilding()
+    h.hubspot.work = []
+    const second = developmentBundle(developmentRecord({ id: '910000002', notes: null }), [unitRecord('910000021', '2A')])
+    h.hubspot.add(second)
+    h.hubspot.checkDrivers = [
+      { objectTypeId: '0-970', id: DEV_ID },
+      { objectTypeId: '0-970', id: '910000002' },
+    ]
+    const first = await runOnce(h, SCAN, '2026-12-13T20:00:00Z', { sweepBatch: 1 })
+    assert.equal(first.report.ok, true, first.report.errors.join('; '))
+    assert.deepEqual(first.report.sweep, { plan: 'start', startedAt: '2026-12-13T20:00:00.000Z', pendingBefore: 2, checked: 1, pendingAfter: 1, nextAt: null })
+    assert.deepEqual(first.report.bundles.map((bundle) => bundle.driver), [`0-970/${DEV_ID}`])
+    assert.equal(lastCheckOf(h).full, true, 'a sweep check is a full check')
+    const next = await runOnce(h, SCAN, '2026-12-13T20:02:00Z', { sweepBatch: 1 })
+    assert.equal(next.report.sweep?.plan, 'continue')
+    assert.deepEqual(next.report.bundles.map((bundle) => bundle.driver), ['0-970/910000002'])
+    assert.equal(storedBaseline(h, 'development-hs-910000002').source, 'adopted')
+    assert.equal(next.report.sweep?.pendingAfter, 0)
+    const quiet = await runOnce(h, SCAN, '2026-12-13T20:30:00Z', { sweepBatch: 1 })
+    assert.deepEqual(quiet.report.sweep, { plan: 'not-due', startedAt: null, pendingBefore: 0, checked: 0, pendingAfter: 0, nextAt: '2026-12-13T21:00:00.000Z' })
+    assert.deepEqual(quiet.report.bundles, [])
+    assert.equal(h.hubspot.listCheckDriversCalls, 1)
+    const hourly = await runOnce(h, SCAN, '2026-12-13T21:00:00Z')
+    assert.equal(hourly.report.sweep?.plan, 'start')
+    assert.equal(hourly.report.sweep?.checked, 2, 'default batch (5) takes both')
+    assert.equal(h.hubspot.listCheckDriversCalls, 2)
+    assert.equal(hourly.writer.requests.length, 0, 'nothing changed: the sweep writes nothing')
+  })
+
+  await check('run: a failed check fails the run but writes no Sync Error and keeps Website Status', async () => {
+    const h = await draftReadyBuilding()
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
+    const broken = harnessWith(h, () => {
+      throw new Error('fingerprint exploded')
+    })
+    const { report, writer } = await runOnce(broken, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
+    assert.equal(report.ok, false)
+    assert.equal(report.bundles[0].outcome, 'failed')
+    assert.match(report.errors.join('\n'), /out-of-date check .*fingerprint exploded/)
+    assert.equal(writer.requests.length, 0)
+    assert.equal(devOf(h).sync.website_status, 'draft_ready')
+    assert.equal(lastCheckOf(h).result, 'failed')
+  })
+}
+
+/** The same harness with a fingerprint function that throws. */
+function harnessWith(h: Harness, fingerprintBundle: () => never): Harness {
+  return { ...h, fingerprints: { ...h.fingerprints, fingerprintBundle } }
 }
 
 main().catch((error: unknown) => {
