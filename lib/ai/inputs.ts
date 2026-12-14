@@ -62,11 +62,21 @@ export async function loadHubSpotInput(target: { objectType: string; recordId: s
   return { bundle, attachments: manifest.map(attachmentFromManifest) }
 }
 
-export function fileLabel(file: AttachmentFile): string {
-  const name = file.extension && !file.name.toLowerCase().endsWith(`.${file.extension.toLowerCase()}`)
+/** HubSpot Revision Notes, trimmed; null when empty. The builder and the fingerprint both read notes through this. */
+export function revisionNotesOf(record: ListingRecord | DevelopmentRecord): string | null {
+  const notes = record.sync.revision_notes?.trim() ?? ''
+  return notes.length > 0 ? notes : null
+}
+
+/** File name with its extension, e.g. "plan.jpg" (HubSpot often stores the name without it). */
+export function fileDisplayName(file: AttachmentFile): string {
+  return file.extension && !file.name.toLowerCase().endsWith(`.${file.extension.toLowerCase()}`)
     ? `${file.name}.${file.extension}`
     : file.name
-  return `"${name}" (file ${file.fileId})`
+}
+
+export function fileLabel(file: AttachmentFile): string {
+  return `"${fileDisplayName(file)}" (file ${file.fileId})`
 }
 
 // ---------------------------------------------------------------------------------------------

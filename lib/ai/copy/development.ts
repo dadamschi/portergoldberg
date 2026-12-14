@@ -18,12 +18,15 @@ import {
   headlineCase,
   headlineProblems,
   HEADLINE_WORDS,
+  revisionBlocks,
   seoWarnings,
   volatileFactWarnings,
 } from './prompts'
 import { askWithOneRetry } from './retry'
+import { unitMixPromptLines, type UnitMix } from './unit-mix'
 
-export const DEVELOPMENT_COPY_PROMPT_VERSION = 'development-copy-v3'
+/** v4: unit-mix summary instead of per-unit rows; current copy is edited on every uncached call. */
+export const DEVELOPMENT_COPY_PROMPT_VERSION = 'development-copy-v4'
 const COPY_TIMEOUT_MS = 90_000
 
 export type DevelopmentFacts = {
@@ -39,7 +42,8 @@ export type DevelopmentFacts = {
   finishHighlights: string[]
   /** The agent's brief (HubSpot Description). */
   brief: string | null
-  unitMix: { unitNumber: string; beds: string | null; baths: string | null; sqft: string | null; levels: number | null }[]
+  /** Ranges over the drafted units (`unitMixOf`), not per-unit rows: one unit's small change keeps the same key. */
+  unitMix: UnitMix
 }
 
 export type CurrentDevelopmentCopy = {
@@ -55,23 +59,10 @@ const INSTRUCTIONS = `${COPY_RULES}
 Task: copy for a multi-unit building page. Each unit has its own page that shows this building copy, so write about the building as a whole: architecture, construction, shared amenities, finishes common to all residences, the setting.
 - The building is known by its street address. Refer to it by that address (or "the building"); never invent a name for it.
 - headline: one marketing headline for the top of the page, ${HEADLINE_WORDS.min} to ${HEADLINE_WORDS.max} words, title case, no ending punctuation, in the spirit of "An Exclusive Collection On One Of Lincoln Park's Most Coveted Streets". Use only facts from the data (location, setting, scale, construction); no price, status or invented name, and do not quote the street address.
+- <residences> gives ranges across the residences. Describe the mix in general terms; do not name or describe individual units (each has its own page).
 - architectureNarrative: two or three paragraphs.
 - finishPackages: group the finish items from <finish_highlights> and attached spec sheets by room or area (e.g. Kitchen, Primary Bath, Throughout). Reword items lightly for consistency, but add nothing. Return an empty list when there is no finish data.
 - seoTitle and seoDescription for the building page.`
-
-function unitMixLines(facts: DevelopmentFacts): string {
-  return facts.unitMix
-    .map((unit) =>
-      factLines([
-        ['unit', unit.unitNumber],
-        ['beds', unit.beds],
-        ['baths', unit.baths],
-        ['size', unit.sqft],
-        ['interior levels', unit.levels],
-      ]).replace(/\n/g, ', ')
-    )
-    .join('\n')
-}
 
 export function developmentPromptText(facts: DevelopmentFacts, revisionNotes: string | null, current: CurrentDevelopmentCopy | null): string {
   const blocks = [
@@ -86,19 +77,29 @@ export function developmentPromptText(facts: DevelopmentFacts, revisionNotes: st
         ['estimated delivery', facts.estimatedDelivery],
       ])
     ),
-    dataBlock('residences', unitMixLines(facts) || 'none listed'),
+    dataBlock('residences', factLines(unitMixPromptLines(facts.unitMix)) || 'none listed'),
     dataBlock('shared_amenities', facts.sharedAmenities.join('\n') || 'none listed'),
     dataBlock('finish_highlights', facts.finishHighlights.join('\n') || 'none listed'),
   ]
   if (facts.brief) blocks.push(dataBlock('agent_brief', facts.brief))
-  if (revisionNotes) {
-    blocks.push(dataBlock('revision_notes', revisionNotes))
-    if (current) blocks.push(dataBlock('current_copy', JSON.stringify(current, null, 2)))
-  }
+  blocks.push(...revisionBlocks(revisionNotes, current))
   return blocks.join('\n\n')
 }
 
 export type DevelopmentCopyResult = { copy: DevelopmentCopy; warnings: string[] }
+
+/**
+ * Cache-key inputs. The current copy is context for an edit, never part of the key: same facts + same notes →
+ * same copy. `fingerprint.ts` mirrors the HubSpot side of this key ("Building description").
+ */
+export function developmentCopyCacheInputs(facts: DevelopmentFacts, revisionNotes: string | null, specSheets: AttachmentFile[]) {
+  return {
+    facts,
+    revisionNotes,
+    specSheets: specSheets.map((file) => `${file.fileId}@${file.updatedAt}`),
+    instructions: INSTRUCTIONS,
+  }
+}
 
 function headlineLimitProblems(headline: string): string[] {
   return headlineProblems(headlineCase(headline)).map((problem) => `${problem}: "${headline}"`)
@@ -128,13 +129,7 @@ export async function generateDevelopmentCopy(args: {
     purpose: args.purpose,
     model: COPY_MODEL,
     promptVersion: DEVELOPMENT_COPY_PROMPT_VERSION,
-    // The current copy is context for a revision, not part of the key: same facts + same notes → same copy.
-    inputs: {
-      facts,
-      revisionNotes: args.revisionNotes,
-      specSheets: args.specSheets.map((file) => `${file.fileId}@${file.updatedAt}`),
-      instructions: INSTRUCTIONS,
-    },
+    inputs: developmentCopyCacheInputs(facts, args.revisionNotes, args.specSheets),
     schema: DevelopmentCopy,
     call: async () => {
       const files: FilePart[] = []
