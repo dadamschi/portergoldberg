@@ -9,6 +9,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Vault path**: Check using `mcp__obsidian-vault__vault_list` with path `portergoldberg`
 - **Always check Obsidian first** for any documentation before creating new files
 - **Never create `.md` files in the repo** for documentation (README.md is the exception)
+- **Scoped `AGENTS.md` files are permitted in-repo** strictly to guide coding agents on subsystem contracts, invariants and verification commands (general docs still go to Obsidian)
+- **Exception (user request, 2026-12-13):** `docs/hubspot-website-workflow.md`, linked from README.md, is the in-repo HubSpot → website workflow guide. Update it whenever the sync, its HubSpot fields or the Website Status rules change.
 - **All documentation updates** must be made in the Obsidian vault using `mcp__obsidian-vault__vault_write`
 
 **Documentation locations:**
@@ -50,7 +52,7 @@ npm run test:screenshots # Screenshot tests only
 npx playwright test tests/screenshots.spec.ts --grep "homepage" # Run single test
 
 # Utility Scripts
-npm run check:sitemap    # Verify sitemap.xml is up-to-date
+npm run check:sitemap    # Verify app/sitemap.ts lists every static route
 npx tsx scripts/<script-name>.ts  # Run TypeScript scripts directly (preferred)
 npx ts-node scripts/<script-name>.ts  # Alternative script runner
 
@@ -60,7 +62,7 @@ cd studio && npm run deploy
 
 ## Before Pushing
 
-- **Check `public/sitemap.xml`** - update if routes were added/removed/renamed
+- **Check `app/sitemap.ts`** - update if routes were added/removed/renamed (property pages are added from Sanity automatically)
 - **Check `public/llms.txt`** - update if site structure or content changed significantly
 - **Check breadcrumb schemas** - update if navigation structure changed (see SEO section below)
 
@@ -125,12 +127,13 @@ On-demand revalidation via `/api/revalidate` webhook from Sanity (requires `SANI
 
 `middleware.ts` runs on all routes and:
 
+- Gates the internal tools (`/client/*` except `/client/login`, `/internal/*`, and the internal APIs) with the shared-password session: pages redirect to `/client/login?next=...`, APIs return 401 (see Internal Tools Password)
 - Sets `x-url` and `x-pathname` headers for server components (used for 404 tracking)
-- Adds security headers (X-Content-Type-Options, X-Frame-Options, etc.)
+- Adds security headers (X-Content-Type-Options, X-Frame-Options, etc.), plus `Cache-Control: private, no-store` on protected routes
 
 ## Sanity
 
-**Project ID**: `mw8duas2` | **Dataset**: `production` | **API Version**: `2024-01-01`
+**Project ID**: `mw8duas2` | **Dataset**: `production` | **API Version**: `2026-02-01` (`lib/client.ts`; default perspective is `published`)
 
 Studio is standalone in `/studio` with separate `package.json`.
 
@@ -159,6 +162,14 @@ Two clients are available in `lib/client.ts`:
 
 - Create them only from Studio > Client Pages > "New client page" (sets the dotted `_id`). The global Create menu and Duplicate are disabled for this type (`studio/sanity.config.js`), because both would make a public random `_id`.
 - `scripts/migrate-client-pages-to-private-ids.ts` moves any root-ID client pages to dotted IDs (dry run by default, `--apply --backup <file>`).
+
+### Property Pages & Draft Preview
+
+Developments, their units and standalone SFH/condo listings have pages at `/inventory/<slug>` and `/inventory/<developmentSlug>/<unitSlug>`. HubSpot's `website_preview_url` is `/client/preview/<sanityId>`, which turns on Next draft mode behind the internal-tools session. Read `components/inventory/AGENTS.md` before working on these pages.
+
+### HubSpot Listing Sync
+
+A Vercel Schedule (`sync-hubspot-listings`, every 2 minutes, `vercel.json`) runs the HubSpot `website_status` state machine: Generate AI Draft → Draft Ready → Publish to Website → Published (price/status/MLS sync) → Unpublish, with Sync Error on failure. HubSpot is its only notification surface (`website_status` + `ai_sync_notes`); failed runs answer non-2xx so they show in the Vercel logs. Logic is in `lib/listing-sync/`; read `lib/listing-sync/AGENTS.md` first. CLI: `npx tsx scripts/pipeline/sync.ts` (staging only; HubSpot writes need `--allow-records`).
 
 ### Key Schema Fields
 
@@ -275,14 +286,14 @@ RESEND_API_KEY=              # Resend API key (required for both systems)
 
 ## Internal Tools Password
 
-Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), everything under `/internal/*`, and the internal APIs (`/api/email-templates*`, `/api/send-test-email`, `/api/send-bulk-email`, `/api/hubspot/*`, `/api/search-contacts`, `/api/search-deals`, `/api/newsletters/*`, `/api/review-links/*`) need the shared password.
+Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), everything under `/internal/*`, and the internal APIs (`/api/email-templates*`, `/api/send-test-email`, `/api/send-bulk-email`, `/api/hubspot/*`, `/api/search-contacts`, `/api/search-deals`, `/api/newsletters/*`, `/api/review-links/*`, `/api/listing-sync/*`) need the shared password.
 
 - **Gate**: `middleware.ts` uses `lib/auth/client-tools.ts`. Pages without a session redirect to `/client/login?next=...`; internal APIs return 401 JSON.
 - **Session**: HMAC-SHA256 signed cookie `pg_client_tools` (`<expiryMs>.<hmac>`, 30 days, httpOnly, secure, sameSite=lax). Log out via the button in `components/ClientToolsNav.tsx`.
 - **Defense in depth**: internal API routes call `clientToolsUnauthorizedResponse()` and any server action used only by the tools must call `requireClientToolsSession()` (`lib/auth/require-session.ts`), because server actions can be invoked from any URL.
 - **Adding a tool**: new pages under `/client` or `/internal` are covered automatically. A new internal API route must be added to `PROTECTED_API_PREFIXES` and call `clientToolsUnauthorizedResponse()`.
 - **Env**: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET` (required; protected routes throw if missing).
-- **Public on purpose**: `/api/subscribe`, `/api/unsubscribe`, `/api/vendor-list`, `/api/submit-testimonial`, `/api/error-notify`, `/api/revalidate` (own secret), `/api/generate-review-link` (HubSpot workflow webhook; requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET` and returns 503 if the secret is unset). The Review Links tool uses the session-gated `/api/review-links/generate` instead; both share `lib/review-links.ts`.
+- **Public on purpose**: `/api/subscribe`, `/api/unsubscribe`, `/api/vendor-list`, `/api/submit-testimonial`, `/api/error-notify`, `/api/revalidate` (own secret), `/api/cron/sync-hubspot-listings` (Vercel Schedule; requires `Authorization: Bearer $CRON_SECRET`, compared timing-safe), `/api/generate-review-link` (HubSpot workflow webhook; requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET` and returns 503 if the secret is unset). The Review Links tool uses the session-gated `/api/review-links/generate` instead; both share `lib/review-links.ts`.
 
 ## API Routes
 
@@ -302,6 +313,8 @@ Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pa
 | `/api/hubspot/lists/[id]/contacts` | GET | Fetch contacts from specific HubSpot list |
 | `/api/review-links/generate` | POST | Review Links tool: create a review link and save it to HubSpot contacts (session required) |
 | `/api/generate-review-link` | POST | HubSpot workflow webhook for review links (requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET`) |
+| `/api/cron/sync-hubspot-listings` | POST | HubSpot → Sanity listing sync, run by the `sync-hubspot-listings` schedule every 2 min (requires `Authorization: Bearer $CRON_SECRET`; `maxDuration` 800) |
+| `/api/listing-sync/run` | POST | Manual listing sync run (session required). Empty body = full scan; `{ "recordId", "objectType": "0-970"\|"0-420" }` = one record |
 
 ## SEO & Schema Markup
 
@@ -314,6 +327,8 @@ Pages use `BreadcrumbJsonLd` component from `components/JsonLd.tsx` for search e
 **Current implementations:**
 - `/buying` - Home → Buying a Home in Chicago
 - `/selling/our-process` - Home → Sell Your Home → Our Process
+- `/inventory/[slug]` (development or standalone listing) - Home → Inventory → {name} (`components/inventory/PropertyBreadcrumbs.tsx`)
+- `/inventory/[slug]/[unit]` - Home → Inventory → {Development} → Unit {n}
 
 **Example:**
 ```tsx
@@ -445,6 +460,16 @@ GITHUB_TOKEN=                # GitHub Issues for error tracking (fine-grained PA
 # Internal tools (/client/*, /internal/*)
 CLIENT_TOOLS_PASSWORD=       # Shared password for the internal tools
 CLIENT_TOOLS_SESSION_SECRET= # Signs the pg_client_tools session cookie
+
+# HubSpot listing sync (lib/listing-sync, lib/ai)
+CRON_SECRET=                 # Bearer secret for /api/cron/sync-hubspot-listings (random, >= 16 chars)
+PIPELINE_SITE_URL=           # Base URL for website_preview_url / live_website_url (https://www.portergoldberg.com in production)
+LISTING_SYNC_HUBSPOT_ALLOW_RECORDS= # HubSpot record ids the sync may write (comma-separated), or "all" at rollout
+# AI Gateway auth: Vercel OIDC on deployments (automatic); locally `vercel env pull .env.development.local`
+# (VERCEL_OIDC_TOKEN, ~12 h) or AI_GATEWAY_API_KEY
+# Local runs of the routes only (writes are refused outside Vercel production without these):
+LISTING_SYNC_DATASET=        # e.g. staging (production is refused)
+LISTING_SYNC_HUBSPOT=        # print | write
 
 # Email (SMTP - alternative to Resend)
 SMTP_HOST=                   # SMTP server host

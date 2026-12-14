@@ -2,6 +2,12 @@
 
 Chicago luxury real estate website built with Next.js 15 and Sanity CMS.
 
+## HubSpot → Website Workflow
+
+Developments, their units and standalone listings are edited in HubSpot and published by the website sync.
+See **[docs/hubspot-website-workflow.md](docs/hubspot-website-workflow.md)** for the agent workflow (fields,
+Website Status, reviewing and fixing drafts) and the developer reference.
+
 ## Quick Start
 
 ### 1. Clone & Install

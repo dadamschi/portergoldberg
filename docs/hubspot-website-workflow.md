@@ -1,0 +1,198 @@
+# HubSpot → Website Workflow
+
+How a building or listing goes from HubSpot to a page on portergoldberg.com. Agents work only in HubSpot:
+they fill in the record, ask for an AI draft, review it through a preview link, and publish. Nobody needs to
+open Sanity Studio.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Agent edits a HubSpot record<br/>and sets Website Status"] --> S["Website sync<br/>(Vercel, every 2 minutes)"]
+  S --> AI["AI reads the floor plans and photos<br/>and writes the copy"]
+  AI --> D["Draft pages in Sanity"]
+  D --> H["HubSpot gets the status,<br/>AI Sync Notes and preview link"]
+  H --> A
+```
+
+- The sync is code in this website (`lib/listing-sync/`, `lib/ai/`, `lib/hubspot/`). It is not inside HubSpot.
+  HubSpot is the control panel.
+- A Vercel schedule runs it every 2 minutes in production. Each run handles at most **one AI draft**; any
+  others wait for the next run. Publishing, unpublishing and live updates are not limited.
+- HubSpot's "Project Pipeline" stages (Planning, Execution, Review…) are separate. The website ignores them.
+- HubSpot is the only place the sync reports back: **Website Status** and **AI Sync Notes**. There are no
+  emails or chat messages.
+
+## Which record drives the page
+
+| What you're marketing | HubSpot record | Where you set Website Status |
+|---|---|---|
+| A building with units (a development) | One **Project**, with a **Listing** for each unit associated with it | On the **Project**. It drafts and publishes the building and all its units together. |
+| A single-family home or condo | One **Listing**, not associated with a Project | On the **Listing** |
+
+On a unit Listing, the only Website Status that matters is **Internal Only**, which keeps that unit off the
+website.
+
+## 1. Set up the records
+
+### Building (Project)
+
+| Field | Notes |
+|---|---|
+| **Name** | The building's street address, e.g. "1658 N. Burling". This is also the building's name on the website. Required. |
+| **Building City** | Required. The building's city always comes from the Project, never from unit addresses. |
+| Neighborhood, Building Zip | Shown with the address. |
+| Project Type | New Construction, Gut Rehab or Teardown. |
+| Target due date | Estimated delivery. |
+| Description | Your brief for the AI: what matters about the building. Facts only. The AI uses no facts from anywhere else. |
+| Shared Amenities, Finish Highlights | One per line. The finishes become the finish lists on the page. |
+| **Brochure** | The building brochure or flipbook as a PDF. |
+| Photos | Attach the images to a **Note** on the Project. The AI writes alt text and a short caption for each one. |
+| Spec sheets | Attach them to a Note as a PDF with "spec" or "specifications" as a word in the file name, e.g. `finishes-spec-sheet.pdf`. The AI reads them for finishes; they are never posted. |
+| Company | For a Halcyon building, associate the Project with the Halcyon Development company. That puts it on the Halcyon page. |
+
+### Each unit (Listing associated with the Project)
+
+| Field | Notes |
+|---|---|
+| **Website Listing Type** | Development Unit. Required. |
+| **Unit Number** | As marketed, e.g. 1F, 2F, PH. Required. |
+| **Website Listing Status** | Coming Soon, Active, Under Contract or Sold appear on the website. Packaging & Prep and Off-Market are never published. Required. |
+| Unit Floor | 1, 2, 3, Garden, PH… A one-level unit takes its level from this field. |
+| Price, Bedrooms, Bathrooms, Square Footage | The website uses these numbers as entered. Bathrooms use the MLS full.half format: **2.1** means 2 full and 1 half bath and shows as "2.5". |
+| **Floor Plan** | One PNG or JPG (a PDF is fine as well), up to 8 MB. The AI reads the rooms and sizes from it. |
+| MLS Number, Monthly HOA, Annual Taxes, Parking, Outdoor Space, Exposure | Optional. Shown on the unit page. |
+| Brochure | Optional unit brochure as a PDF. |
+| Photos | Attach to a Note on the Listing, as for the building. |
+
+### Single-family home or condo (standalone Listing)
+
+The same fields as a unit, except: set **Website Listing Type** to SFH or Condo, fill in **Address 1**,
+and leave Unit Number empty.
+
+## 2. Website Status, step by step
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> InternalOnly
+  InternalOnly --> GenerateAIDraft: agent
+  GenerateAIDraft --> DraftReady: sync
+  DraftReady --> GenerateAIDraft: agent (after changes)
+  DraftReady --> PublishToWebsite: agent
+  PublishToWebsite --> Published: sync
+  Published --> GenerateAIDraft: agent (to update the copy)
+  Published --> Unpublish: agent
+  Unpublish --> InternalOnly: sync
+  GenerateAIDraft --> SyncError: sync (problem)
+  PublishToWebsite --> SyncError: sync (problem)
+  SyncError --> GenerateAIDraft: agent (after fixing)
+  SyncError --> PublishToWebsite: agent (after fixing)
+
+  InternalOnly: Internal Only
+  GenerateAIDraft: Generate AI Draft
+  DraftReady: Draft Ready
+  PublishToWebsite: Publish to Website
+  SyncError: Sync Error
+```
+
+| Website Status | Set by | What happens |
+|---|---|---|
+| Internal Only (or empty) | Agent | Nothing. The record stays off the website. |
+| **Generate AI Draft** | Agent | The next run reads the record, its units, floor plans and photos, and writes draft pages. Live pages are not touched. |
+| Draft Ready | Sync | The drafts are ready. **Website Preview Link** opens the draft page. **AI Sync Notes** lists what the AI read and any warnings. |
+| **Publish to Website** | Agent | The next run makes the drafts live. **Live Website Link** gets the page address. |
+| Published | Sync | The pages are live. Later runs keep price, listing status and MLS number up to date (see section 4). |
+| **Unpublish** | Agent | The next run takes the pages down. The building goes to Internal Only and its units to Draft Ready. The drafts are kept, so the building can be published again later. |
+| Sync Error | Sync | Something needs fixing. AI Sync Notes says what and where. |
+
+## 3. Review and fix a draft
+
+1. Open **Website Preview Link** (it asks for the internal tools password).
+2. Read **AI Sync Notes**. Warnings flag things to check, e.g. "the floor plan shows 3 bedrooms but HubSpot
+   says 2".
+3. Fix anything wrong, using the table below, then set Website Status to **Generate AI Draft** again. When
+   the draft looks right, set **Publish to Website**.
+
+| Problem in the draft | Fix it here |
+|---|---|
+| A wrong fact (price, beds, baths, sq ft, address, amenity) | Correct the **HubSpot field**, then Generate AI Draft. HubSpot's numbers always win. |
+| Wording, tone or emphasis | **Revision Notes**, e.g. "Emphasize the roof deck and Lincoln Park schools", then Generate AI Draft. Revision Notes can change the wording but cannot add facts. |
+| Wrong room sizes | **Revision Notes**, e.g. "Kitchen is 12' x 14'", then Generate AI Draft. |
+| Missing or wrong rooms | Upload a clearer **Floor Plan** image. If that doesn't help, fill in **Rooms Override** (below). Then Generate AI Draft. |
+| A HubSpot vs floor plan warning | Decide which one is right and correct it (HubSpot field or floor plan), then Generate AI Draft. |
+
+The AI also writes the building headline and the photo captions. If a headline or caption comes back too long
+or too short, the sync asks the AI again once automatically. It only reports a Sync Error if the second answer
+is also wrong.
+
+**Edits are not detected automatically.** Changing a field on a Draft Ready record does not update the draft.
+Set Generate AI Draft again after any change.
+
+### Rooms Override
+
+One room per line, `Room | Level | Size`, with features optional as a fourth part:
+
+```
+Kitchen | Main Level | 10' x 16'
+Primary bedroom | 2nd Floor | 14' x 13' | Walk-in closet
+Roof deck | Roof Deck | 20' x 18'
+```
+
+Level must be one of Lower Level, Main Level, 2nd Floor, 3rd Floor or Roof Deck. When the field is filled in,
+these rooms replace what the AI read from the floor plan. If any line is wrong, the record shows Sync Error and
+AI Sync Notes names the line. Clear the field to go back to the floor plan reading.
+
+## 4. After publishing
+
+The next runs copy these changes to the live pages on their own:
+
+- Price, Website Listing Status and MLS Number on units and standalone listings.
+- The building's "units available" count.
+- A unit set to Internal Only, Packaging & Prep or Off-Market is taken off the website.
+
+Anything else needs a new draft: beds, baths, square footage, photos, floor plan, description, amenities or
+wording. Set **Generate AI Draft**, review the preview, then set **Publish to Website**. The live page keeps
+showing the current version until you publish again.
+
+While a live building or listing is back in Draft Ready, the automatic updates above **pause**. A price or
+status change made then reaches the live page when you publish again, so don't leave it in Draft Ready for
+long.
+
+## 5. Sync Error
+
+1. Read **AI Sync Notes**. It lists each problem, e.g. "Development 123: Building City is empty." or
+   "Unit Listing 456 (2F): Website Listing Status is empty."
+2. Fix those items in HubSpot.
+3. Set Website Status back to what you were doing: **Generate AI Draft** or **Publish to Website**.
+
+Publishing also refuses a page address that another building or listing already uses. AI Sync Notes says
+which one.
+
+## For developers
+
+| What | Where |
+|---|---|
+| Sync engine (status machine, publish, live updates) | `lib/listing-sync/`. Read `lib/listing-sync/AGENTS.md` first. |
+| AI draft builder (floor plans, copy, alt text) | `lib/ai/`. Read `lib/ai/AGENTS.md`. |
+| HubSpot reads and property definitions | `lib/hubspot/` (read-only). Read `lib/hubspot/AGENTS.md`. |
+| Property pages and preview | `app/inventory/`, `components/inventory/` (read `components/inventory/AGENTS.md`), `app/client/preview/[id]/` |
+| Schedule | `vercel.json` → `sync-hubspot-listings`, every 2 minutes, `POST /api/cron/sync-hubspot-listings` with `CRON_SECRET`. Production only. |
+| Production settings | `CRON_SECRET`, `PIPELINE_SITE_URL`, `LISTING_SYNC_HUBSPOT_ALLOW_RECORDS` (comma-separated record IDs, or `all`) |
+| AI | Vercel AI Gateway, `google/gemini-2.5-flash`. The free tier allows 5 requests a minute, which is why each run handles one AI draft. |
+
+Run the sync by hand against the `staging` dataset (the CLI refuses `production`):
+
+```bash
+# One record, printing the HubSpot writes instead of sending them
+npx tsx scripts/pipeline/sync.ts --record <id> --object 0-970 --dataset staging --hubspot print
+
+# Write to HubSpot (only the listed record IDs)
+npx tsx scripts/pipeline/sync.ts --record <id> --object 0-970 --dataset staging --hubspot write --allow-records <ids>
+
+# Checks (no network)
+npx tsx scripts/pipeline/check-pure.ts
+npx tsx scripts/pipeline/check-sync.ts
+```
+
+Use `--object 0-970` for a Project and `0-420` for a standalone Listing.
