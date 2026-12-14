@@ -77,7 +77,66 @@ export const structure = (S, context) =>
                     .filter('_type == "listing" && statusType == "coming"')
                     .defaultOrdering([{ field: "featuredOrder", direction: "asc" }])
                 ),
+
+              S.divider(),
+
+              // HubSpot pipeline listings that are not part of a development.
+              // Listings created before the pipeline have no listingType, so they only show above.
+              S.listItem()
+                .title("Standalone Listings (SFH / Condo)")
+                .id("standaloneListings")
+                .icon(() => "🏠")
+                .child(
+                  S.documentList()
+                    .title("Standalone Listings (SFH / Condo)")
+                    .apiVersion('2024-01-01')
+                    .schemaType("listing")
+                    .filter('_type == "listing" && listingType in ["sfh", "condo"]')
+                    .defaultOrdering([{ field: "address", direction: "asc" }])
+                ),
             ])
+        ),
+
+      // Developments (4 to 10 unit buildings). Each opens to its building details and its units:
+      // the listings whose parentDevelopment points at it.
+      S.listItem()
+        .title("Developments")
+        .id("developments")
+        .schemaType("development")
+        .icon(() => "🏢")
+        .child(
+          S.documentTypeList("development")
+            .title("Developments")
+            .apiVersion("2024-01-01")
+            .defaultOrdering([{ field: "name", direction: "asc" }])
+            .child((developmentId) =>
+              S.list()
+                .title("Development")
+                .id("development")
+                .items([
+                  S.listItem()
+                    .title("Building Details")
+                    .id("buildingDetails")
+                    .icon(() => "🏗️")
+                    .child(S.document().schemaType("development").documentId(developmentId)),
+                  S.listItem()
+                    .title("Units")
+                    .id("units")
+                    .icon(() => "🚪")
+                    .child(
+                      S.documentList()
+                        .title("Units")
+                        .apiVersion("2024-01-01")
+                        .schemaType("listing")
+                        .filter('_type == "listing" && parentDevelopment._ref == $developmentId')
+                        .params({ developmentId })
+                        .defaultOrdering([{ field: "unitNumber", direction: "asc" }])
+                        .initialValueTemplates([
+                          S.initialValueTemplateItem("listing-development-unit", { developmentId }),
+                        ])
+                    ),
+                ])
+            )
         ),
       // Client pages hold internal data, so they use a private dotted _id (clientPage.<uuid>) that
       // the public dataset API never returns. Studio's default create would make a public random
