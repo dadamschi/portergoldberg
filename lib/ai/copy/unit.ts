@@ -1,6 +1,14 @@
 /**
  * Unit copy for a development unit: a short description of this unit only, plus unit SEO. The building
  * copy is passed in so the model can avoid repeating it (unit pages show it from the development).
+ *
+ * Cache key (decision 2026-12-13, "stop the cascade"): this unit's facts and rooms, its Revision Notes, the
+ * building address and neighborhood, the instructions and the prompt version. The building copy (narrative,
+ * shared amenities, finish package titles) is in the prompt as "do not repeat" context but NOT in the key, so a
+ * change to the building copy or to another unit never rewrites this unit's approved description.
+ * Trade-off: after the building copy changes, a cached unit description is not re-checked against the new
+ * building text. The repeated-phrase warning still runs on every build (cached or not) and names the unit, and
+ * the agent can add Revision Notes on that unit to get it rewritten.
  */
 
 import type { Room } from '../../../types'
@@ -14,11 +22,13 @@ import {
   dataBlock,
   factLines,
   repeatedPhrases,
+  revisionBlocks,
   seoWarnings,
   volatileFactWarnings,
 } from './prompts'
 
-export const UNIT_COPY_PROMPT_VERSION = 'unit-copy-v3'
+/** v4: keyed on the unit and the building address/neighborhood only; current copy is edited on every uncached call. */
+export const UNIT_COPY_PROMPT_VERSION = 'unit-copy-v4'
 const COPY_TIMEOUT_MS = 90_000
 
 export type UnitFacts = {
@@ -91,14 +101,24 @@ export function unitPromptText(
         .join('\n\n')
     ),
   ]
-  if (revisionNotes) {
-    blocks.push(dataBlock('revision_notes', revisionNotes))
-    if (current) blocks.push(dataBlock('current_copy', JSON.stringify(current, null, 2)))
-  }
+  blocks.push(...revisionBlocks(revisionNotes, current))
   return blocks.join('\n\n')
 }
 
 export type UnitCopyResult = { copy: UnitCopy; warnings: string[] }
+
+/**
+ * Cache-key inputs: the unit, its notes and the building's address and neighborhood. Never the building copy
+ * (see the file comment) and never the current copy. `fingerprint.ts` mirrors the HubSpot side ("Unit #… description").
+ */
+export function unitCopyCacheInputs(facts: UnitFacts, development: DevelopmentContext, revisionNotes: string | null) {
+  return {
+    facts,
+    building: { address: development.address, neighborhood: development.neighborhood },
+    revisionNotes,
+    instructions: INSTRUCTIONS,
+  }
+}
 
 export async function generateUnitCopy(args: {
   facts: UnitFacts
@@ -117,7 +137,7 @@ export async function generateUnitCopy(args: {
     purpose: args.purpose,
     model: COPY_MODEL,
     promptVersion: UNIT_COPY_PROMPT_VERSION,
-    inputs: { facts: args.facts, development: args.development, revisionNotes: args.revisionNotes, instructions: INSTRUCTIONS },
+    inputs: unitCopyCacheInputs(args.facts, args.development, args.revisionNotes),
     schema: UnitCopy,
     call: () =>
       generateStructured({

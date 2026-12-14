@@ -61,7 +61,7 @@ function expectArray(value: unknown, context: string): unknown[] {
 }
 
 function parseProperties<T extends Record<string, ReadSpec>>(specs: T, props: JsonObject, context: string): PropertyValues<T> {
-  const values: Record<string, string | number | null> = {}
+  const values: Record<string, string | number | boolean | null> = {}
   for (const [name, spec] of Object.entries(specs)) {
     const raw = props[name]
     if (raw === undefined || raw === null) {
@@ -85,6 +85,10 @@ function parseProperties<T extends Record<string, ReadSpec>>(specs: T, props: Js
         break
       case 'string':
         if (typeof raw !== 'string') throw new Error(`${context}.${name} must be a string`)
+        values[name] = raw
+        break
+      case 'bool':
+        if (typeof raw !== 'boolean') throw new Error(`${context}.${name} must be true or false`)
         values[name] = raw
         break
     }
@@ -210,50 +214,70 @@ export function fixtureExpected(json: JsonObject): Map<string, ExpectedUnit> {
   return expected
 }
 
-/** Builds the BuildInput. `filesDir` holds the downloaded files (outside the repo). */
-export async function loadFixture(fixturePath: string, filesDir: string): Promise<Fixture> {
-  const json = await readFixtureJson(fixturePath)
+function fixtureBundle(json: JsonObject): DevelopmentBundle | StandaloneBundle {
   const kind = json.kind
-  const files = fixtureFiles(json)
   const requested = { objectTypeId: '', id: '' }
-  let bundle: DevelopmentBundle | StandaloneBundle
   if (kind === 'development') {
     const development = fixtureDevelopment(json.development, 'development')
     const units = expectArray(json.units, 'units').map((raw, index) => fixtureListing(raw, `units[${index}]`))
     requested.objectTypeId = development.objectTypeId
     requested.id = development.id
-    bundle = { kind: 'development', requested, development, units, company: fixtureCompany(json.company) }
-  } else if (kind === 'standalone') {
+    return { kind: 'development', requested, development, units, company: fixtureCompany(json.company) }
+  }
+  if (kind === 'standalone') {
     const listing = fixtureListing(json.listing, 'listing')
     requested.objectTypeId = listing.objectTypeId
     requested.id = listing.id
-    bundle = { kind: 'standalone', requested, listing, linkedListingIds: [] }
-  } else {
-    throw new Error(`fixture kind must be "development" or "standalone", got ${JSON.stringify(kind)}`)
+    return { kind: 'standalone', requested, listing, linkedListingIds: [] }
   }
+  throw new Error(`fixture kind must be "development" or "standalone", got ${JSON.stringify(kind)}`)
+}
 
+function fixtureAttachment(file: FixtureFile, size: number, load: () => Promise<Uint8Array>): AttachmentFile {
+  return {
+    fileId: file.fileId,
+    name: file.name,
+    extension: file.extension,
+    mimeType: mimeTypeForExtension(file.extension),
+    size,
+    updatedAt: file.updatedAt,
+    classification: classifyAttachment({
+      fileName: file.name,
+      extension: file.extension,
+      hubspotType: file.hubspotType,
+      singleAttachmentNoteTexts: file.noteText ? [file.noteText] : [],
+    }),
+    recordIds: file.recordIds,
+    load,
+  }
+}
+
+/** Builds the BuildInput. `filesDir` holds the downloaded files (outside the repo). */
+export async function loadFixture(fixturePath: string, filesDir: string): Promise<Fixture> {
+  const json = await readFixtureJson(fixturePath)
+  const files = fixtureFiles(json)
+  const bundle = fixtureBundle(json)
   const attachments: AttachmentFile[] = []
   for (const file of files) {
     const localPath = path.join(filesDir, file.localName)
     const info = await stat(localPath).catch((error: unknown) => {
       throw new Error(`Fixture file ${localPath} is missing; run scripts/pipeline/fetch-fixture-files.ts first`, { cause: error })
     })
-    attachments.push({
-      fileId: file.fileId,
-      name: file.name,
-      extension: file.extension,
-      mimeType: mimeTypeForExtension(file.extension),
-      size: info.size,
-      updatedAt: file.updatedAt,
-      classification: classifyAttachment({
-        fileName: file.name,
-        extension: file.extension,
-        hubspotType: file.hubspotType,
-        singleAttachmentNoteTexts: file.noteText ? [file.noteText] : [],
-      }),
-      recordIds: file.recordIds,
-      load: async () => new Uint8Array(await readFile(localPath)),
-    })
+    attachments.push(fixtureAttachment(file, info.size, async () => new Uint8Array(await readFile(localPath))))
   }
   return { input: { bundle, attachments }, files, expected: fixtureExpected(json) }
+}
+
+/**
+ * Metadata-only BuildInput for pure checks (fingerprints): no downloaded files needed. Sizes are 0 and `load()`
+ * throws at once (not a rejected promise), so any code path that reads file bytes fails the check.
+ */
+export async function loadFixtureMetadata(fixturePath: string): Promise<BuildInput> {
+  const json = await readFixtureJson(fixturePath)
+  const attachments = fixtureFiles(json).map((file) =>
+    fixtureAttachment(file, 0, () => {
+      throw new Error(`File ${file.fileId} was loaded, but this fixture input is metadata only`)
+    })
+  )
+  return { bundle: fixtureBundle(json), attachments }
 }
