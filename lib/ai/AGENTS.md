@@ -24,6 +24,14 @@
 - Inheritance: the development owns building copy, amenities, finishes, brochure, shared photos, delivery date,
   base SEO. Units hold unit facts, floor plan, rooms, photos, status, short unit copy, unit SEO. Unit prompts
   get the development copy and must not repeat it. Never copy building data onto a unit.
+- No cascade (decision 2026-12-13): unit copy is keyed on the unit's facts, rooms and Revision Notes plus the building
+  address and neighborhood, never on the building copy (that stays prompt context; repeats still warn). The building
+  copy gets a unit-mix summary (`copy/unit-mix.ts`: bed/bath/size ranges of the drafted units, raw HubSpot numbers,
+  no interior levels) instead of unit rows, so one unit's change re-runs the building copy only when a range moves.
+- Edit, not rewrite (decision 2026-12-13): on every uncached copy call with an existing draft, the current copy goes
+  in `<current_copy>` and the model keeps its wording, changing only what new data or notes require. It is never in
+  a cache key. Revision Notes with "from scratch", "start over", "start fresh", "fresh rewrite" or "completely new"
+  drop it (`wantsFreshRewrite`), so the agent can still ask for new copy.
 - AI-written: development `headline` (6–12 words, title case) and `caption` on every uploaded photo (1–6 words;
   floor plans get alt text only). `copy/prompts.ts` checks the limits. An out-of-limits answer is asked again
   once with a note naming the problem (`copy/retry.ts`, decision 2026-12-13); a second one throws, uncached.
@@ -49,6 +57,14 @@
 - Free Gateway tier: 5 req/min (`gateway.ts` `MODEL_REQUESTS_PER_MINUTE`); a 429 waits 1 min (max 2); no SDK retries.
 - Cache (`cache.ts`): every AI answer is keyed on sha256(model, prompt version, inputs) in private `aiCache.<sha>`
   docs (no writes in `--dry-run`): same inputs → same output; new revision notes or facts → new call.
+- Fingerprint (`fingerprint.ts`, "Website Out of Date"): pure, metadata only. One piece per AI call (keys
+  `development-copy`, `development-photos`, `unit-floorplan|unit-corrections|unit-copy|unit-photos:<listingId>`,
+  `listing-floorplan|listing-corrections|listing-copy|listing-photos`) whose inputs are exactly the HubSpot parts of
+  that call's cache key, plus a non-AI page facts piece per record (`development-facts`, `unit-facts:<id>`,
+  `listing-facts`). Price, MLS Number and Website Listing Status are left out (live sync); a unit joining or leaving
+  the draft is one change. Input labels are agent-facing: "Bedrooms (#2N)", "Shared Amenities", "Name (building)".
+  Any change to a cache key's inputs must be mirrored here and in `check-pure.ts`; a label change bumps
+  `FINGERPRINT_VERSION`.
 - No Next.js-only APIs here (`next/*`, `cookies()`, `revalidatePath`): the CLI and route handlers share it.
 
 ## Key Files & Entry Points
@@ -56,7 +72,8 @@
   `loadHubSpotInput({ objectType, recordId })` → `BuildInput` (A2 bundle + attachment loaders).
 - `gateway.ts` (models, `AiError`, `generateStructured`, `UsageLedger`), `schemas.ts` (Zod model contracts).
 - `floorplan/{extract,dimensions,levels,normalize,corrections,override}.ts`, `consistency.ts`.
-- `copy/{prompts,development,unit,listing,alt-text}.ts`.
+- `copy/{prompts,development,unit,unit-mix,listing,alt-text}.ts`; `*CopyCacheInputs` export each copy cache key.
+- `fingerprint.ts`: `fingerprintBundle`, `compareFingerprints`, `parseBundleFingerprint` (A5 consumes them).
 - `inputs.ts` (attachments per record + input checks), `assets.ts` (`ensureSanityAsset`), `mapping.ts`,
   `draft-writer.ts` (allowlists, slugs, actions), `notes.ts` (`ai_sync_notes` < 4,000 chars), `cache.ts`,
   `sanity-client.ts` (`createPipelineClient(dataset)` throws without token).
@@ -75,6 +92,7 @@ npx tsx scripts/pipeline/build-draft.ts --record <id> --object 0-420 --dataset s
 ```
 - `--dataset` other than `staging` needs `--allow-production`; agents never pass it.
 - Rerun proves idempotency: same asset ids, zero uploads, zero model calls, same draft content.
+- `check-pure.ts` runs the fingerprint checks on the fixture's metadata (`loadFixtureMetadata`, no files; `load()` throws).
 
 ## Do Not Touch
 - `lib/hubspot/*` (A2; HubSpot is read-only here), `lib/hubspot.ts`, `lib/listing-sync/` and the cron route (A5),

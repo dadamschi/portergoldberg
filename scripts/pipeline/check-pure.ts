@@ -5,6 +5,21 @@
 
 import assert from 'node:assert/strict'
 import { cacheKey } from '../../lib/ai/cache'
+import { developmentPromptText, type DevelopmentFacts } from '../../lib/ai/copy/development'
+import { listingPromptText, type ListingFacts } from '../../lib/ai/copy/listing'
+import { unitCopyCacheInputs, unitPromptText, type DevelopmentContext, type UnitFacts } from '../../lib/ai/copy/unit'
+import { unitMixHubSpotText, unitMixOf, unitMixPromptLines } from '../../lib/ai/copy/unit-mix'
+import {
+  compareFingerprints,
+  fingerprintBundle,
+  FINGERPRINT_VERSION,
+  parseBundleFingerprint,
+  type BundleFingerprint,
+  type FingerprintChange,
+} from '../../lib/ai/fingerprint'
+import type { BuildInput } from '../../lib/ai/inputs'
+import type { ListingRecord } from '../../lib/hubspot/records'
+import { loadFixtureMetadata } from './fixture'
 import { checkFloorplanConsistency, countBedrooms } from '../../lib/ai/consistency'
 import { galleryImageValue } from '../../lib/ai/assets'
 import { photoBatchProblems, photoTextsFromBatch } from '../../lib/ai/copy/alt-text'
@@ -22,6 +37,7 @@ import {
   headlineProblems,
   normalizeBrand,
   repeatedPhrases,
+  wantsFreshRewrite,
   wordCount,
 } from '../../lib/ai/copy/prompts'
 import { AiError } from '../../lib/ai/gateway'
@@ -530,7 +546,499 @@ async function asyncChecks(): Promise<void> {
   })
 }
 
+// ---------------------------------------------------------------------------------------------
+// Fingerprints, cache keys and edit-instead-of-rewrite (A4, decisions 2026-12-13)
+// ---------------------------------------------------------------------------------------------
+
+const FIXTURE = 'scripts/pipeline/fixtures/1658-burling-test.json'
+const UNIT_1N = '910000011'
+const UNIT_1S = '910000012'
+const UNIT_2N = '910000013'
+const UNIT_2S = '910000014'
+
+function cloneInput(input: BuildInput): BuildInput {
+  return {
+    bundle: structuredClone(input.bundle),
+    attachments: input.attachments.map((file) => ({ ...file, recordIds: [...file.recordIds] })),
+  }
+}
+
+function edited(base: BuildInput, change: (input: BuildInput) => void): BuildInput {
+  const copy = cloneInput(base)
+  change(copy)
+  return copy
+}
+
+function unitOf(input: BuildInput, id: string): ListingRecord {
+  if (input.bundle.kind !== 'development') throw new Error('not a development bundle')
+  const unit = input.bundle.units.find((candidate) => candidate.id === id)
+  if (!unit) throw new Error(`no unit ${id}`)
+  return unit
+}
+
+function developmentOf(input: BuildInput) {
+  if (input.bundle.kind !== 'development') throw new Error('not a development bundle')
+  return input.bundle.development
+}
+
+function touchFile(input: BuildInput, fileId: string, updatedAt = '2026-12-14T09:30:00.000Z'): void {
+  const index = input.attachments.findIndex((file) => file.fileId === fileId)
+  if (index === -1) throw new Error(`no file ${fileId}`)
+  input.attachments[index] = { ...input.attachments[index], updatedAt }
+}
+
+function diff(base: BuildInput, next: BuildInput): FingerprintChange {
+  const result = compareFingerprints(fingerprintBundle(base), fingerprintBundle(next))
+  if (result === 'incomparable') throw new Error('unexpected incomparable')
+  if (result.aiRedo.length > 0) assert.ok(result.changed.length > 0, 'an AI redo always comes with a change')
+  return result
+}
+
+async function fingerprintChecks(): Promise<void> {
+  const base = await loadFixtureMetadata(FIXTURE)
+  const fp = fingerprintBundle(base)
+
+  await checkAsync('fingerprint: pieces mirror the AI calls (reading only without Rooms Override; corrections only for size notes)', async () => {
+    assert.equal(fp.version, FINGERPRINT_VERSION)
+    assert.deepEqual(Object.keys(fp.pieces).sort(), [
+      'development-copy',
+      'development-facts',
+      'development-photos',
+      `unit-copy:${UNIT_1N}`,
+      `unit-copy:${UNIT_1S}`,
+      `unit-copy:${UNIT_2N}`,
+      `unit-copy:${UNIT_2S}`,
+      `unit-corrections:${UNIT_2S}`,
+      `unit-facts:${UNIT_1N}`,
+      `unit-facts:${UNIT_1S}`,
+      `unit-facts:${UNIT_2N}`,
+      `unit-facts:${UNIT_2S}`,
+      `unit-floorplan:${UNIT_1N}`,
+      `unit-floorplan:${UNIT_2N}`,
+      `unit-floorplan:${UNIT_2S}`,
+      `unit-photos:${UNIT_1N}`,
+    ])
+    assert.equal(fp.pieces[`unit-copy:${UNIT_2N}`].label, 'Unit #2N description')
+    assert.equal(fp.pieces[`unit-facts:${UNIT_2N}`].ai, false)
+    assert.equal(fp.pieces['development-copy'].inputs['Unit mix (building)'], 'Bedrooms 3; Bathrooms 2.1 to 3.1; Square Footage 1,900 to 3,050')
+    assert.equal(fp.pieces[`unit-copy:${UNIT_2N}`].inputs['Bedrooms (#2N)'], '3')
+    assert.equal(
+      fp.pieces[`unit-floorplan:${UNIT_2N}`].inputs['Floor Plan (#2N)'],
+      '"1658-N-Burling-Unit-2N-Floor-Plan.jpg" (file 9100000131), updated 2026-12-13 12:00:00 UTC'
+    )
+    for (const piece of Object.values(fp.pieces)) {
+      for (const name of Object.keys(piece.inputs)) assert.doesNotMatch(name, /Price|MLS|Listing Status/, 'auto-synced fields are left out')
+    }
+    // The building narrative is no unit input; the building address and neighborhood are.
+    assert.deepEqual(
+      Object.keys(fp.pieces[`unit-copy:${UNIT_2N}`].inputs).filter((name) => name.endsWith('(building)')),
+      ['Name (building)', 'Neighborhood (building)']
+    )
+  })
+
+  await checkAsync('fingerprint: stable, order-independent, metadata only, JSON round trip', async () => {
+    assert.deepEqual(fingerprintBundle(base), fp)
+    const shuffled = edited(base, (input) => {
+      if (input.bundle.kind === 'development') input.bundle.units.reverse()
+      input.attachments.reverse()
+    })
+    assert.deepEqual(fingerprintBundle(shuffled), fp, 'unit and attachment order do not matter')
+    assert.deepEqual(compareFingerprints(fp, fingerprintBundle(base)), { changed: [], aiRedo: [] })
+    // Stored JSON with every key order reversed still parses (the hash sorts names) and compares equal.
+    const reversed: unknown = JSON.parse(
+      JSON.stringify(fp, (_key, value: unknown) =>
+        value !== null && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).reverse()) : value
+      )
+    )
+    const parsed = parseBundleFingerprint(reversed)
+    if (parsed === 'incomparable') throw new Error('unexpected incomparable')
+    assert.deepEqual(compareFingerprints(parsed, fp), { changed: [], aiRedo: [] })
+    assert.equal(parseBundleFingerprint({ version: FINGERPRINT_VERSION + 1, pieces: {} }), 'incomparable')
+    const tampered = parseBundleFingerprint(JSON.parse(JSON.stringify(fp)))
+    if (tampered === 'incomparable') throw new Error('unexpected incomparable')
+    tampered.pieces['development-copy'].inputs['Building City'] = 'Evanston'
+    assert.throws(() => parseBundleFingerprint(JSON.parse(JSON.stringify(tampered))), /does not match its hash/)
+    const otherVersion = { ...fp, version: FINGERPRINT_VERSION + 1 } as unknown as BundleFingerprint
+    assert.equal(compareFingerprints(otherVersion, fp), 'incomparable')
+  })
+
+  await checkAsync('fingerprint: Bedrooms on one unit redo only that unit (and the building only when the bedroom range moves)', async () => {
+    const twoBeds = edited(base, (input) => {
+      unitOf(input, UNIT_2N).native.hs_bedrooms = 2
+    })
+    assert.deepEqual(diff(base, twoBeds), {
+      changed: [
+        {
+          label: 'Unit mix (building)',
+          before: 'Bedrooms 3; Bathrooms 2.1 to 3.1; Square Footage 1,900 to 3,050',
+          after: 'Bedrooms 2 to 3; Bathrooms 2.1 to 3.1; Square Footage 1,900 to 3,050',
+        },
+        { label: 'Bedrooms (#2N)', before: '3', after: '2' },
+      ],
+      aiRedo: ['Building description', 'Unit #2N description'],
+    })
+    // Inside an unchanged range (2 to 3 before and after): the building copy stays.
+    const mixed = edited(base, (input) => {
+      unitOf(input, UNIT_2S).native.hs_bedrooms = 2
+      unitOf(input, UNIT_2N).native.hs_bedrooms = 2
+    })
+    const back = edited(mixed, (input) => {
+      unitOf(input, UNIT_2N).native.hs_bedrooms = 3
+    })
+    assert.deepEqual(diff(mixed, back), { changed: [{ label: 'Bedrooms (#2N)', before: '2', after: '3' }], aiRedo: ['Unit #2N description'] })
+  })
+
+  await checkAsync('fingerprint: square footage inside the summary range does not redo the building copy', async () => {
+    const inside = edited(base, (input) => {
+      unitOf(input, UNIT_1S).native.hs_square_footage = 3010
+    })
+    assert.deepEqual(diff(base, inside), {
+      changed: [{ label: 'Square Footage (#1S)', before: '3,000', after: '3,010' }],
+      aiRedo: ['Unit #1S description'],
+    })
+    // The building copy key holds the same summary.
+    const mixOf = (input: BuildInput) =>
+      unitMixOf(
+        [UNIT_1N, UNIT_1S, UNIT_2N, UNIT_2S].map((id) => {
+          const unit = unitOf(input, id)
+          return { beds: unit.native.hs_bedrooms, baths: unit.native.hs_bathrooms, sqft: unit.native.hs_square_footage }
+        })
+      )
+    assert.deepEqual(mixOf(inside), mixOf(base))
+    // The smallest size moving (1,900 → 1,910 on both small units) changes the range, so the building copy is redone.
+    const smallest = edited(base, (input) => {
+      unitOf(input, UNIT_2N).native.hs_square_footage = 1910
+      unitOf(input, UNIT_2S).native.hs_square_footage = 1910
+    })
+    assert.deepEqual(diff(base, smallest).aiRedo, ['Building description', 'Unit #2N description', 'Unit #2S description'])
+  })
+
+  await checkAsync('fingerprint: page-facts-only changes need no AI', async () => {
+    const facts = edited(base, (input) => {
+      unitOf(input, UNIT_1N).unit.hoa_monthly = 700
+      unitOf(input, UNIT_2S).unit.annual_taxes = 15250
+      if (input.bundle.kind === 'development') input.bundle.company = { id: '56131073799', name: 'Halcyon Development', primary: true }
+      touchFile(input, '9100000103') // the brochure, on the building and on unit 1N
+    })
+    const brochure = (day: string) => `"1658-N-Burling-Brochure.pdf" (file 9100000103), updated ${day} UTC`
+    assert.deepEqual(diff(base, facts), {
+      changed: [
+        { label: 'Company (building)', before: 'Halcyon Development Group (company 57601024908)', after: 'Halcyon Development (company 56131073799)' },
+        { label: 'Brochure (building)', before: brochure('2026-12-13 12:00:00'), after: brochure('2026-12-14 09:30:00') },
+        { label: 'Monthly HOA (#1N)', before: '650', after: '700' },
+        { label: 'Brochure (#1N)', before: brochure('2026-12-13 12:00:00'), after: brochure('2026-12-14 09:30:00') },
+        { label: 'Annual Taxes (#2S)', before: null, after: '15,250' },
+      ],
+      aiRedo: [],
+    })
+    // A floor plan on a Rooms Override unit is only uploaded: page facts, no reading.
+    const overrideDiff = diff(base, edited(base, (input) => touchFile(input, '9100000121')))
+    assert.deepEqual(overrideDiff.changed.map((change) => change.label), ['Floor Plan (#1S)'])
+    assert.deepEqual(overrideDiff.aiRedo, [])
+  })
+
+  await checkAsync('fingerprint: price, MLS Number, Website Listing Status and sync-written fields are no change', async () => {
+    const synced = edited(base, (input) => {
+      const unit = unitOf(input, UNIT_2N)
+      unit.native.hs_price = 1195000
+      unit.unit.mls_number = 'TEST-87654321'
+      unit.unit.listing_status = 'sold'
+      unit.sync.website_status = 'published'
+      unit.sync.ai_sync_notes = 'Published'
+      unit.sync.sanity_id = 'listing-hs-910000013'
+      unit.sync.live_website_url = 'https://www.portergoldberg.com/inventory/x/unit-2n'
+      unit.sync.website_out_of_date = true
+      unit.native.hs_name = 'Renamed listing record'
+      developmentOf(input).sync.website_status = 'draft_ready'
+      developmentOf(input).sync.last_synced_at = '2026-12-14T09:30:00.000Z'
+    })
+    assert.deepEqual(diff(base, synced), { changed: [], aiRedo: [] })
+  })
+
+  await checkAsync('fingerprint: a unit joining or leaving the draft is one entry', async () => {
+    const offMarket = edited(base, (input) => {
+      unitOf(input, UNIT_2N).unit.listing_status = 'off_market'
+    })
+    assert.deepEqual(diff(base, offMarket), {
+      changed: [{ label: 'Unit #2N', before: 'on the website draft', after: 'removed from the website draft' }],
+      aiRedo: [],
+    })
+    const internal = edited(base, (input) => {
+      unitOf(input, UNIT_2N).sync.website_status = 'internal_only'
+    })
+    assert.deepEqual(diff(base, internal), diff(base, offMarket))
+    assert.deepEqual(diff(offMarket, base), {
+      changed: [{ label: 'Unit #2N', before: null, after: 'added to the website draft' }],
+      aiRedo: ['Unit #2N floor plan reading', 'Unit #2N description'],
+    })
+    // A new unit Listing associated with the Project: the unit count changes the building copy too.
+    const withNewUnit =
+      (status: 'active' | 'packaging_prep') =>
+      (input: BuildInput): void => {
+        if (input.bundle.kind !== 'development') throw new Error('not a development bundle')
+        const unit = structuredClone(unitOf(input, UNIT_2N))
+        unit.id = '910000015'
+        unit.unit.unit_number = '3N'
+        unit.unit.listing_status = status
+        input.bundle.units.push(unit)
+      }
+    assert.deepEqual(diff(base, edited(base, withNewUnit('active'))), {
+      changed: [
+        { label: 'Number of units (building)', before: '4', after: '5' },
+        { label: 'Unit #3N', before: null, after: 'added to the website draft' },
+      ],
+      aiRedo: ['Building description', 'Unit #3N description'],
+    })
+    assert.deepEqual(diff(base, edited(base, withNewUnit('packaging_prep'))), {
+      changed: [{ label: 'Number of units (building)', before: '4', after: '5' }],
+      aiRedo: ['Building description'],
+    })
+  })
+
+  await checkAsync('fingerprint: Revision Notes redo that copy; size notes also redo the room size corrections', async () => {
+    const tone = edited(base, (input) => {
+      unitOf(input, UNIT_1N).sync.revision_notes = '  Emphasize the garage roof deck.  '
+    })
+    assert.deepEqual(diff(base, tone), {
+      changed: [{ label: 'Revision Notes (#1N)', before: null, after: 'Emphasize the garage roof deck.' }],
+      aiRedo: ['Unit #1N description'],
+    })
+    const sizes = edited(base, (input) => {
+      unitOf(input, UNIT_1N).sync.revision_notes = "Kitchen is 12' x 14'."
+    })
+    assert.deepEqual(diff(base, sizes).aiRedo, ['Unit #1N room size corrections', 'Unit #1N description'])
+    const building = edited(base, (input) => {
+      developmentOf(input).sync.revision_notes = 'Lead with the elevator.'
+    })
+    assert.deepEqual(diff(base, building).aiRedo, ['Building description'])
+    const blank = edited(base, (input) => {
+      unitOf(input, UNIT_1N).sync.revision_notes = '   '
+    })
+    assert.deepEqual(diff(base, blank), { changed: [], aiRedo: [] }, 'blank notes are no notes')
+  })
+
+  await checkAsync('fingerprint: a new floor plan file redoes that reading and the copy that depends on it; an amenity redoes only the building', async () => {
+    const plan = (day: string) => `"1658-N-Burling-Unit-2N-Floor-Plan.jpg" (file 9100000131), updated ${day} UTC`
+    assert.deepEqual(diff(base, edited(base, (input) => touchFile(input, '9100000131'))), {
+      changed: [{ label: 'Floor Plan (#2N)', before: plan('2026-12-13 12:00:00'), after: plan('2026-12-14 09:30:00') }],
+      aiRedo: ['Unit #2N floor plan reading', 'Unit #2N description'],
+    })
+    const sized = diff(base, edited(base, (input) => touchFile(input, '9100000141', '2026-12-14T09:30:00.123Z')))
+    assert.equal(sized.changed[0].after, '"1658-N-Burling-Unit-2S-Floor-Plan.jpg" (file 9100000141), updated 2026-12-14 09:30:00.123 UTC')
+    assert.deepEqual(sized.aiRedo, ['Unit #2S floor plan reading', 'Unit #2S room size corrections', 'Unit #2S description'])
+    const photo = edited(base, (input) => {
+      input.attachments.push({ ...input.attachments[0], fileId: '9100000132', name: 'Unit-2N-kitchen', recordIds: [UNIT_2N] })
+    })
+    assert.deepEqual(diff(base, photo), {
+      changed: [
+        { label: 'Photo "Unit-2N-kitchen.jpg" (#2N)', before: null, after: '"Unit-2N-kitchen.jpg" (file 9100000132), updated 2026-12-13 12:00:00 UTC' },
+      ],
+      aiRedo: ['Unit #2N photo captions'],
+    })
+    const amenity = edited(base, (input) => {
+      developmentOf(input).building.shared_amenities += '\nBike room'
+    })
+    assert.deepEqual(diff(base, amenity).aiRedo, ['Building description'], 'no unit copy is redone')
+    const bullets = edited(base, (input) => {
+      const building = developmentOf(input).building
+      building.shared_amenities = `- ${(building.shared_amenities ?? '').split('\n').join('\n\n- ')}\n`
+    })
+    assert.deepEqual(diff(base, bullets), { changed: [], aiRedo: [] }, 'bullets and blank lines are read away, as Generate does')
+  })
+
+  await checkAsync('fingerprint: changes come in a stable order (building, then units by number); a renumbered unit is one change', async () => {
+    const several = edited(base, (input) => {
+      unitOf(input, UNIT_2S).native.hs_bedrooms = 4
+      unitOf(input, UNIT_1N).unit.parking = '2 indoor garage spaces'
+      developmentOf(input).building.neighborhood = 'Old Town'
+      unitOf(input, UNIT_1N).unit.exposure = 'East'
+    })
+    const result = diff(base, several)
+    assert.deepEqual(
+      result.changed.map((change) => change.label),
+      ['Neighborhood (building)', 'Unit mix (building)', 'Exposure (#1N)', 'Parking (#1N)', 'Bedrooms (#2S)']
+    )
+    assert.deepEqual(result.aiRedo, [
+      'Building description',
+      'Building photo captions',
+      'Unit #1N description',
+      'Unit #1N photo captions',
+      'Unit #1S description',
+      'Unit #2N description',
+      'Unit #2S description',
+    ])
+    const renumbered = edited(base, (input) => {
+      unitOf(input, UNIT_2N).unit.unit_number = '2NW'
+    })
+    assert.deepEqual(diff(base, renumbered), {
+      changed: [{ label: 'Unit Number (#2NW)', before: '2N', after: '2NW' }],
+      aiRedo: ['Unit #2NW floor plan reading', 'Unit #2NW description'],
+    })
+  })
+
+  await checkAsync('fingerprint: standalone listing', async () => {
+    const listing = structuredClone(unitOf(base, UNIT_2N))
+    listing.unit.listing_type = 'condo'
+    listing.native.hs_address_1 = '1500 N. Lake Shore Dr'
+    listing.native.hs_city = 'Chicago'
+    listing.native.hs_year_built = 1929
+    const standalone: BuildInput = {
+      bundle: { kind: 'standalone', requested: { objectTypeId: listing.objectTypeId, id: listing.id }, listing, linkedListingIds: [] },
+      attachments: base.attachments.filter((file) => file.recordIds.includes(UNIT_2N)),
+    }
+    const pieces = fingerprintBundle(standalone).pieces
+    assert.deepEqual(Object.keys(pieces).sort(), ['listing-copy', 'listing-facts', 'listing-floorplan'])
+    assert.equal(pieces['listing-copy'].inputs['Year Built'], '1929')
+    assert.equal(pieces['listing-facts'].inputs['Website Listing Type'], 'Condo')
+    const built = edited(standalone, (input) => {
+      if (input.bundle.kind === 'standalone') input.bundle.listing.native.hs_year_built = 1930
+    })
+    assert.deepEqual(diff(standalone, built), { changed: [{ label: 'Year Built', before: '1929', after: '1930' }], aiRedo: ['Listing description'] })
+    const priced = edited(standalone, (input) => {
+      if (input.bundle.kind === 'standalone') input.bundle.listing.native.hs_price = 999000
+    })
+    assert.deepEqual(diff(standalone, priced), { changed: [], aiRedo: [] })
+  })
+}
+
+check('unit copy cache key ignores the building copy; the prompt still shows it', () => {
+  const facts: UnitFacts = {
+    unitNumber: '2N',
+    beds: '3',
+    baths: '2.5',
+    sqft: '1,900 ft²',
+    floor: '2',
+    exposure: 'East and West',
+    outdoorSpace: null,
+    parking: null,
+    interiorLevels: ['2nd Floor'],
+    rooms: [{ name: 'Kitchen', level: '2nd Floor', dimensionsRaw: '10′ × 16′' }],
+  }
+  const building: DevelopmentContext = {
+    address: '1658 N. Burling',
+    neighborhood: 'Lincoln Park',
+    architectureNarrative: 'A boutique building with an elevator.',
+    sharedAmenities: ['Elevator'],
+    finishPackageTitles: ['Kitchen'],
+  }
+  const key = (context: DevelopmentContext, notes: string | null = null) =>
+    cacheKey({ kind: 'unit-copy', model: 'm', promptVersion: 'v', inputs: unitCopyCacheInputs(facts, context, notes) })
+  const rewritten = { ...building, architectureNarrative: 'A different narrative.', sharedAmenities: ['Elevator', 'Bike room'], finishPackageTitles: [] }
+  assert.equal(key(rewritten), key(building), 'a new building narrative, amenity or finish package keeps the unit key')
+  assert.notEqual(key({ ...building, address: '1660 N. Burling' }), key(building))
+  assert.notEqual(key({ ...building, neighborhood: 'Old Town' }), key(building))
+  assert.notEqual(key(building, 'Emphasize the light.'), key(building))
+  assert.ok(unitPromptText(facts, building, null, null).includes('A boutique building with an elevator.'), 'the prompt keeps the do-not-repeat context')
+})
+
+check('edit instead of rewrite: current copy on every uncached call, dropped only for a fresh start', () => {
+  for (const fresh of ['Rewrite from scratch.', 'Please start over', 'Start fresh with the roof deck', 'A fresh rewrite, please', 'Completely new copy']) {
+    assert.equal(wantsFreshRewrite(fresh), true, fresh)
+  }
+  for (const edit of [null, 'Rewrite the second paragraph', 'Emphasize the fresh air on the roof deck', 'Kitchen is 12 x 14']) {
+    assert.equal(wantsFreshRewrite(edit), false, String(edit))
+  }
+  const facts: UnitFacts = {
+    unitNumber: '2N',
+    beds: '3',
+    baths: null,
+    sqft: null,
+    floor: null,
+    exposure: null,
+    outdoorSpace: null,
+    parking: null,
+    interiorLevels: [],
+    rooms: [],
+  }
+  const building: DevelopmentContext = {
+    address: '1658 N. Burling',
+    neighborhood: null,
+    architectureNarrative: 'Narrative.',
+    sharedAmenities: [],
+    finishPackageTitles: [],
+  }
+  const current = { description: 'Approved unit text.', seoTitle: 'Unit 2N', seoDescription: null }
+  assert.match(unitPromptText(facts, building, null, current), /<current_copy>\n[\s\S]*Approved unit text\./, 'no notes: still an edit')
+  assert.match(unitPromptText(facts, building, 'Rewrite the second paragraph', current), /<revision_notes>[\s\S]*<current_copy>/)
+  assert.doesNotMatch(unitPromptText(facts, building, 'Rewrite from scratch', current), /<current_copy>/)
+  assert.doesNotMatch(unitPromptText(facts, building, null, null), /<current_copy>/)
+  assert.doesNotMatch(
+    unitPromptText(facts, building, null, { description: '  ', seoTitle: null, seoDescription: null }),
+    /<current_copy>/,
+    'an empty draft is no copy to edit'
+  )
+  const listingFacts: ListingFacts = {
+    propertyType: 'Condo',
+    address: '1500 N. Lake Shore Dr',
+    unitNumber: '12A',
+    neighborhood: null,
+    city: 'Chicago',
+    beds: '2',
+    baths: '2',
+    sqft: null,
+    yearBuilt: null,
+    floor: null,
+    exposure: null,
+    outdoorSpace: null,
+    parking: null,
+    interiorLevels: [],
+    rooms: [],
+  }
+  assert.match(listingPromptText(listingFacts, null, { description: 'Approved listing text.', seoTitle: null, seoDescription: null }), /<current_copy>/)
+  const developmentFacts: DevelopmentFacts = {
+    address: '1658 N. Burling',
+    neighborhood: 'Lincoln Park',
+    city: 'Chicago',
+    projectType: 'new construction',
+    totalUnits: 4,
+    estimatedDelivery: null,
+    sharedAmenities: [],
+    finishHighlights: [],
+    brief: null,
+    unitMix: unitMixOf([{ beds: 3, baths: 2.1, sqft: 1900 }]),
+  }
+  const developmentCurrent = { headline: 'Approved Headline', architectureNarrative: null, finishPackages: [], seoTitle: null, seoDescription: null }
+  assert.match(developmentPromptText(developmentFacts, null, developmentCurrent), /<current_copy>[\s\S]*Approved Headline/)
+  assert.doesNotMatch(developmentPromptText(developmentFacts, 'Start over', developmentCurrent), /<current_copy>/)
+})
+
+check('unit mix: ranges of HubSpot values; the prompt shows website values and no unit rows', () => {
+  const mix = unitMixOf([
+    { beds: 3, baths: 3.1, sqft: 3050 },
+    { beds: 3, baths: 2.1, sqft: 1900 },
+    { beds: null, baths: 3.2, sqft: null },
+  ])
+  assert.deepEqual(mix, { bedrooms: { min: 3, max: 3 }, bathrooms: { min: 2.1, max: 3.2 }, squareFootage: { min: 1900, max: 3050 } })
+  assert.deepEqual(unitMixPromptLines(mix), [
+    ['bedrooms', '3'],
+    ['bathrooms', '2.5 to 3/2'],
+    ['interior sizes', '1,900 to 3,050 ft²'],
+  ])
+  assert.equal(unitMixHubSpotText(mix), 'Bedrooms 3; Bathrooms 2.1 to 3.2; Square Footage 1,900 to 3,050')
+  assert.deepEqual(unitMixOf([]), { bedrooms: null, bathrooms: null, squareFootage: null })
+  assert.equal(unitMixHubSpotText(unitMixOf([])), null)
+  const text = developmentPromptText(
+    {
+      address: '1658 N. Burling',
+      neighborhood: null,
+      city: 'Chicago',
+      projectType: null,
+      totalUnits: 4,
+      estimatedDelivery: null,
+      sharedAmenities: [],
+      finishHighlights: [],
+      brief: null,
+      unitMix: mix,
+    },
+    null,
+    null
+  )
+  assert.match(text, /<residences>\nbedrooms: 3\nbathrooms: 2\.5 to 3\/2\ninterior sizes: 1,900 to 3,050 ft²\n<\/residences>/)
+  assert.doesNotMatch(text, /unit:/)
+})
+
 asyncChecks()
+  .then(fingerprintChecks)
   .then(() => console.log(`\n${passed} checks passed`))
   .catch((error: unknown) => {
     console.error(error)

@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto'
 import type { DevelopmentBundle, StandaloneBundle } from '../hubspot/bundle'
 import { computeDevelopmentUnitCounts } from '../hubspot/bundle'
 import { isHalcyonCompany } from '../hubspot/companies'
-import type { DevelopmentRecord, ListingRecord } from '../hubspot/records'
+import type { ListingRecord } from '../hubspot/records'
 import type { ListingStatusType, Room, RoomLevel } from '../../types'
 import {
   ensureSanityAsset,
@@ -31,6 +31,7 @@ import { generatePhotoText, type PhotoText } from './copy/alt-text'
 import { generateDevelopmentCopy, type DevelopmentFacts } from './copy/development'
 import { generateListingCopy, type ListingFacts } from './copy/listing'
 import { generateUnitCopy, type DevelopmentContext } from './copy/unit'
+import { unitMixOf } from './copy/unit-mix'
 import {
   assertRevisionsUnchanged,
   currentDoc,
@@ -61,6 +62,7 @@ import {
   groupAttachments,
   partitionUnits,
   PipelineInputError,
+  revisionNotesOf,
   type AttachmentFile,
   type BuildInput,
   type RecordAssets,
@@ -180,11 +182,6 @@ function tryMap<T>(problems: string[], where: string, fn: () => T): T | undefine
   }
 }
 
-function notesOf(record: ListingRecord | DevelopmentRecord): string | null {
-  const notes = record.sync.revision_notes?.trim() ?? ''
-  return notes.length > 0 ? notes : null
-}
-
 function shortKey(seed: string): string {
   return createHash('sha256').update(seed).digest('hex').slice(0, 12)
 }
@@ -280,7 +277,7 @@ function overrideOutcome(
     },
     unparsed: [],
   })
-  const notes = notesOf(listing)
+  const notes = revisionNotesOf(listing)
   if (notes && notesMentionSizes(notes)) {
     warnings.push('Size changes in Revision Notes were not applied: Rooms Override sets the rooms, so edit the sizes there.')
   }
@@ -322,7 +319,7 @@ async function processFloorplan(
   }
   let rooms = normalized.rooms
   let diff: RoomCorrection[] = []
-  const notes = notesOf(listing)
+  const notes = revisionNotesOf(listing)
   if (notes && rooms.length > 0) {
     const corrected = await correctRoomsFromNotes({
       rooms,
@@ -578,7 +575,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
 
   // Development copy.
   const counts = computeDevelopmentUnitCounts(bundle)
-  const developmentNotes = notesOf(development)
+  const developmentNotes = revisionNotesOf(development)
   const currentDevelopment = currentDoc(pairOf(developmentId))
   const facts: DevelopmentFacts = {
     address,
@@ -590,13 +587,14 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     sharedAmenities: development.building.shared_amenities ? splitLines(development.building.shared_amenities) : [],
     finishHighlights: development.building.finish_highlights ? splitLines(development.building.finish_highlights) : [],
     brief: development.native.hs_description?.trim() || null,
-    unitMix: units.map((unit) => ({
-      unitNumber: unit.unitNumber,
-      beds: unit.values.beds ?? null,
-      baths: unit.values.baths ?? null,
-      sqft: unit.values.sqft ?? null,
-      levels: floorplans.get(unit.record.id)?.levels.length ?? null,
-    })),
+    // Ranges of the raw HubSpot values (already checked above), so `fingerprint.ts` computes the same summary.
+    unitMix: unitMixOf(
+      units.map((unit) => ({
+        beds: unit.record.native.hs_bedrooms,
+        baths: unit.record.native.hs_bathrooms,
+        sqft: unit.record.native.hs_square_footage,
+      }))
+    ),
   }
   const developmentCopy = await generateDevelopmentCopy({
     facts,
@@ -644,7 +642,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
         rooms: (floorplan?.rooms ?? []).map((room) => ({ name: room.name, level: room.level, dimensionsRaw: room.dimensionsRaw })),
       },
       development: developmentContext,
-      revisionNotes: notesOf(unit.record),
+      revisionNotes: revisionNotesOf(unit.record),
       current: current ? { description: current.description, seoTitle: current.seoTitle, seoDescription: current.seoDescription } : null,
       cache: ctx.cache,
       ledger: ctx.ledger,
@@ -759,7 +757,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     const plans = await floorplanFields(book, unit.assets, `Floor plan of ${unit.label} at ${address}`)
     const brochure = await brochureUrlFields(ctx, book, unit.assets.brochure, pairOf(unit.documentId))
     const pending = [...photos.pending, ...plans.pending, ...brochure.pending]
-    const notes = notesOf(unit.record)
+    const notes = revisionNotesOf(unit.record)
     const record = unit.record
     specs.push({
       spec: {
@@ -897,7 +895,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
 
   const floorplan = await processFloorplan(ctx, listing, assets, label, override)
   if (!floorplan) warnings.push({ recordId: listing.id, message: 'No floor plan is attached, so the rooms table is empty.' })
-  const notes = notesOf(listing)
+  const notes = revisionNotesOf(listing)
   const current = currentDoc(pair)
   const facts: ListingFacts = {
     propertyType: listingType === 'condo' ? 'Condo' : 'Single-family home',
