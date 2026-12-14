@@ -10,6 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Always check Obsidian first** for any documentation before creating new files
 - **Never create `.md` files in the repo** for documentation (README.md is the exception)
 - **Scoped `AGENTS.md` files are permitted in-repo** strictly to guide coding agents on subsystem contracts, invariants and verification commands (general docs still go to Obsidian)
+- **Exception (user request, 2026-12-13):** `docs/hubspot-website-workflow.md`, linked from README.md, is the in-repo HubSpot → website workflow guide. Update it whenever the sync, its HubSpot fields or the Website Status rules change.
 - **All documentation updates** must be made in the Obsidian vault using `mcp__obsidian-vault__vault_write`
 
 **Documentation locations:**

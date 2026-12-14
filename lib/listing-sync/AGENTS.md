@@ -29,6 +29,8 @@
   HubSpot writes go through `hubspot-writer.ts` only (print mode logs exact payloads), and only to ids in the
   allowlist (`--allow-records` / `LISTING_SYNC_HUBSPOT_ALLOW_RECORDS`). `lib/hubspot/` stays read-only.
 - No Next.js-only APIs here (`next/*`): routes inject `revalidatePath`; the CLI has no revalidation.
+- Agent-facing behavior (statuses, required fields, what syncs after publish) is documented in
+  `docs/hubspot-website-workflow.md`: update it in the same change.
 
 ## Key Files & Entry Points
 - `run.ts`: `runListingSync(options, deps)` → `RunReport` (scan or one record).
