@@ -9,6 +9,8 @@ import { client } from '@/lib/client'
 import { AGENTS_QUERY, RECENT_NEWSLETTER_QUERY } from '@/lib/queries'
 import type { Agent } from '@/types'
 import { SITE_URL } from '@/lib/constants'
+import { isDraftModeEnabled } from '@/lib/sanity/fetch-client'
+import { DraftModeBanner } from '@/components/inventory/DraftModeBanner'
 
 // Default revalidation for all pages (24 hours)
 // Override in specific pages that need different values
@@ -98,9 +100,11 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const [agents, recentNewsletter] = await Promise.all([
+  const [agents, recentNewsletter, isDraft] = await Promise.all([
     getAgents(),
     getRecentNewsletter(),
+    // Always false while prerendering, so pages stay static. True only after /client/preview/[id].
+    isDraftModeEnabled(),
   ])
 
   return (
@@ -112,6 +116,7 @@ export default async function RootLayout({
       <body>
         <div className="page-container">
           <Nav items={NAV_ITEMS} />
+            {isDraft && <DraftModeBanner />}
             {children}
           <Footer agents={agents} />
         </div>

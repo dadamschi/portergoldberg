@@ -3,8 +3,10 @@ import Image from 'next/image'
 import { client } from '@/lib/client'
 import { HALCYON_LISTINGS_QUERY } from '@/lib/queries'
 import { addUtmParams } from '@/lib/utils/utm'
-import type { Listing } from '@/types'
+import type { DevelopmentCardData, Listing } from '@/types'
 import { ListingCard } from '@/components/ListingCard'
+import { DevelopmentCard } from '@/components/inventory/DevelopmentCard'
+import { summarizeUnits } from '@/lib/inventory'
 import { ContentTemplate } from '@/components'
 
 export const metadata: Metadata = {
@@ -15,6 +17,7 @@ export const metadata: Metadata = {
 type HalcyonData = {
   available: Listing[]
   sold: Listing[]
+  developments: DevelopmentCardData[]
 }
 
 async function getHalcyonListings(): Promise<HalcyonData> {
@@ -23,7 +26,10 @@ async function getHalcyonListings(): Promise<HalcyonData> {
 }
 
 export default async function HalcyonDevelopmentPage() {
-  const { available, sold } = await getHalcyonListings()
+  const { available, sold, developments } = await getHalcyonListings()
+  // One card per development: sold-out buildings move to Sold Projects.
+  const soldOutDevelopments = developments.filter((development) => summarizeUnits(development.units).soldOut)
+  const currentDevelopments = developments.filter((development) => !soldOutDevelopments.includes(development))
 
   const title = 'Halcyon Development'
   const heroData = {
@@ -124,10 +130,13 @@ export default async function HalcyonDevelopmentPage() {
       </section>
 
 
-      {available.length > 0 && (
+      {(available.length > 0 || currentDevelopments.length > 0) && (
         <section className="pg-halcyon-projects">
           <h2>Available & Coming Soon</h2>
           <div className="pg-halcyon-listings-grid">
+            {currentDevelopments.map((development) => (
+              <DevelopmentCard key={development._id} development={development} />
+            ))}
             {available.map((listing) => (
               <ListingCard key={listing._id} listing={listing} />
             ))}
@@ -135,10 +144,13 @@ export default async function HalcyonDevelopmentPage() {
         </section>
       )}
 
-      {sold.length > 0 && (
+      {(sold.length > 0 || soldOutDevelopments.length > 0) && (
         <section className="pg-halcyon-projects">
           <h2>Sold Projects</h2>
           <div className="pg-halcyon-listings-grid">
+            {soldOutDevelopments.map((development) => (
+              <DevelopmentCard key={development._id} development={development} />
+            ))}
             {sold.map((listing) => (
               <ListingCard key={listing._id} listing={listing} />
             ))}

@@ -16,6 +16,145 @@ export const imageFragment = /* groq */ `
 `
 
 // =============================================================================
+// PROPERTY FRAGMENTS (developments, units, standalone listings)
+// Contract: components/inventory/AGENTS.md
+// =============================================================================
+
+const fileFragment = /* groq */ `
+  asset->{ _id, url, originalFilename, mimeType, size }
+`
+
+const galleryFragment = /* groq */ `
+  _key,
+  caption,
+  ${imageFragment}
+`
+
+/**
+ * A development's units, by unit number. Use inside a development projection: `^._id` is the
+ * development. In the drafts perspective `_id` is the published id, so draft units join too.
+ */
+const developmentUnitsFragment = /* groq */ `
+  *[_type == "listing" && parentDevelopment._ref == ^._id] | order(unitNumber asc) {
+    _id,
+    unitNumber,
+    "slug": slug.current,
+    statusType,
+    status,
+    price,
+    beds,
+    baths,
+    sqft,
+    floor,
+    "levels": array::unique(rooms[].level)
+  }
+`
+
+const publicRoomsFragment = /* groq */ `
+  // Room confidence (Studio review only) and approxSqft (AI consistency check only) are never fetched for public pages.
+  rooms[] { _key, _type, name, level, dimensionsRaw, widthFeet, lengthFeet, features }
+`
+
+/**
+ * Full unit rows for the development page: everything the residences list and floor plan viewer show.
+ * Same join as `developmentUnitsFragment`.
+ */
+const developmentPageUnitsFragment = /* groq */ `
+  *[_type == "listing" && parentDevelopment._ref == ^._id] | order(unitNumber asc) {
+    _id,
+    unitNumber,
+    "slug": slug.current,
+    statusType,
+    status,
+    price,
+    beds,
+    baths,
+    sqft,
+    floor,
+    "levels": array::unique(rooms[].level),
+    parking,
+    outdoorSpace,
+    exposure,
+    "floorplanImage": floorplanImage { ${imageFragment} },
+    "floorplanFile": floorplanFile { ${fileFragment} },
+    ${publicRoomsFragment}
+  }
+`
+
+const developmentCardProjection = /* groq */ `
+  _id,
+  name,
+  "slug": slug.current,
+  address,
+  neighborhood,
+  city,
+  developer,
+  "image": image { ${imageFragment} },
+  brochureUrl,
+  "units": ${developmentUnitsFragment}
+`
+
+/** Shared building data. Units read it through `parentDevelopment->`, never from copies. */
+const developmentFields = /* groq */ `
+  _id,
+  name,
+  "slug": slug.current,
+  hubspotId,
+  address,
+  neighborhood,
+  city,
+  developer,
+  isHalcyonProject,
+  projectType,
+  totalUnits,
+  estimatedDeliveryDate,
+  headline,
+  architectureNarrative,
+  sharedAmenities,
+  finishPackages[] { _key, title, items },
+  "image": image { ${imageFragment} },
+  "photos": photos[] { ${galleryFragment} },
+  "brochureFile": brochureFile { ${fileFragment} },
+  brochureUrl,
+  seo { title, description }
+`
+
+/** Unit or standalone listing fields. Never includes building copy. */
+const listingPageProjection = /* groq */ `
+  _id,
+  _updatedAt,
+  address,
+  neighborhood,
+  city,
+  price,
+  beds,
+  baths,
+  sqft,
+  status,
+  statusType,
+  "image": image { ${imageFragment} },
+  brochureUrl,
+  units,
+  hubspotId,
+  listingType,
+  unitNumber,
+  mlsNumber,
+  hoaMonthly,
+  annualTaxes,
+  parking,
+  outdoorSpace,
+  exposure,
+  floor,
+  "floorplanFile": floorplanFile { ${fileFragment} },
+  "floorplanImage": floorplanImage { ${imageFragment} },
+  ${publicRoomsFragment},
+  "slug": slug.current,
+  description,
+  "photos": photos[] { ${galleryFragment} },
+  seo { title, description }
+`
+
+// =============================================================================
 // LISTINGS
 // =============================================================================
 
@@ -39,7 +178,7 @@ export const LISTINGS_QUERY = defineQuery(/* groq */ `
 
 export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
  {
-    "available": *[_type == "listing" && statusType in ["active", "coming", "underContract"]] | order(featuredOrder asc) {
+    "available": *[_type == "listing" && !defined(parentDevelopment) && statusType in ["active", "coming", "underContract"]] | order(featuredOrder asc) {
           _id,
           address,
           neighborhood,
@@ -53,9 +192,11 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           "image": image { ${imageFragment} },
           brochureUrl,
           featured,
-          featuredOrder
+          featuredOrder,
+          listingType,
+          "slug": slug.current
         },
-    "sold": *[_type == "listing" && statusType == "sold" && defined(soldOrder)] |
+    "sold": *[_type == "listing" && !defined(parentDevelopment) && statusType == "sold" && defined(soldOrder)] |
       order(soldOrder asc) {
           _id,
           address,
@@ -70,10 +211,131 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           "image": image { ${imageFragment} },
           brochureUrl,
           featured,
-          featuredOrder
-        }
+          featuredOrder,
+          listingType,
+          "slug": slug.current
+        },
+    "developments": *[_type == "development" && defined(slug.current)] | order(name asc) {
+      ${developmentCardProjection}
+    }
   }
-  `) 
+  `)
+
+// =============================================================================
+// PROPERTY PAGES (/inventory/[slug], /inventory/[slug]/[unit])
+// =============================================================================
+
+/**
+ * A development or a standalone listing by slug (one namespace). Returns an array so the page can
+ * throw when two documents share a slug.
+ */
+export const INVENTORY_PAGE_QUERY = defineQuery(/* groq */ `
+  *[
+    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && listingType in ["sfh", "condo"]))
+    && slug.current == $slug
+  ] {
+    _type == "development" => { _type, _updatedAt, ${developmentFields}, "units": ${developmentPageUnitsFragment} },
+    _type == "listing" => { _type, ${listingPageProjection} }
+  }
+`)
+
+/** A unit by its slug and its development's slug. Array, like `INVENTORY_PAGE_QUERY`. */
+export const UNIT_PAGE_QUERY = defineQuery(/* groq */ `
+  *[
+    _type == "listing"
+    && defined(parentDevelopment)
+    && slug.current == $unit
+    && parentDevelopment->slug.current == $slug
+  ] {
+    ${listingPageProjection},
+    "parentDevelopment": parentDevelopment->{ ${developmentFields}, "units": ${developmentUnitsFragment} }
+  }
+`)
+
+export const INVENTORY_PAGE_PARAMS_QUERY = defineQuery(/* groq */ `
+  *[
+    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && listingType in ["sfh", "condo"]))
+    && defined(slug.current)
+  ].slug.current
+`)
+
+export const UNIT_PAGE_PARAMS_QUERY = defineQuery(/* groq */ `
+  *[
+    _type == "listing"
+    && defined(parentDevelopment)
+    && defined(slug.current)
+    && defined(parentDevelopment->slug.current)
+  ] {
+    "slug": parentDevelopment->slug.current,
+    "unit": slug.current
+  }
+`)
+
+/** Most items in the Halcyon Craftsmanship carousel (user decision 2026-12-13). */
+export const HALCYON_CRAFT_MAX_ITEMS = 15
+
+/**
+ * Extras for the brochure-style property pages: the agents (contact band) and, for Halcyon buildings,
+ * other Halcyon work (craftsmanship carousel) and the halcyonPage blurb (developer band).
+ * `$excludeId` is the page's own development (or standalone listing) id, published id: never shown in its own
+ * carousel. `halcyonCraft` is one list of at most HALCYON_CRAFT_MAX_ITEMS: developments first (by name), then
+ * standalone listings by `halcyonOrder`. Units never appear (they have a parentDevelopment), so the current
+ * development's units are excluded too.
+ */
+export const PROPERTY_EXTRAS_QUERY = defineQuery(/* groq */ `{
+  "agents": *[_type == "agent"] | order(order asc) {
+    _id,
+    name,
+    phone,
+    email,
+    "photo": photo { ${imageFragment} }
+  },
+  "halcyonCraft": [
+    ...(*[
+      _type == "development" && isHalcyonProject == true && _id != $excludeId
+      && defined(slug.current) && defined(image.asset)
+    ] | order(name asc) {
+      "kind": "development",
+      _id,
+      name,
+      address,
+      neighborhood,
+      city,
+      "slug": slug.current,
+      "image": image { ${imageFragment} },
+      "units": *[_type == "listing" && parentDevelopment._ref == ^._id] { statusType, price, beds }
+    }),
+    ...(*[
+      _type == "listing" && isHalcyonProject == true && !defined(parentDevelopment) && _id != $excludeId
+      && defined(image.asset)
+    ] | order(halcyonOrder asc) {
+      "kind": "listing",
+      _id,
+      address,
+      neighborhood,
+      statusType,
+      listingType,
+      "slug": slug.current,
+      "image": image { ${imageFragment} }
+    })
+  ][0...${HALCYON_CRAFT_MAX_ITEMS}],
+  "halcyonPage": *[_type == "halcyonPage"][0] {
+    "intro": aboutContent[style == "normal"][0...2] { "text": pt::text(@) }.text,
+    quote { text, attribution }
+  }
+}`)
+
+/** Read in the drafts perspective by /client/preview/[id]. Only property types, never private ids. */
+export const PREVIEW_TARGET_QUERY = defineQuery(/* groq */ `
+  *[_id == $id && _type in ["development", "listing"]][0] {
+    _id,
+    _type,
+    "slug": slug.current,
+    listingType,
+    "hasParent": defined(parentDevelopment),
+    "parentSlug": parentDevelopment->slug.current
+  }
+`)
 
 // =============================================================================
 // TESTIMONIALS
@@ -276,8 +538,12 @@ export const BUY_PAGE_QUERY = defineQuery(/* groq */ `
 // HALCYON LISTINGS
 // =============================================================================
 
+/**
+ * Units never show as cards: a development is one card. A development's `isHalcyonProject` is synced from
+ * HubSpot (the Project's company is Halcyon); a listing's is set in Studio.
+ */
 export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
-  "available": *[_type == "listing" && isHalcyonProject == true && statusType in ["active", "coming"]] | order(halcyonOrder asc) {
+  "available": *[_type == "listing" && !defined(parentDevelopment) && isHalcyonProject == true && statusType in ["active", "coming"]] | order(halcyonOrder asc) {
     _id,
     address,
     neighborhood,
@@ -290,9 +556,11 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     statusType,
     "image": image { ${imageFragment} },
     brochureUrl,
-    units
+    units,
+    listingType,
+    "slug": slug.current
   },
-  "sold": *[_type == "listing" && isHalcyonProject == true && statusType == "sold"] | order(halcyonOrder asc) {
+  "sold": *[_type == "listing" && !defined(parentDevelopment) && isHalcyonProject == true && statusType == "sold"] | order(halcyonOrder asc) {
     _id,
     address,
     neighborhood,
@@ -305,7 +573,12 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     statusType,
     "image": image { ${imageFragment} },
     brochureUrl,
-    units
+    units,
+    listingType,
+    "slug": slug.current
+  },
+  "developments": *[_type == "development" && defined(slug.current) && isHalcyonProject == true] | order(name asc) {
+    ${developmentCardProjection}
   }
 }`)
 
@@ -341,7 +614,7 @@ export const HOME_PAGE_QUERY = defineQuery(/* groq */ `{
     about { sectionLabel, headline, introParagraphs, tagline },
     social[] { platform, url }
   },
-  "listings": *[_type == "listing" && featured == true && featuredOrder != null] | order(order asc) {
+  "listings": *[_type == "listing" && !defined(parentDevelopment) && featured == true && featuredOrder != null] | order(order asc) {
     _id,
     address,
     neighborhood,
@@ -356,7 +629,9 @@ export const HOME_PAGE_QUERY = defineQuery(/* groq */ `{
     "image": image { ${imageFragment} },
     brochureUrl,
     featured,
-    featuredOrder
+    featuredOrder,
+    listingType,
+    "slug": slug.current
   },
   "closingHighlights": *[_type == "listing" && statusType == "sold" && closingHighlight == true && representation in ["buyer", "seller"]] | order(coalesce(closingHighlightDetails.order, closingHighlightOrder) asc, _updatedAt desc) {
     _id,
@@ -662,3 +937,35 @@ export const EMAIL_TEMPLATE_BY_ID_QUERY = defineQuery(/* groq */ `
     _updatedAt
   }
 `)
+
+// =============================================================================
+// SITEMAP
+// =============================================================================
+
+export const SITEMAP_QUERY = defineQuery(/* groq */ `{
+  "listings": *[_type in ["listing", "development"]] | order(_updatedAt desc)[0]._updatedAt,
+  "events": *[_type == "event"] | order(_updatedAt desc)[0]._updatedAt,
+  "latestNewsletter": *[_type == "newsletter"] | order(_updatedAt desc)[0]._updatedAt,
+  "newsletters": *[_type == "newsletter"] | order(publishedAt desc) {
+    "slug": slug.current,
+    publishedAt,
+    _updatedAt
+  },
+  "properties": *[
+    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && listingType in ["sfh", "condo"]))
+    && defined(slug.current)
+  ] | order(slug.current asc) {
+    "slug": slug.current,
+    _updatedAt
+  },
+  "units": *[
+    _type == "listing"
+    && defined(parentDevelopment)
+    && defined(slug.current)
+    && defined(parentDevelopment->slug.current)
+  ] | order(slug.current asc) {
+    "developmentSlug": parentDevelopment->slug.current,
+    "slug": slug.current,
+    _updatedAt
+  }
+}`)

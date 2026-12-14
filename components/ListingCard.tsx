@@ -2,10 +2,12 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import type { Listing } from '@/types'
 import { addUtmParams } from '@/lib/utils/utm'
 import { openContactForm } from '@/lib/utils/contact'
 import { textToMoney } from '@/lib/utils/text'
+import { standaloneListingPath } from '@/lib/inventory'
 
 const STATUS_CLASS: Record<string, string> = {
   active: 'pg-listing-status--active',
@@ -21,6 +23,8 @@ type ListingCardProps = {
 export function ListingCard({ listing }: ListingCardProps) {
   const [isActive, setIsActive] = useState(false)
   const { address, neighborhood, city, price, beds, baths, sqft, status, statusType, image, brochureUrl, units } = listing
+  // Only pipeline SFH/condo listings with a slug have a page. Older listings render as before.
+  const href = standaloneListingPath(listing)
 
   const statusText = status ?? statusType
   const contactMessage = `I'm interested in the property at ${address} ${neighborhood}.`
@@ -80,6 +84,11 @@ export function ListingCard({ listing }: ListingCardProps) {
           )} */}
         </div>
         <div className="pg-listing-actions">
+          {href && (
+            <Link href={href} className="pg-listing-btn">
+              View Details
+            </Link>
+          )}
           {brochureUrl && (
             <a
               href={addUtmParams(brochureUrl, { campaign: 'listing-brochure' })}
@@ -105,7 +114,13 @@ export function ListingCard({ listing }: ListingCardProps) {
           <div className="pg-listing-amenities">{amenities || '\u00A0'}</div>
         )}
         <div className="pg-listing-address">
-          {address}
+          {href ? (
+            <Link href={href} className="pg-listing-address-link">
+              {address}
+            </Link>
+          ) : (
+            address
+          )}
           {statusType !== 'coming' ? `, ${city || 'Chicago'}` : ` ${neighborhood}`}
         </div>
       </div>
