@@ -7,6 +7,7 @@
  * A 207 multi-status (some inputs failed) throws with the failed ids.
  */
 
+import { MAX_NOTES_CHARS } from '../ai/notes'
 import { isWebsiteStatus } from '../hubspot/listing-properties'
 import { DEVELOPMENT_OBJECT, LISTING_OBJECT } from '../hubspot/object-types'
 import { WRITABLE_PROPERTIES, type RecordUpdate, type SyncObjectTypeId } from './payloads'
@@ -54,6 +55,8 @@ function propertiesOf(update: RecordUpdate): Record<string, string> {
     if (typeof value !== 'string') throw new Error(`HubSpot property ${key} on record ${update.id} must be a string`)
     if (key === 'website_status' && !isWebsiteStatus(value)) throw new Error(`"${value}" is not a website_status option`)
     if (key === 'last_synced_at' && Number.isNaN(Date.parse(value))) throw new Error(`last_synced_at "${value}" is not a date`)
+    if (key === 'website_out_of_date' && value !== 'true' && value !== 'false') throw new Error(`website_out_of_date must be "true" or "false", got "${value}"`)
+    if (key === 'ai_sync_notes' && value.length > MAX_NOTES_CHARS) throw new Error(`ai_sync_notes for record ${update.id} has ${value.length} characters (limit ${MAX_NOTES_CHARS})`)
     properties[key] = value
   }
   if (Object.keys(properties).length === 0) throw new Error(`Update for HubSpot record ${update.id} has no properties`)

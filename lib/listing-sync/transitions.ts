@@ -17,7 +17,11 @@ import { propertyPath, standaloneListingPath, unitPath } from '../inventory'
 
 export type Transition = 'generate' | 'publish' | 'unpublish' | 'incremental'
 
-/** Driver statuses (Development or standalone Listing) the engine acts on. Everything else waits. */
+/**
+ * Driver statuses (Development or standalone Listing) the engine acts on. Everything else waits.
+ * `incremental` (no AI, no status change): structured fields onto the existing docs, take-downs of excluded
+ * units, and the "Website Out of Date" check. Draft Ready and Published drivers both get it.
+ */
 export function transitionFor(status: WebsiteStatus | null): Transition | null {
   switch (status) {
     case 'generate_ai_draft':
@@ -27,9 +31,9 @@ export function transitionFor(status: WebsiteStatus | null): Transition | null {
     case 'unpublish':
       return 'unpublish'
     case 'published':
+    case 'draft_ready':
       return 'incremental'
     case 'internal_only':
-    case 'draft_ready':
     case 'sync_error':
     case null:
       return null
@@ -42,9 +46,11 @@ export const TRANSITION_PRIORITY: Record<Transition, number> = { unpublish: 0, p
 /**
  * Steps per keyed transition. The website_status flip is always last: until it lands the record stays in its
  * action status, so a crashed run is picked up again with the same key and repeats only the unfinished tail.
+ * Generate's `baseline` stores the fingerprint of the exact build input (computed in `build`, kept in its output)
+ * in `pipelineFingerprint.<id>`, the reference for the out-of-date check.
  */
 export const TRANSITION_STEPS = {
-  generate: ['build', 'hubspot-fields', 'hubspot-status'],
+  generate: ['build', 'baseline', 'hubspot-fields', 'hubspot-status'],
   publish: ['publish', 'revalidate', 'hubspot-fields', 'hubspot-status'],
   unpublish: ['unpublish', 'revalidate', 'hubspot-fields', 'hubspot-status'],
 } as const satisfies Record<Exclude<Transition, 'incremental'>, readonly string[]>
@@ -138,7 +144,7 @@ export function currentOf(pair: DocPair): SyncDoc | null {
 // Structured fields (the only fields the sync changes on a published page)
 // ---------------------------------------------------------------------------------------------
 
-/** Listing fields the incremental sync may patch on a published doc (and its draft). */
+/** Listing fields the incremental sync may patch on an existing doc (published and draft). */
 export const INCREMENTAL_LISTING_FIELDS = ['price', 'statusType', 'mlsNumber'] as const
 /** Development fields the incremental sync may patch. `unitsAvailable` follows the units' listing_status. */
 export const INCREMENTAL_DEVELOPMENT_FIELDS = ['unitsAvailable'] as const
@@ -506,14 +512,17 @@ export function planStandaloneUnpublish(input: { documentId: string; hubspotId: 
 export type DocPatch = { id: string; rev: string; operations: PatchOperations; changed: string[] }
 
 export type IncrementalPlan = {
-  /** Mutations on published docs and their drafts (structured fields only). */
+  /** Mutations on every existing doc, published and draft (structured fields only). */
   patches: DocPatch[]
   /** Units (or a standalone listing) to take off the site. */
   unpublish: Action[]
   removed: RemovedDoc[]
   /** HubSpot record ids whose live page changed (they get last_synced_at). */
   changedRecords: string[]
+  /** Live docs that cannot be updated: the agent must fix HubSpot (Sync Error). */
   problems: string[]
+  /** Draft-only docs left as they are (the same problem blocks Publish later); logged, not an error. */
+  skippedDrafts: string[]
 }
 
 export type IncrementalListingInput = { hubspotId: string; label: string; documentId: string; pair: DocPair; target: ListingTarget }
@@ -537,20 +546,25 @@ function pushPatches(plan: IncrementalPlan, type: 'listing' | 'development', pai
 }
 
 /**
- * Value diff of the live pages against HubSpot. Only published listings are touched (a draft-only unit is not
- * on the site). A no-change diff yields an empty plan, so the engine writes nothing and the
- * `hs_lastmodifieddate` loop (our own `last_synced_at` write) ends.
+ * Value diff of every existing doc (the drafts, and the live docs when a published version exists) against
+ * HubSpot, for a Draft Ready or Published driver: a live building being re-drafted keeps its price, status and
+ * MLS number current, and so do its new drafts. Units excluded in HubSpot come off the site only when they are
+ * live; a draft-only unit is not on the site. A no-change diff yields an empty plan, so the engine writes
+ * nothing and the `hs_lastmodifieddate` loop (our own `last_synced_at` write) ends.
  */
 export function planIncremental(input: IncrementalInput): IncrementalPlan {
-  const plan: IncrementalPlan = { patches: [], unpublish: [], removed: [], changedRecords: [], problems: [] }
+  const plan: IncrementalPlan = { patches: [], unpublish: [], removed: [], changedRecords: [], problems: [], skippedDrafts: [] }
   for (const listing of input.listings) {
-    if (!listing.pair.published) continue
+    const live = listing.pair.published !== null
+    if (!live && listing.pair.draft === null) continue
     const target = listing.target
     if (target.kind === 'problem') {
-      plan.problems.push(target.problem)
+      if (live) plan.problems.push(target.problem)
+      else plan.skippedDrafts.push(`${target.problem} (draft not updated)`)
       continue
     }
     if (target.kind === 'remove') {
+      if (!live) continue
       plan.unpublish.push(unpublishAction(listing.documentId))
       plan.removed.push({ hubspotId: listing.hubspotId, documentId: listing.documentId, reason: target.reason, internalOnly: target.internalOnly })
       plan.changedRecords.push(listing.hubspotId)
@@ -559,7 +573,7 @@ export function planIncremental(input: IncrementalInput): IncrementalPlan {
     if (pushPatches(plan, 'listing', listing.pair, (doc) => diffListingFields(target.values, doc))) plan.changedRecords.push(listing.hubspotId)
   }
   const development = input.development
-  if (development && development.pair.published) {
+  if (development && (development.pair.published || development.pair.draft)) {
     const changed = pushPatches(plan, 'development', development.pair, (doc) => diffDevelopmentFields(development.unitsAvailable, doc))
     if (changed || plan.changedRecords.length > 0) plan.changedRecords.unshift(development.hubspotId)
   }
@@ -568,4 +582,9 @@ export function planIncremental(input: IncrementalInput): IncrementalPlan {
 
 export function isEmptyIncrementalPlan(plan: IncrementalPlan): boolean {
   return plan.patches.length === 0 && plan.unpublish.length === 0
+}
+
+/** Whether the plan changes anything on the site (a live doc patched or taken down): only then revalidate. */
+export function incrementalTouchesLivePages(plan: IncrementalPlan): boolean {
+  return plan.unpublish.length > 0 || plan.patches.some((patch) => !patch.id.startsWith('drafts.'))
 }

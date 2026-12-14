@@ -19,7 +19,7 @@ import {
 } from '../../lib/hubspot/listing-properties'
 import { DEVELOPMENT_OBJECT, LISTING_OBJECT } from '../../lib/hubspot/object-types'
 import type { DevelopmentRecord, ListingRecord } from '../../lib/hubspot/records'
-import { driverKey, type DriverRef, type HubSpotSource } from '../../lib/listing-sync/source'
+import { ACTION_STATUSES, CHECKED_STATUSES, driverKey, type DriverRef, type HubSpotSource } from '../../lib/listing-sync/source'
 import type { Fixture } from './fixture'
 
 export type PropertySet = { recordId: string; property: string; raw: string }
@@ -108,12 +108,19 @@ export function createFixtureSource(fixture: Fixture, overrides: FixtureOverride
   }
   return {
     label: `fixture ${driverKey(driver)} (no HubSpot reads)`,
-    async findWork() {
+    async findWork({ modifiedSince }) {
       const status = driverRecord.sync.website_status
-      if (status === null || !isWebsiteStatus(status) || status === 'internal_only' || status === 'draft_ready' || status === 'sync_error') {
-        return { items: [], ignored: [] }
+      if (status === null || !isWebsiteStatus(status)) return { items: [], ignored: [] }
+      if ((ACTION_STATUSES as readonly string[]).includes(status)) return { items: [{ driver, reason: 'action', status, via: 'fixture' }], ignored: [] }
+      // The fixture has no change history: a Draft Ready / Published driver counts as changed in every window.
+      if (modifiedSince !== null && (CHECKED_STATUSES as readonly string[]).includes(status)) {
+        return { items: [{ driver, reason: 'changed', status, via: 'fixture' }], ignored: [] }
       }
-      return { items: [{ driver, status, via: 'fixture' }], ignored: [] }
+      return { items: [], ignored: [] }
+    },
+    async listCheckDrivers() {
+      const status = driverRecord.sync.website_status
+      return status !== null && (CHECKED_STATUSES as readonly string[]).includes(status) ? [driver] : []
     },
     async resolveDriver(target) {
       if (!records.some((record) => record.id === target.recordId)) throw new Error(`Record ${target.recordId} is not in the fixture`)
