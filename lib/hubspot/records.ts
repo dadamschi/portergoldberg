@@ -20,6 +20,7 @@ import {
   type UnitProperties,
   type WebsiteStatus,
   isWebsiteStatus,
+  readTextValue,
 } from './listing-properties'
 import {
   DEVELOPMENT_OBJECT,
@@ -130,7 +131,7 @@ function parseValue(name: string, spec: ReadSpec, raw: string | null, context: s
   if (raw === null || raw === '') return null
   switch (spec.type) {
     case 'string':
-      return spec.fieldType === 'file' ? parseFileIds(name, raw, context) : raw
+      return spec.fieldType === 'file' ? parseFileIds(name, raw, context) : readTextValue(spec, raw)
     case 'number': {
       const value = Number(raw)
       if (!Number.isFinite(value)) {

@@ -16,6 +16,7 @@ import {
   NATIVE_LISTING_PROPERTIES,
   SHARED_SYNC_PROPERTIES,
   UNIT_PROPERTIES,
+  readTextValue,
   type PropertyValues,
   type ReadSpec,
 } from '../../lib/hubspot/listing-properties'
@@ -85,7 +86,7 @@ function parseProperties<T extends Record<string, ReadSpec>>(specs: T, props: Js
         break
       case 'string':
         if (typeof raw !== 'string') throw new Error(`${context}.${name} must be a string`)
-        values[name] = raw
+        values[name] = readTextValue(spec, raw)
         break
       case 'bool':
         if (typeof raw !== 'boolean') throw new Error(`${context}.${name} must be true or false`)

@@ -23,8 +23,11 @@ type EnumOption = { readonly value: string; readonly label: string }
 
 /** What the read side needs to parse a value. HubSpot returns every value as a string or null. */
 export type ReadSpec =
-  /** `fieldType: 'file'` values are HubSpot file ids and parse to `string[]`. */
-  | { readonly type: 'string'; readonly fieldType?: 'text' | 'textarea' | 'file' }
+  /**
+   * `fieldType: 'file'` values are HubSpot file ids and parse to `string[]`. `upperCase` values are read in
+   * capitals (HubSpot keeps what the agent typed).
+   */
+  | { readonly type: 'string'; readonly fieldType?: 'text' | 'textarea' | 'file'; readonly upperCase?: true }
   | { readonly type: 'number' }
   | { readonly type: 'datetime' }
   | { readonly type: 'enumeration'; readonly options: readonly EnumOption[] }
@@ -39,7 +42,7 @@ type CreateFields = {
 
 /** A custom property this pipeline asks HubSpot to create. */
 export type CustomPropertySpec =
-  | (CreateFields & { readonly type: 'string'; readonly fieldType: 'text' | 'textarea' | 'file' })
+  | (CreateFields & { readonly type: 'string'; readonly fieldType: 'text' | 'textarea' | 'file'; readonly upperCase?: true })
   | (CreateFields & { readonly type: 'number'; readonly fieldType: 'number' })
   | (CreateFields & { readonly type: 'datetime'; readonly fieldType: 'date' })
   | (CreateFields & { readonly type: 'enumeration'; readonly fieldType: 'select'; readonly options: readonly EnumOption[] })
@@ -111,6 +114,11 @@ export type ProjectType = (typeof PROJECT_TYPE_OPTIONS)[number]['value']
 export type ListingType = (typeof LISTING_TYPE_OPTIONS)[number]['value']
 export type ListingStatus = (typeof LISTING_STATUS_OPTIONS)[number]['value']
 export type HsListingType = (typeof HS_LISTING_TYPE_OPTIONS)[number]['value']
+
+/** A text property's value as the pipeline reads it (`upperCase` specs in capitals). */
+export function readTextValue(spec: Extract<ReadSpec, { type: 'string' }>, raw: string): string {
+  return spec.upperCase ? raw.toUpperCase() : raw
+}
 
 export function isWebsiteStatus(value: string): value is WebsiteStatus {
   return WEBSITE_STATUS_OPTIONS.some((option) => option.value === value)
@@ -266,6 +274,8 @@ export const UNIT_PROPERTIES = {
     label: 'Unit Number',
     type: 'string',
     fieldType: 'text',
+    // User decision 2026-12-14: always capitals on the website ("3n" → "3N").
+    upperCase: true,
     description: 'Unit label as marketed, e.g. 1F, 2F, PH. Development units only.',
   },
   mls_number: {

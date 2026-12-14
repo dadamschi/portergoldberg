@@ -196,9 +196,10 @@ type ListingValues = {
 
 function mapListingValues(listing: ListingRecord, where: string, problems: string[], warnings: string[]): ListingValues {
   const native = listing.native
-  const value = <T>(raw: number | null, label: string, map: (n: number) => T): T | undefined => {
+  // Square Footage may be left empty on submit (user decision 2026-12-14): the page shows no size, silently.
+  const value = <T>(raw: number | null, label: string, map: (n: number) => T, options: { warnIfEmpty: boolean }): T | undefined => {
     if (raw === null) {
-      warnings.push(`HubSpot ${label} is empty, so the page shows none.`)
+      if (options.warnIfEmpty) warnings.push(`HubSpot ${label} is empty, so the page shows none.`)
       return undefined
     }
     return tryMap(problems, where, () => map(raw))
@@ -211,10 +212,10 @@ function mapListingValues(listing: ListingRecord, where: string, problems: strin
     else statusType = mapped
   }
   return {
-    price: value(native.hs_price, 'Price', mapPrice),
-    beds: value(native.hs_bedrooms, 'Bedroom(s)', mapBeds),
-    baths: value(native.hs_bathrooms, 'Bathroom(s)', mapBaths),
-    sqft: value(native.hs_square_footage, 'Square Footage', mapSqft),
+    price: value(native.hs_price, 'Price', mapPrice, { warnIfEmpty: true }),
+    beds: value(native.hs_bedrooms, 'Bedroom(s)', mapBeds, { warnIfEmpty: true }),
+    baths: value(native.hs_bathrooms, 'Bathroom(s)', mapBaths, { warnIfEmpty: true }),
+    sqft: value(native.hs_square_footage, 'Square Footage', mapSqft, { warnIfEmpty: false }),
     statusType,
   }
 }

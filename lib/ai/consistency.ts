@@ -64,30 +64,29 @@ export function checkFloorplanConsistency(input: ConsistencyInput): string[] {
     }
   }
 
-  // Square footage
+  // Square footage. An empty HubSpot Square Footage is allowed (user decision 2026-12-14): nothing to compare.
   const printedSqft = reading.printedInteriorSqft ? digits(reading.printedInteriorSqft) : null
   const interiorArea = input.rooms
     .filter((room) => isInteriorRoom(room))
     .reduce((sum, room) => sum + (room.approxSqft ?? 0), 0)
-  if (hubspot.squareFootage === null) {
-    warnings.push('HubSpot Square Footage is empty.')
-  } else if (printedSqft !== null) {
-    const diff = Math.abs(printedSqft - hubspot.squareFootage) / hubspot.squareFootage
+  const hubspotSqft = hubspot.squareFootage
+  if (hubspotSqft !== null && printedSqft !== null) {
+    const diff = Math.abs(printedSqft - hubspotSqft) / hubspotSqft
     if (diff > SQFT_TOLERANCE) {
       warnings.push(
         `The floor plan prints ${printedSqft.toLocaleString('en-US')} sq ft; HubSpot Square Footage says ` +
-          `${hubspot.squareFootage.toLocaleString('en-US')} (${Math.round(diff * 100)}% apart).`
+          `${hubspotSqft.toLocaleString('en-US')} (${Math.round(diff * 100)}% apart).`
       )
     }
-  } else if (interiorArea > hubspot.squareFootage) {
+  } else if (hubspotSqft !== null && interiorArea > hubspotSqft) {
     warnings.push(
       `Sized interior rooms add up to ${interiorArea.toLocaleString('en-US')} sq ft, more than HubSpot Square Footage ` +
-        `(${hubspot.squareFootage.toLocaleString('en-US')}). Check the sizes or the square footage.`
+        `(${hubspotSqft.toLocaleString('en-US')}). Check the sizes or the square footage.`
     )
-  } else if (interiorArea > 0 && interiorArea < hubspot.squareFootage * MIN_ROOM_COVERAGE) {
+  } else if (hubspotSqft !== null && interiorArea > 0 && interiorArea < hubspotSqft * MIN_ROOM_COVERAGE) {
     warnings.push(
       `Sized interior rooms add up to only ${interiorArea.toLocaleString('en-US')} sq ft of HubSpot's ` +
-        `${hubspot.squareFootage.toLocaleString('en-US')}. Some rooms may be missing from the reading.`
+        `${hubspotSqft.toLocaleString('en-US')}. Some rooms may be missing from the reading.`
     )
   }
 

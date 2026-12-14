@@ -20,6 +20,7 @@ import {
 import type { BuildInput } from '../../lib/ai/inputs'
 import type { ListingRecord } from '../../lib/hubspot/records'
 import { loadFixtureMetadata } from './fixture'
+import { readTextValue, UNIT_PROPERTIES } from '../../lib/hubspot/listing-properties'
 import { checkFloorplanConsistency, countBedrooms } from '../../lib/ai/consistency'
 import { galleryImageValue } from '../../lib/ai/assets'
 import { photoBatchProblems, photoTextsFromBatch } from '../../lib/ai/copy/alt-text'
@@ -347,6 +348,26 @@ check('consistency: warnings only', () => {
   assert.ok(warnings.some((w) => w.includes('1,500 sq ft')))
   assert.ok(warnings.some((w) => w.includes('low confidence')))
   assert.ok(!warnings.some((w) => w.includes('baths')), 'printed 2.5 equals MLS 2.1')
+
+  // Square Footage may be left empty on submit (decision 2026-12-14): no square footage warning at all.
+  const noSqft = checkFloorplanConsistency({
+    label: 'Unit X',
+    rooms,
+    interiorLevels: levels,
+    reading: { printedInteriorSqft: '1,500', bedroomsShown: '', bathroomsShown: '2.5' },
+    hubspot: { bedrooms: 2, bathrooms: 2.1, squareFootage: null },
+    unparsed: [],
+  })
+  assert.ok(!noSqft.some((w) => /sq ?ft|square footage/i.test(w)), noSqft.join(' | '))
+})
+
+check('unit number: always read in capitals (decision 2026-12-14); other text as typed', () => {
+  const unitNumber = UNIT_PROPERTIES.unit_number
+  const mlsNumber = UNIT_PROPERTIES.mls_number
+  assert.equal(readTextValue(unitNumber, '3n'), '3N')
+  assert.equal(readTextValue(unitNumber, 'ph'), 'PH')
+  assert.equal(readTextValue(unitNumber, '2F'), '2F')
+  assert.equal(readTextValue(mlsNumber, 'abc123'), 'abc123')
 })
 
 // ---------------------------------------------------------------------------------------------

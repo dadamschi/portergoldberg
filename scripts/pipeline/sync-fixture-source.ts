@@ -14,6 +14,7 @@ import {
   SHARED_SYNC_PROPERTIES,
   UNIT_PROPERTIES,
   isWebsiteStatus,
+  readTextValue,
   type ReadSpec,
   type WebsiteStatus,
 } from '../../lib/hubspot/listing-properties'
@@ -48,7 +49,7 @@ function parseValue(spec: ReadSpec, raw: string, where: string): string | number
       return raw
     case 'string':
       if (spec.fieldType === 'file') throw new Error(`${where}: file properties cannot be set from the command line`)
-      return raw
+      return readTextValue(spec, raw)
     case 'bool':
       if (raw === 'true') return true
       if (raw === 'false') return false

@@ -56,10 +56,10 @@ website.
 | Field | Notes |
 |---|---|
 | **Website Listing Type** | Development Unit. Required. |
-| **Unit Number** | As marketed, e.g. 1F, 2F, PH. Required. |
+| **Unit Number** | As marketed, e.g. 1F, 2F, PH. Required. The website always shows it in capitals ("3n" appears as 3N). |
 | **Website Listing Status** | Coming Soon, Active, Under Contract or Sold appear on the website. Packaging & Prep and Off-Market are never published. Required. |
 | Unit Floor | 1, 2, 3, Garden, PH… A one-level unit takes its level from this field. |
-| Price, Bedrooms, Bathrooms, Square Footage | The website uses these numbers as entered. Bathrooms use the MLS full.half format: **2.1** means 2 full and 1 half bath and shows as "2.5". |
+| Price, Bedrooms, Bathrooms, Square Footage | The website uses these numbers as entered. Bathrooms use the MLS full.half format: **2.1** means 2 full and 1 half bath and shows as "2.5". Square Footage can be left empty: the page then shows no size, with no warning. |
 | **Floor Plan** | One PNG or JPG (a PDF is fine as well), up to 8 MB. The AI reads the rooms and sizes from it. |
 | MLS Number, Monthly HOA, Annual Taxes, Parking, Outdoor Space, Exposure | Optional. Shown on the unit page. |
 | Brochure | Optional unit brochure as a PDF. |
