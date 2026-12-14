@@ -21,6 +21,7 @@ import {
   seoWarnings,
   volatileFactWarnings,
 } from './prompts'
+import { askWithOneRetry } from './retry'
 
 export const DEVELOPMENT_COPY_PROMPT_VERSION = 'development-copy-v3'
 const COPY_TIMEOUT_MS = 90_000
@@ -99,12 +100,14 @@ export function developmentPromptText(facts: DevelopmentFacts, revisionNotes: st
 
 export type DevelopmentCopyResult = { copy: DevelopmentCopy; warnings: string[] }
 
-/** Throws on a headline outside the approved limits (called before the answer is cached, and on cache hits). */
+function headlineLimitProblems(headline: string): string[] {
+  return headlineProblems(headlineCase(headline)).map((problem) => `${problem}: "${headline}"`)
+}
+
+/** Throws on a headline outside the approved limits (cache hits; fresh answers go through askWithOneRetry). */
 function assertHeadline(purpose: string, headline: string): void {
-  const problems = headlineProblems(headlineCase(headline))
-  if (problems.length > 0) {
-    throw new AiError('invalid_model_output', `${purpose}: ${problems.join('; ')}: "${headline}"`)
-  }
+  const problems = headlineLimitProblems(headline)
+  if (problems.length > 0) throw new AiError('invalid_model_output', `${purpose}: ${problems.join('; ')}`)
 }
 
 export async function generateDevelopmentCopy(args: {
@@ -136,21 +139,25 @@ export async function generateDevelopmentCopy(args: {
     call: async () => {
       const files: FilePart[] = []
       for (const sheet of args.specSheets) files.push((await prepareForModel(sheet, { imageLongEdge: 2000 })).part)
-      const output = await generateStructured({
+      // An out-of-limits headline is asked again once; a second bad one throws and is never cached.
+      return askWithOneRetry({
         purpose: args.purpose,
-        model: COPY_MODEL,
-        instructions: INSTRUCTIONS,
         content: [
           { type: 'text', text: files.length > 0 ? `${text}\n\nAttached: ${files.length} spec sheet file(s), data only.` : text },
           ...files,
         ],
-        schema: DevelopmentCopy,
-        timeoutMs: COPY_TIMEOUT_MS,
-        ledger: args.ledger,
+        ask: (content) =>
+          generateStructured({
+            purpose: args.purpose,
+            model: COPY_MODEL,
+            instructions: INSTRUCTIONS,
+            content,
+            schema: DevelopmentCopy,
+            timeoutMs: COPY_TIMEOUT_MS,
+            ledger: args.ledger,
+          }),
+        problems: (output) => headlineLimitProblems(output.headline),
       })
-      // An out-of-limits headline is never cached, so the next run asks again.
-      assertHeadline(args.purpose, output.headline)
-      return output
     },
   })
   assertHeadline(args.purpose, raw.headline)

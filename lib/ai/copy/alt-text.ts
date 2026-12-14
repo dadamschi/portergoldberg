@@ -10,6 +10,7 @@ import type { AttachmentFile } from '../inputs'
 import { prepareForModel } from '../media'
 import { AltTextBatch } from '../schemas'
 import { CAPTION_WORDS, captionProblems, cleanCaption, cleanLine, dataBlock } from './prompts'
+import { askWithOneRetry } from './retry'
 
 export const ALT_TEXT_PROMPT_VERSION = 'alt-text-v2'
 const ALT_TIMEOUT_MS = 90_000
@@ -27,21 +28,34 @@ For each photo, in order, return:
 - caption: ${CAPTION_WORDS.min} to ${CAPTION_WORDS.max} words shown under the photo, naming the room or view in sentence case without ending punctuation, e.g. "Kitchen", "Primary bath and shower", "Living room with fireplace", "Front elevation at dusk".
 Do not mention anything that is not visible.`
 
-/** Pure: matches the model's answers to the photos and applies the caption limits. Throws on any mismatch. */
-export function photoTextsFromBatch(purpose: string, photoCount: number, batch: AltTextBatch): PhotoText[] {
+/** Pure: what is wrong with the model's answers (wrong photo count or numbers, empty alt text, captions out of limits). */
+export function photoBatchProblems(photoCount: number, batch: AltTextBatch): string[] {
   const byNumber = new Map(batch.photos.map((photo) => [photo.photoNumber, photo]))
   if (batch.photos.length !== photoCount || byNumber.size !== photoCount) {
-    throw new AiError('invalid_model_output', `${purpose}: expected alt text for ${photoCount} photos, got ${batch.photos.length}`)
+    return [`expected alt text for ${photoCount} photos, got ${batch.photos.length}`]
   }
+  const problems: string[] = []
+  for (let number = 1; number <= photoCount; number++) {
+    const answer = byNumber.get(number)
+    if (!answer) {
+      problems.push(`no alt text for photo ${number}`)
+      continue
+    }
+    if (!cleanLine(answer.alt)) problems.push(`empty alt text for photo ${number}`)
+    for (const problem of captionProblems(cleanCaption(answer.caption))) problems.push(`photo ${number}: ${problem}`)
+  }
+  return problems
+}
+
+/** Pure: matches the model's answers to the photos and applies the caption limits. Throws on any problem. */
+export function photoTextsFromBatch(purpose: string, photoCount: number, batch: AltTextBatch): PhotoText[] {
+  const problems = photoBatchProblems(photoCount, batch)
+  if (problems.length > 0) throw new AiError('invalid_model_output', `${purpose}: ${problems.join('; ')}`)
+  const byNumber = new Map(batch.photos.map((photo) => [photo.photoNumber, photo]))
   return Array.from({ length: photoCount }, (_unused, index) => {
     const answer = byNumber.get(index + 1)
     if (!answer) throw new AiError('invalid_model_output', `${purpose}: no alt text for photo ${index + 1}`)
-    const alt = cleanLine(answer.alt)
-    const caption = cleanCaption(answer.caption)
-    if (!alt) throw new AiError('invalid_model_output', `${purpose}: empty alt text for photo ${index + 1}`)
-    const problems = captionProblems(caption)
-    if (problems.length > 0) throw new AiError('invalid_model_output', `${purpose}: photo ${index + 1}: ${problems.join('; ')}`)
-    return { alt, caption }
+    return { alt: cleanLine(answer.alt), caption: cleanCaption(answer.caption) }
   })
 }
 
@@ -64,18 +78,22 @@ async function photoTextChunk(args: {
     call: async () => {
       const parts: FilePart[] = []
       for (const photo of args.photos) parts.push((await prepareForModel(photo, { imageLongEdge: ALT_IMAGE_LONG_EDGE })).part)
-      const batch = await generateStructured({
+      // Out-of-limits answers are asked again once; a second bad batch throws and is never cached.
+      return askWithOneRetry({
         purpose: args.purpose,
-        model: ALT_MODEL,
-        instructions: INSTRUCTIONS,
         content: [{ type: 'text', text: `${dataBlock('subject', args.subject)}\n${parts.length} photo(s) follow.` }, ...parts],
-        schema: AltTextBatch,
-        timeoutMs: ALT_TIMEOUT_MS,
-        ledger: args.ledger,
+        ask: (content) =>
+          generateStructured({
+            purpose: args.purpose,
+            model: ALT_MODEL,
+            instructions: INSTRUCTIONS,
+            content,
+            schema: AltTextBatch,
+            timeoutMs: ALT_TIMEOUT_MS,
+            ledger: args.ledger,
+          }),
+        problems: (batch) => photoBatchProblems(args.photos.length, batch),
       })
-      // Out-of-limits captions are never cached, so the next run asks again.
-      photoTextsFromBatch(args.purpose, args.photos.length, batch)
-      return batch
     },
   })
   return photoTextsFromBatch(args.purpose, args.photos.length, output)

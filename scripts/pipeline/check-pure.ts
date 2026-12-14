@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 import { cacheKey } from '../../lib/ai/cache'
 import { checkFloorplanConsistency, countBedrooms } from '../../lib/ai/consistency'
 import { galleryImageValue } from '../../lib/ai/assets'
-import { photoTextsFromBatch } from '../../lib/ai/copy/alt-text'
+import { photoBatchProblems, photoTextsFromBatch } from '../../lib/ai/copy/alt-text'
+import { askWithOneRetry, LIMIT_ATTEMPTS } from '../../lib/ai/copy/retry'
 import {
   CAPTION_MAX_CHARS,
   CAPTION_WORDS,
@@ -24,6 +25,7 @@ import {
   wordCount,
 } from '../../lib/ai/copy/prompts'
 import { AiError } from '../../lib/ai/gateway'
+import type { UserContent } from 'ai'
 import {
   assertAllowlisted,
   assertDraftOnly,
@@ -460,4 +462,77 @@ check('notes stay under 4,000 characters', () => {
   assert.ok(long.endsWith('(truncated; full details in the sync log)'))
 })
 
-console.log(`\n${passed} checks passed`)
+async function checkAsync(name: string, fn: () => Promise<void>): Promise<void> {
+  await fn()
+  passed++
+  console.log(`ok  ${name}`)
+}
+
+/** Fake model: returns the scripted answers in order and records the content of each call. */
+function scripted<T>(answers: T[]): { ask: (content: UserContent) => Promise<T>; seen: UserContent[] } {
+  const seen: UserContent[] = []
+  return {
+    seen,
+    ask: async (content) => {
+      seen.push(content)
+      const answer = answers[seen.length - 1]
+      if (answer === undefined) throw new Error(`unexpected call ${seen.length}`)
+      return answer
+    },
+  }
+}
+
+async function asyncChecks(): Promise<void> {
+  await checkAsync('limit retry: one automatic retry with a note, then Sync Error (decision 2026-12-13)', async () => {
+    assert.equal(LIMIT_ATTEMPTS, 2)
+    const tooShort = (headline: string) => headlineProblems(headline)
+    const content: UserContent = [{ type: 'text', text: 'facts' }]
+
+    const firstOk = scripted(['Six Words Make A Fine Headline'])
+    assert.equal(await askWithOneRetry({ purpose: 't', content, ask: firstOk.ask, problems: tooShort }), 'Six Words Make A Fine Headline')
+    assert.equal(firstOk.seen.length, 1)
+
+    const secondOk = scripted(['Too Short', 'Six Words Make A Fine Headline'])
+    assert.equal(await askWithOneRetry({ purpose: 't', content, ask: secondOk.ask, problems: tooShort }), 'Six Words Make A Fine Headline')
+    assert.equal(secondOk.seen.length, 2)
+    assert.deepEqual(secondOk.seen[0], content, 'the first call is unchanged')
+    const retryParts = secondOk.seen[1]
+    assert.ok(Array.isArray(retryParts) && retryParts.length === 2, 'the retry appends one text part')
+    const note = retryParts[1]
+    assert.ok(note.type === 'text' && note.text.includes('the headline has 2 words (6 to 12 allowed)'), 'the note names the problem')
+    assert.equal(content.length, 1, 'the original content is not mutated')
+
+    const asString = scripted(['Too Short', 'Six Words Make A Fine Headline'])
+    await askWithOneRetry({ purpose: 't', content: 'facts', ask: asString.ask, problems: tooShort })
+    assert.ok(typeof asString.seen[1] === 'string' && asString.seen[1].startsWith('facts\n\nYour previous answer broke these limits'))
+
+    const bothBad = scripted(['Too Short', 'Still Too Short'])
+    await assert.rejects(
+      askWithOneRetry({ purpose: 'copy:dev', content, ask: bothBad.ask, problems: tooShort }),
+      (error: unknown) =>
+        error instanceof AiError &&
+        error.code === 'invalid_model_output' &&
+        error.message.startsWith('copy:dev: out of limits after 2 attempts: the headline has 3 words') &&
+        error.message.includes('(first attempt: the headline has 2 words')
+    )
+    assert.equal(bothBad.seen.length, 2, 'never more than one retry')
+
+    assert.deepEqual(
+      photoBatchProblems(2, {
+        photos: [
+          { photoNumber: 1, alt: ' ', caption: 'Kitchen' },
+          { photoNumber: 2, alt: 'Bath', caption: 'one two three four five six seven' },
+        ],
+      }),
+      ['empty alt text for photo 1', 'photo 2: caption "One two three four five six seven" has 7 words (1 to 6 allowed)']
+    )
+    assert.deepEqual(photoBatchProblems(1, { photos: [] }), ['expected alt text for 1 photos, got 0'])
+  })
+}
+
+asyncChecks()
+  .then(() => console.log(`\n${passed} checks passed`))
+  .catch((error: unknown) => {
+    console.error(error)
+    process.exit(1)
+  })
