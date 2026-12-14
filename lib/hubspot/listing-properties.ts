@@ -28,6 +28,8 @@ export type ReadSpec =
   | { readonly type: 'number' }
   | { readonly type: 'datetime' }
   | { readonly type: 'enumeration'; readonly options: readonly EnumOption[] }
+  /** HubSpot checkbox (`booleancheckbox`): "true" / "false". */
+  | { readonly type: 'bool' }
 
 type CreateFields = {
   readonly label: string
@@ -41,6 +43,7 @@ export type CustomPropertySpec =
   | (CreateFields & { readonly type: 'number'; readonly fieldType: 'number' })
   | (CreateFields & { readonly type: 'datetime'; readonly fieldType: 'date' })
   | (CreateFields & { readonly type: 'enumeration'; readonly fieldType: 'select'; readonly options: readonly EnumOption[] })
+  | (CreateFields & { readonly type: 'bool'; readonly fieldType: 'booleancheckbox' })
 
 type SpecValue<S> = S extends { readonly fieldType: 'file' }
   ? string[]
@@ -50,7 +53,9 @@ type SpecValue<S> = S extends { readonly fieldType: 'file' }
       : never
     : S extends { readonly type: 'number' }
       ? number
-      : string
+      : S extends { readonly type: 'bool' }
+        ? boolean
+        : string
 
 /** Parsed values for a spec map. `null` means empty in HubSpot (or the property is not defined yet). */
 export type PropertyValues<T extends Record<string, ReadSpec>> = { -readonly [K in keyof T]: SpecValue<T[K]> | null }
@@ -182,6 +187,14 @@ export const SHARED_SYNC_PROPERTIES = {
     type: 'string',
     fieldType: 'textarea',
     description: 'Set by the website sync: what was extracted, warnings to check, and any errors. Do not edit.',
+  },
+  website_out_of_date: {
+    label: 'Website Out of Date',
+    type: 'bool',
+    fieldType: 'booleancheckbox',
+    description:
+      'Set by the website sync: checked when this record changed in a way the website draft or live page does ' +
+      'not show yet (AI Sync Notes says what changed). Set Website Status to "Generate AI Draft" to update. Do not edit.',
   },
   last_synced_at: {
     label: 'Last Synced At',
@@ -471,6 +484,12 @@ export function buildPropertyCreatePayload(name: string, spec: CustomPropertySpe
     formField: false,
   }
   if (spec.hasUniqueValue) payload.hasUniqueValue = true
+  if (spec.type === 'bool') {
+    payload.options = [
+      { label: 'Yes', value: 'true', displayOrder: 0, hidden: false },
+      { label: 'No', value: 'false', displayOrder: 1, hidden: false },
+    ]
+  }
   if (spec.type === 'enumeration') {
     payload.options = spec.options.map((option, index) => ({
       label: option.label,

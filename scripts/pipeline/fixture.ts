@@ -61,7 +61,7 @@ function expectArray(value: unknown, context: string): unknown[] {
 }
 
 function parseProperties<T extends Record<string, ReadSpec>>(specs: T, props: JsonObject, context: string): PropertyValues<T> {
-  const values: Record<string, string | number | null> = {}
+  const values: Record<string, string | number | boolean | null> = {}
   for (const [name, spec] of Object.entries(specs)) {
     const raw = props[name]
     if (raw === undefined || raw === null) {
@@ -85,6 +85,10 @@ function parseProperties<T extends Record<string, ReadSpec>>(specs: T, props: Js
         break
       case 'string':
         if (typeof raw !== 'string') throw new Error(`${context}.${name} must be a string`)
+        values[name] = raw
+        break
+      case 'bool':
+        if (typeof raw !== 'boolean') throw new Error(`${context}.${name} must be true or false`)
         values[name] = raw
         break
     }

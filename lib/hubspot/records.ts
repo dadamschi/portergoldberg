@@ -110,7 +110,7 @@ export function requestedPropertyNames(object: PipelineObject): string[] {
 // Value parsing
 // ---------------------------------------------------------------------------------------------
 
-type ParsedValue = string | number | string[] | null
+type ParsedValue = string | number | boolean | string[] | null
 
 /** File-property values: one HubSpot file id, or several separated by `;`. */
 function parseFileIds(name: string, raw: string, context: string): string[] | null {
@@ -143,6 +143,10 @@ function parseValue(name: string, spec: ReadSpec, raw: string | null, context: s
         throw new HubSpotResponseShapeError(context, `property "${name}" should be a date, got "${raw}"`)
       }
       return raw
+    case 'bool':
+      if (raw === 'true') return true
+      if (raw === 'false') return false
+      throw new HubSpotResponseShapeError(context, `property "${name}" should be "true" or "false", got "${raw}"`)
     case 'enumeration': {
       const allowed = spec.options.map((option) => option.value)
       if (!allowed.includes(raw)) {
