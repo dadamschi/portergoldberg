@@ -1,0 +1,251 @@
+{
+  "description": "TEST fixture: a 4-unit Development '1658 N. Burling (TEST)' with synthetic HubSpot values. The Project Name is the building address (user decision 2026-12-13); '(TEST)' keeps its slug (1658-n-burling-test) apart from a real 1658 N. Burling record. Floor plans and photos are the real 1658 N. Burling images from the public production CDN (download with fetch-fixture-files.ts). Ids start at 910000 so they never collide with real HubSpot records or A6's staging seeds.",
+  "kind": "development",
+  "development": {
+    "id": "910000001",
+    "createdAt": "2026-12-13T12:00:00.000Z",
+    "updatedAt": "2026-12-13T12:00:00.000Z",
+    "properties": {
+      "hs_name": "1658 N. Burling (TEST)",
+      "hs_description": "Boutique new-construction condominium building by Halcyon Development on a tree-lined block of Lincoln Park. Duplex residences on the first floor have private walk-up entrances and covered rear terraces; simplex residences fill the upper floors. Elevator building with indoor garage parking.",
+      "hs_target_due_date": "2027-04-01T00:00:00.000Z",
+      "website_status": "generate_ai_draft",
+      "building_city": "Chicago",
+      "revision_notes": "Lead with the Lincoln Park location and the indoor garage parking.",
+      "building_zip": "60614",
+      "neighborhood": "Lincoln Park",
+      "project_type": "new_construction",
+      "shared_amenities": "Elevator\nSecure indoor garage parking for every unit\nFront terraces off every living room\nAutomated snow-melt at the front entrance and stairs",
+      "finish_highlights": "Extra-wide white oak floors in a satin finish\nFloor-to-ceiling windows\nSolid-wood custom cabinetry with soft-close drawers\nQuartz stone countertops\nViking Professional Series range\nBosch custom-paneled dishwasher\nPrimary baths with frameless glass showers and linear drains\nRadiant-heated primary bath floors\nHeated towel bars\nIn-unit full-size front-loading washer and dryer\nSmart thermostats with Wi-Fi control"
+    }
+  },
+  "company": { "id": "57601024908", "name": "Halcyon Development Group", "primary": true },
+  "units": [
+    {
+      "id": "910000011",
+      "createdAt": "2026-12-13T12:00:00.000Z",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "properties": {
+        "hs_name": "1658 N Burling (TEST) Unit 1N",
+        "hs_price": 1895000,
+        "hs_bedrooms": 3,
+        "hs_bathrooms": 3.1,
+        "hs_square_footage": 3050,
+        "website_status": "generate_ai_draft",
+        "listing_type": "development_unit",
+        "unit_number": "1N",
+        "listing_status": "active",
+        "unit_floor": "Lower level and 1st floor (duplex)",
+        "exposure": "East and West",
+        "outdoor_space": "Front terrace, covered rear terrace and garage roof deck",
+        "parking": "1 indoor garage space",
+        "hoa_monthly": 650
+      }
+    },
+    {
+      "id": "910000012",
+      "createdAt": "2026-12-13T12:00:00.000Z",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "properties": {
+        "hs_name": "1658 N Burling (TEST) Unit 1S",
+        "hs_price": 1875000,
+        "hs_bedrooms": 3,
+        "hs_bathrooms": 3.1,
+        "hs_square_footage": 3000,
+        "website_status": "generate_ai_draft",
+        "listing_type": "development_unit",
+        "unit_number": "1S",
+        "listing_status": "coming_soon",
+        "unit_floor": "Lower level and 1st floor (duplex)",
+        "exposure": "East and West",
+        "outdoor_space": "Front terrace, private rear terrace and garage roof deck",
+        "parking": "1 indoor garage space",
+        "rooms_override": "Living Room | Main Level | 17' x 19'\nDining Room | Main Level | 12' x 13'\nKitchen | Main Level | 10' x 19'\nFamily Room | Main Level | 17' x 14'\nFront Terrace | Main Level | 26' x 9'\nRear Terrace | Main Level | 24' x 24' | Private\n\nPrimary Bedroom | Lower Level | 13' x 16'\nBedroom 2 | Lower Level | 15' x 11'\nBedroom 3 | Lower Level | 11' x 11'\nRec Room | Lower Level | 15' x 12'\nGarage Roof Deck | Roof Deck | 35' x 18'"
+      }
+    },
+    {
+      "id": "910000013",
+      "createdAt": "2026-12-13T12:00:00.000Z",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "properties": {
+        "hs_name": "1658 N Burling (TEST) Unit 2N",
+        "hs_price": 1295000,
+        "hs_bedrooms": 3,
+        "hs_bathrooms": 2.1,
+        "hs_square_footage": 1900,
+        "website_status": "generate_ai_draft",
+        "listing_type": "development_unit",
+        "unit_number": "2N",
+        "listing_status": "under_contract",
+        "mls_number": "TEST-12345678",
+        "unit_floor": "2",
+        "exposure": "East and West",
+        "outdoor_space": "Front terrace and rear balcony",
+        "parking": "1 indoor garage space"
+      }
+    },
+    {
+      "id": "910000014",
+      "createdAt": "2026-12-13T12:00:00.000Z",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "properties": {
+        "hs_name": "1658 N Burling (TEST) Unit 2S",
+        "hs_price": 1275000,
+        "hs_bedrooms": 3,
+        "hs_bathrooms": 2.1,
+        "hs_square_footage": 1900,
+        "website_status": "generate_ai_draft",
+        "revision_notes": "Bedroom 2 should read 10'6\" x 11'. Emphasize the morning light from the east-facing living room.",
+        "listing_type": "development_unit",
+        "unit_number": "2S",
+        "listing_status": "active",
+        "unit_floor": "2",
+        "exposure": "East and West",
+        "outdoor_space": "Front terrace and rear balcony",
+        "parking": "1 indoor garage space"
+      }
+    }
+  ],
+  "files": [
+    {
+      "fileId": "9100000101",
+      "name": "1658-N-Burling-exterior-rendering",
+      "extension": "jpg",
+      "hubspotType": "IMAGE",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "recordIds": ["910000001"],
+      "localName": "building-rendering.jpg",
+      "sourceUrl": "https://cdn.sanity.io/images/mw8duas2/production/13d5c42ffe4ff3f78174b60048ab40bb13af8e3d-1600x1240.jpg"
+    },
+    {
+      "fileId": "9100000102",
+      "name": "1658-N-Burling-living-room",
+      "extension": "jpg",
+      "hubspotType": "IMAGE",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "recordIds": ["910000001"],
+      "localName": "living-room.jpg",
+      "sourceUrl": "https://cdn.sanity.io/images/mw8duas2/production/68e8c8fe261ac5b583a722ea5aac5d257766bca0-1086x1448.jpg"
+    },
+    {
+      "fileId": "9100000103",
+      "name": "1658-N-Burling-Brochure",
+      "extension": "pdf",
+      "hubspotType": "DOCUMENT",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "recordIds": ["910000001", "910000011"],
+      "localName": "brochure.pdf",
+      "sourceUrl": "https://cdn.sanity.io/files/mw8duas2/production/01bcde308bc167a35116f0363b96819c5488f361.pdf"
+    },
+    {
+      "fileId": "9100000111",
+      "name": "1658-N-Burling-Unit-1N-Floor-Plan",
+      "extension": "jpg",
+      "hubspotType": "IMAGE",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "recordIds": ["910000011"],
+      "localName": "unit-1N-floorplan.jpg",
+      "sourceUrl": "https://cdn.sanity.io/images/mw8duas2/production/7a44151b63d760752c715034d3753498171aba87-770x750.jpg"
+    },
+    {
+      "fileId": "9100000112",
+      "name": "1658-N-Burling-Unit-1N-kitchen",
+      "extension": "jpg",
+      "hubspotType": "IMAGE",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "recordIds": ["910000011"],
+      "localName": "unit-1N-kitchen.jpg",
+      "sourceUrl": "https://cdn.sanity.io/images/mw8duas2/production/f9310c624df4e62ce952afec383cbc3429a47f9f-1448x1086.jpg"
+    },
+    {
+      "fileId": "9100000121",
+      "name": "1658-N-Burling-Unit-1S-Floor-Plan",
+      "extension": "jpg",
+      "hubspotType": "IMAGE",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "recordIds": ["910000012"],
+      "localName": "unit-1S-floorplan.jpg",
+      "sourceUrl": "https://cdn.sanity.io/images/mw8duas2/production/f18cff6272e4e524757ef68b8763d59f92df0985-770x750.jpg"
+    },
+    {
+      "fileId": "9100000131",
+      "name": "1658-N-Burling-Unit-2N-Floor-Plan",
+      "extension": "jpg",
+      "hubspotType": "IMAGE",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "recordIds": ["910000013"],
+      "localName": "unit-2N-floorplan.jpg",
+      "sourceUrl": "https://cdn.sanity.io/images/mw8duas2/production/40e25f286bd932ad1a751a3073a9a0a6ec302937-770x750.jpg"
+    },
+    {
+      "fileId": "9100000141",
+      "name": "1658-N-Burling-Unit-2S-Floor-Plan",
+      "extension": "jpg",
+      "hubspotType": "IMAGE",
+      "updatedAt": "2026-12-13T12:00:00.000Z",
+      "recordIds": ["910000014"],
+      "localName": "unit-2S-floorplan.jpg",
+      "sourceUrl": "https://cdn.sanity.io/images/mw8duas2/production/f4a67c6ae30f5d873bf79af8f154efece3e7763d-770x750.jpg"
+    }
+  ],
+  "expected": {
+    "910000011": {
+      "label": "Unit 1N (regression: design file)",
+      "interiorLevels": 2,
+      "rooms": [
+        { "name": "Living / dining room", "size": "16' x 20'" },
+        { "name": "Kitchen", "size": "10' x 16'" },
+        { "name": "Family room", "size": "17' x 15'" },
+        { "name": "Primary bedroom", "size": "13' x 16'" },
+        { "name": "Bedroom 2", "size": "16' x 11'" },
+        { "name": "Bedroom 3", "size": "12' x 11'" },
+        { "name": "Rec room", "size": "18' x 12'" },
+        { "name": "Laundry", "size": "7' x 9'" },
+        { "name": "Rear terrace", "size": "26' x 19'" },
+        { "name": "Front terrace", "size": "26' x 9'" },
+        { "name": "Garage roof deck", "size": "35' x 18'" }
+      ]
+    },
+    "910000012": {
+      "label": "Unit 1S (production propertySite; rooms come from its Rooms Override, the floor plan is not read)",
+      "interiorLevels": 2,
+      "rooms": [
+        { "name": "Living room", "size": "17' x 19'" },
+        { "name": "Dining room", "size": "12' x 13'" },
+        { "name": "Kitchen", "size": "10' x 19'" },
+        { "name": "Family room", "size": "17' x 14'" },
+        { "name": "Primary bedroom", "size": "13' x 16'" },
+        { "name": "Bedroom 2", "size": "15' x 11'" },
+        { "name": "Bedroom 3", "size": "11' x 11'" },
+        { "name": "Rec room", "size": "15' x 12'" },
+        { "name": "Rear terrace", "size": "24' x 24'" },
+        { "name": "Front terrace", "size": "26' x 9'" },
+        { "name": "Garage roof deck", "size": "35' x 18'" }
+      ]
+    },
+    "910000013": {
+      "label": "Unit 2N (production propertySite; closet and unsized balcony skipped by design)",
+      "interiorLevels": 1,
+      "rooms": [
+        { "name": "Living / dining room", "size": "25' x 13'" },
+        { "name": "Kitchen", "size": "15' x 9'" },
+        { "name": "Primary bedroom", "size": "13' x 15'" },
+        { "name": "Bedroom 2", "size": "10' x 11'" },
+        { "name": "Bedroom 3", "size": "11' x 11'" },
+        { "name": "Front terrace", "size": "26' x 9'" }
+      ]
+    },
+    "910000014": {
+      "label": "Unit 2S (production propertySite; Bedroom 2 corrected by revision notes to 10'6\" x 11')",
+      "interiorLevels": 1,
+      "rooms": [
+        { "name": "Living / dining room", "size": "25' x 13'" },
+        { "name": "Kitchen", "size": "15' x 9'" },
+        { "name": "Primary bedroom", "size": "13' x 15'" },
+        { "name": "Bedroom 2", "size": "10'6\" x 11'" },
+        { "name": "Bedroom 3", "size": "11' x 11'" },
+        { "name": "Front terrace", "size": "26' x 9'" }
+      ]
+    }
+  }
+}
