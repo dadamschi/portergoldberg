@@ -46,10 +46,7 @@ export function PlanPanel({ unit, tabs, tabId }: PlanPanelProps) {
                         {room.name}
                         {room.features && <small>{room.features}</small>}
                       </th>
-                      <td>
-                        {room.dims}
-                        {room.sqft && <small>{room.sqft}</small>}
-                      </td>
+                      <td>{room.dims}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -51,8 +51,8 @@ const developmentUnitsFragment = /* groq */ `
 `
 
 const publicRoomsFragment = /* groq */ `
-  // Room confidence is internal (Studio review only) and is never fetched for public pages.
-  rooms[] { _key, _type, name, level, dimensionsRaw, widthFeet, lengthFeet, approxSqft, features }
+  // Room confidence (Studio review only) and approxSqft (AI consistency check only) are never fetched for public pages.
+  rooms[] { _key, _type, name, level, dimensionsRaw, widthFeet, lengthFeet, features }
 `
 
 /**

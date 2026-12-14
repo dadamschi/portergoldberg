@@ -26,7 +26,7 @@ export type PlanUnit = {
   href: string | null
   levels: {
     level: RoomLevel
-    rooms: { key: string; name: string; dims: string; features: string | null; sqft: string | null }[]
+    rooms: { key: string; name: string; dims: string; features: string | null }[]
   }[]
   plan: { src: string; zoomSrc: string; alt: string; width: number | null; height: number | null } | null
   pdf: { href: string; meta: string } | null
@@ -100,7 +100,6 @@ export function toPlanUnit(unit: PlanSource, options: { label: string; title: st
         name: room.name,
         dims: room.dimensionsRaw,
         features: room.features || null,
-        sqft: typeof room.approxSqft === 'number' ? `≈ ${Math.round(room.approxSqft).toLocaleString('en-US')} sq ft` : null,
       })),
     })),
     plan,
