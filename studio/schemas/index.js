@@ -1,4 +1,7 @@
 import { listing } from "./listing";
+import { development } from "./development";
+import { room } from "./room";
+import { seo } from "./seo";
 import { testimonial } from "./testimonial";
 import { agent } from "./agent";
 import { siteSettings } from "./siteSettings";
@@ -16,6 +19,9 @@ import { halcyonNewsletter } from "./halcyonNewsletter";
 
 export const schemaTypes = [
   listing,
+  development,
+  room,
+  seo,
   testimonial,
   agent,
   siteSettings,
