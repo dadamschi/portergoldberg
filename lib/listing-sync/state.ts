@@ -4,14 +4,20 @@
  *   is taken over with `ifRevisionId`, so only one run wins.
  * - `pipelineState.<id>`: idempotency key + finished steps of the current transition.
  * - `pipelineState.scan`: when the last complete incremental scan started (the scan window).
+ * - `pipelineFingerprint.<id>`: the out-of-date baseline (fingerprint, time, Generate key) and the last check.
+ * - `pipelineState.outOfDateSweep`: the hourly out-of-date sweep (start, pending drivers, end).
  */
 
-import { ClientError, type SanityClient } from '@sanity/client'
+import { ClientError } from '@sanity/client'
+import type { Baseline, CheckResult, LastCheck, SweepState } from './out-of-date'
+import type { SyncClient } from './sanity'
 import { isStepName, type KeyedTransition, type PipelineState, type StepName, type StepRecord } from './transitions'
 
 export const LOCK_TYPE = 'pipelineLock'
 export const STATE_TYPE = 'pipelineState'
 export const SCAN_STATE_ID = 'pipelineState.scan'
+export const FINGERPRINT_TYPE = 'pipelineFingerprint'
+export const SWEEP_STATE_ID = 'pipelineState.outOfDateSweep'
 
 export function lockId(driverDocId: string): string {
   return `pipelineLock.${driverDocId}`
@@ -32,7 +38,7 @@ export type LockResult =
   | { acquired: false; heldBy: string; since: string; expiresAt: string }
 
 export async function acquireLock(
-  client: SanityClient,
+  client: SyncClient,
   driverDocId: string,
   options: { runId: string; now: Date; staleAfterMs: number }
 ): Promise<LockResult> {
@@ -72,7 +78,7 @@ export async function acquireLock(
 }
 
 /** Deletes the lock if this run still holds it. */
-export async function releaseLock(client: SanityClient, driverDocId: string, runId: string): Promise<void> {
+export async function releaseLock(client: SyncClient, driverDocId: string, runId: string): Promise<void> {
   const id = lockId(driverDocId)
   const existing = await client.fetch<LockDoc | null>(`*[_id == $id][0]{_id, _rev, runId, acquiredAt, expiresAt}`, { id })
   if (!existing || existing.runId !== runId) return
@@ -123,7 +129,7 @@ function isKeyedTransition(value: string): value is KeyedTransition {
   return value === 'generate' || value === 'publish' || value === 'unpublish'
 }
 
-export async function readState(client: SanityClient, driverDocId: string): Promise<PipelineState | null> {
+export async function readState(client: SyncClient, driverDocId: string): Promise<PipelineState | null> {
   const id = stateId(driverDocId)
   const doc = await client.fetch<StateDoc | null>(
     `*[_id == $id][0]{_id, key, transition, runId, startedAt, completedAt, stepsJson, failedJson}`,
@@ -142,7 +148,7 @@ export async function readState(client: SanityClient, driverDocId: string): Prom
   }
 }
 
-export async function writeState(client: SanityClient, driverDocId: string, state: PipelineState): Promise<void> {
+export async function writeState(client: SyncClient, driverDocId: string, state: PipelineState): Promise<void> {
   await client.createOrReplace({
     _id: stateId(driverDocId),
     _type: STATE_TYPE,
@@ -160,13 +166,130 @@ export async function writeState(client: SanityClient, driverDocId: string, stat
 // Scan watermark
 // ---------------------------------------------------------------------------------------------
 
-export async function readScanWatermark(client: SanityClient): Promise<string | null> {
+export async function readScanWatermark(client: SyncClient): Promise<string | null> {
   const doc = await client.fetch<{ lastIncrementalScanAt: string | null } | null>(`*[_id == $id][0]{lastIncrementalScanAt}`, { id: SCAN_STATE_ID })
   if (!doc || doc.lastIncrementalScanAt === null) return null
   if (Number.isNaN(Date.parse(doc.lastIncrementalScanAt))) throw new Error(`${SCAN_STATE_ID}.lastIncrementalScanAt is not a date`)
   return doc.lastIncrementalScanAt
 }
 
-export async function writeScanWatermark(client: SanityClient, at: Date): Promise<void> {
+export async function writeScanWatermark(client: SyncClient, at: Date): Promise<void> {
   await client.createOrReplace({ _id: SCAN_STATE_ID, _type: 'pipelineScanState', lastIncrementalScanAt: at.toISOString() })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Out-of-date baseline
+// ---------------------------------------------------------------------------------------------
+
+export function fingerprintId(driverDocId: string): string {
+  return `pipelineFingerprint.${driverDocId}`
+}
+
+type BaselineDoc = {
+  _id: string
+  driver: string
+  version: number
+  fingerprintJson: string
+  baselineAt: string
+  source: string
+  key: string | null
+  runId: string
+  adoptedBecause: string | null
+  flagCarried: boolean
+  lastCheckJson: string | null
+}
+
+const CHECK_RESULTS: readonly CheckResult[] = ['up-to-date', 'out-of-date', 'adopted', 'failed']
+
+function isCheckResult(value: unknown): value is CheckResult {
+  return typeof value === 'string' && (CHECK_RESULTS as readonly string[]).includes(value)
+}
+
+function parseLastCheck(json: string | null, id: string): LastCheck | null {
+  if (json === null) return null
+  const raw: unknown = JSON.parse(json)
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`${id}.lastCheckJson is not an object`)
+  const o = raw as Record<string, unknown>
+  const modified = o.recordsModified
+  if (typeof modified !== 'object' || modified === null || Array.isArray(modified)) throw new Error(`${id}.lastCheckJson.recordsModified is not an object`)
+  const recordsModified: Record<string, string> = {}
+  for (const [key, value] of Object.entries(modified)) {
+    if (typeof value !== 'string') throw new Error(`${id}.lastCheckJson.recordsModified["${key}"] is not a string`)
+    recordsModified[key] = value
+  }
+  if (typeof o.at !== 'string' || typeof o.full !== 'boolean' || !isCheckResult(o.result) || typeof o.changed !== 'number') {
+    throw new Error(`${id}.lastCheckJson is malformed`)
+  }
+  if (o.message !== null && typeof o.message !== 'string') throw new Error(`${id}.lastCheckJson.message is not a string or null`)
+  return { at: o.at, full: o.full, recordsModified, result: o.result, changed: o.changed, message: o.message }
+}
+
+export async function readBaseline(client: SyncClient, driverDocId: string): Promise<Baseline | null> {
+  const id = fingerprintId(driverDocId)
+  const doc = await client.fetch<BaselineDoc | null>(
+    `*[_id == $id][0]{_id, driver, version, fingerprintJson, baselineAt, source, key, runId, adoptedBecause, flagCarried, lastCheckJson}`,
+    { id }
+  )
+  if (!doc) return null
+  if (doc.source !== 'generate' && doc.source !== 'adopted') throw new Error(`${id}.source "${doc.source}" is not generate or adopted`)
+  if (typeof doc.version !== 'number' || typeof doc.fingerprintJson !== 'string' || typeof doc.flagCarried !== 'boolean') {
+    throw new Error(`${id} is malformed: delete it and the next check adopts a new baseline`)
+  }
+  return {
+    driver: doc.driver,
+    version: doc.version,
+    fingerprintJson: doc.fingerprintJson,
+    baselineAt: doc.baselineAt,
+    source: doc.source,
+    key: doc.key,
+    runId: doc.runId,
+    adoptedBecause: doc.adoptedBecause,
+    flagCarried: doc.flagCarried,
+    lastCheck: parseLastCheck(doc.lastCheckJson, id),
+  }
+}
+
+export async function writeBaseline(client: SyncClient, driverDocId: string, baseline: Baseline): Promise<void> {
+  await client.createOrReplace({
+    _id: fingerprintId(driverDocId),
+    _type: FINGERPRINT_TYPE,
+    driver: baseline.driver,
+    version: baseline.version,
+    fingerprintJson: baseline.fingerprintJson,
+    baselineAt: baseline.baselineAt,
+    source: baseline.source,
+    key: baseline.key,
+    runId: baseline.runId,
+    adoptedBecause: baseline.adoptedBecause,
+    flagCarried: baseline.flagCarried,
+    lastCheckJson: baseline.lastCheck ? JSON.stringify(baseline.lastCheck) : null,
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Out-of-date sweep
+// ---------------------------------------------------------------------------------------------
+
+type SweepDoc = { startedAt: string; completedAt: string | null; pendingJson: string }
+
+export async function readSweepState(client: SyncClient): Promise<SweepState | null> {
+  const doc = await client.fetch<SweepDoc | null>(`*[_id == $id][0]{startedAt, completedAt, pendingJson}`, { id: SWEEP_STATE_ID })
+  if (!doc) return null
+  if (typeof doc.startedAt !== 'string' || Number.isNaN(Date.parse(doc.startedAt))) throw new Error(`${SWEEP_STATE_ID}.startedAt is not a date`)
+  if (doc.completedAt !== null && (typeof doc.completedAt !== 'string' || Number.isNaN(Date.parse(doc.completedAt)))) {
+    throw new Error(`${SWEEP_STATE_ID}.completedAt is not a date`)
+  }
+  const pending: unknown = JSON.parse(doc.pendingJson)
+  if (!Array.isArray(pending) || pending.some((key) => typeof key !== 'string')) throw new Error(`${SWEEP_STATE_ID}.pendingJson is not a list of driver keys`)
+  return { startedAt: doc.startedAt, completedAt: doc.completedAt, pending: pending.map(String) }
+}
+
+export async function writeSweepState(client: SyncClient, state: SweepState): Promise<void> {
+  await client.createOrReplace({
+    _id: SWEEP_STATE_ID,
+    _type: 'pipelineSweepState',
+    startedAt: state.startedAt,
+    completedAt: state.completedAt,
+    pendingJson: JSON.stringify(state.pending),
+  })
 }

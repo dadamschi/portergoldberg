@@ -20,6 +20,13 @@
  *                                another run may take a crashed run's lock over.
  *   --max-duration <seconds>     default 800 (no new bundle after 60%).
  *   --report <file.json>         write the run report (outside the repo).
+ *   --sweep                      scan: start the out-of-date sweep now (every Draft Ready / Published driver gets
+ *                                a full check in this run, unless --sweep-batch limits it).
+ *   --no-sweep                   scan: no out-of-date sweep, even when one is due.
+ *   --sweep-batch <n>            scan: sweep drivers checked in this run (default 5; with --sweep: all).
+ *
+ * The out-of-date check runs on every Draft Ready / Published driver this run processes (one record: always a
+ * full check). It reads metadata only and never calls the AI. The report counts every HubSpot HTTP request.
  *
  * Env: .env.local (HUBSPOT_API_KEY, NEXT_PUBLIC_SANITY_PROJECT_ID, SANITY_API_WRITE_TOKEN) and
  * .env.development.local (VERCEL_OIDC_TOKEN from `vercel env pull`, or AI_GATEWAY_API_KEY) for AI calls.
@@ -31,6 +38,7 @@ import { config } from 'dotenv'
 import { isWebsiteStatus, type WebsiteStatus } from '../../lib/hubspot/listing-properties'
 import { createHubSpotWriter, parseRecordAllowlist, type HubSpotWriteMode } from '../../lib/listing-sync/hubspot-writer'
 import { parseSiteUrl } from '../../lib/listing-sync/payloads'
+import type { SweepMode } from '../../lib/listing-sync/out-of-date'
 import { runListingSync, SimulatedCrashError, type RunReport, type RunTarget } from '../../lib/listing-sync/run'
 import { createLiveHubSpotSource, type HubSpotSource } from '../../lib/listing-sync/source'
 import { isStepName, type StepName } from '../../lib/listing-sync/transitions'
@@ -56,12 +64,15 @@ type Args = {
   lockStaleAfterMs: number | null
   maxDurationMs: number
   report: string | null
+  sweep: SweepMode
+  sweepBatch: number | null
 }
 
-const SWITCHES = new Set(['--dry-run', '--scan'])
+const SWITCHES = new Set(['--dry-run', '--scan', '--sweep', '--no-sweep'])
 const VALUE_FLAGS = new Set([
   '--record', '--object', '--fixture', '--files', '--dataset', '--hubspot', '--allow-records', '--site-url',
   '--status', '--changed-at', '--set', '--simulate-crash-after', '--lock-stale-after', '--max-duration', '--report',
+  '--sweep-batch',
 ])
 
 function outsideRepo(file: string, flag: string): string {
@@ -134,6 +145,16 @@ function parseArgs(argv: string[]): Args {
     throw new Error('--allow-records only applies with --hubspot write')
   }
 
+  if (switches.has('--sweep') && switches.has('--no-sweep')) throw new Error('Pass --sweep or --no-sweep, not both')
+  const sweep: SweepMode = switches.has('--sweep') ? 'force' : switches.has('--no-sweep') ? 'off' : 'auto'
+  const sweepBatchRaw = values.get('--sweep-batch')
+  if (source.kind !== 'scan' && (sweep !== 'auto' || sweepBatchRaw !== undefined)) throw new Error('--sweep, --no-sweep and --sweep-batch only apply with --scan')
+  let sweepBatch: number | null = null
+  if (sweepBatchRaw !== undefined) {
+    sweepBatch = Number(sweepBatchRaw)
+    if (!Number.isInteger(sweepBatch) || sweepBatch < 1) throw new Error('--sweep-batch must be a whole number of drivers (1 or more)')
+  }
+
   const status = values.get('--status') ?? null
   if (status !== null && !isWebsiteStatus(status)) throw new Error(`--status "${status}" is not a website_status option`)
   const crash = values.get('--simulate-crash-after') ?? null
@@ -155,7 +176,22 @@ function parseArgs(argv: string[]): Args {
     lockStaleAfterMs: lockStale === undefined ? null : positiveNumber(lockStale, '--lock-stale-after') * 1000,
     maxDurationMs: (maxDuration === undefined ? 800 : positiveNumber(maxDuration, '--max-duration')) * 1000,
     report: report ? outsideRepo(report, '--report') : null,
+    sweep,
+    sweepBatch,
   }
+}
+
+/** Counts HubSpot HTTP requests (lib/hubspot reads and the writer both use the global fetch). */
+function countHubSpotFetches(): () => number {
+  const original = globalThis.fetch
+  let count = 0
+  const counting: typeof fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url.startsWith('https://api.hubapi.com/')) count++
+    return original(input, init)
+  }
+  Object.defineProperty(globalThis, 'fetch', { value: counting, configurable: true, writable: true })
+  return () => count
 }
 
 function printReport(report: RunReport): void {
@@ -169,7 +205,12 @@ function printReport(report: RunReport): void {
   for (const line of report.ignored) console.log(`ignored: ${line}`)
   if (report.stoppedEarly) console.log('stopped early: time budget')
   console.log(`watermark: ${report.watermark.previous ?? '-'} → ${report.watermark.next ?? '(unchanged)'}`)
-  console.log(`HubSpot requests: ${report.hubspotRequests}`)
+  const sweep = report.sweep
+  if (sweep) {
+    const when = sweep.plan === 'not-due' ? `, next at ${sweep.nextAt}` : sweep.startedAt ? ` (started ${sweep.startedAt})` : ''
+    console.log(`out-of-date sweep: ${sweep.plan}${when}; checked ${sweep.checked}, pending ${sweep.pendingBefore} → ${sweep.pendingAfter}`)
+  }
+  console.log(`HubSpot: ${report.hubspotRequests} write request(s); ${report.hubspotHttpRequests ?? '?'} HTTP request(s) in all (reads + writes)`)
   for (const error of report.errors) console.log(`ERROR: ${error}`)
 }
 
@@ -192,6 +233,8 @@ async function main(): Promise<void> {
     target = args.source.kind === 'record' ? { kind: 'record', recordId: args.source.recordId, objectType: args.source.objectType } : { kind: 'scan' }
   }
   const hubspotMode: HubSpotWriteMode = args.dryRun ? 'print' : args.hubspot
+  const countHubSpotRequests = countHubSpotFetches()
+  const sweepBatch = args.sweepBatch ?? (args.sweep === 'force' ? Number.POSITIVE_INFINITY : null)
   const report = await runListingSync(
     {
       target,
@@ -199,6 +242,8 @@ async function main(): Promise<void> {
       dryRun: args.dryRun,
       siteUrl: args.siteUrl,
       maxDurationMs: args.maxDurationMs,
+      sweep: args.sweep,
+      ...(sweepBatch !== null ? { sweepBatch } : {}),
       ...(args.lockStaleAfterMs !== null ? { lockStaleAfterMs: args.lockStaleAfterMs } : {}),
       ...(args.simulateCrashAfter !== null ? { simulateCrashAfter: args.simulateCrashAfter } : {}),
     },
@@ -207,6 +252,7 @@ async function main(): Promise<void> {
       writer: createHubSpotWriter({ mode: hubspotMode, allow: hubspotMode === 'write' && args.allowRecords ? parseRecordAllowlist(args.allowRecords) : null, log }),
       revalidator: null,
       log,
+      countHubSpotRequests,
     }
   )
   printReport(report)

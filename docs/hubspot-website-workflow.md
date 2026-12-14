@@ -20,8 +20,8 @@ flowchart LR
 - A Vercel schedule runs it every 2 minutes in production. Each run handles at most **one AI draft**; any
   others wait for the next run. Publishing, unpublishing and live updates are not limited.
 - HubSpot's "Project Pipeline" stages (Planning, Execution, Review…) are separate. The website ignores them.
-- HubSpot is the only place the sync reports back: **Website Status** and **AI Sync Notes**. There are no
-  emails or chat messages.
+- HubSpot is the only place the sync reports back: **Website Status**, **AI Sync Notes** and **Website Out of
+  Date**. There are no emails or chat messages.
 
 ## Which record drives the page
 
@@ -100,9 +100,9 @@ stateDiagram-v2
 |---|---|---|
 | Internal Only (or empty) | Agent | Nothing. The record stays off the website. |
 | **Generate AI Draft** | Agent | The next run reads the record, its units, floor plans and photos, and writes draft pages. Live pages are not touched. |
-| Draft Ready | Sync | The drafts are ready. **Website Preview Link** opens the draft page. **AI Sync Notes** lists what the AI read and any warnings. |
+| Draft Ready | Sync | The drafts are ready. **Website Preview Link** opens the draft page. **AI Sync Notes** lists what the AI read and any warnings. Later runs keep price, listing status and MLS number up to date and check the drafts against HubSpot (see Website Out of Date below). |
 | **Publish to Website** | Agent | The next run makes the drafts live. **Live Website Link** gets the page address. |
-| Published | Sync | The pages are live. Later runs keep price, listing status and MLS number up to date (see section 4). |
+| Published | Sync | The pages are live. Later runs keep price, listing status and MLS number up to date (see section 4) and check the pages against HubSpot. |
 | **Unpublish** | Agent | The next run takes the pages down. The building goes to Internal Only and its units to Draft Ready. The drafts are kept, so the building can be published again later. |
 | Sync Error | Sync | Something needs fixing. AI Sync Notes says what and where. |
 
@@ -122,12 +122,45 @@ stateDiagram-v2
 | Missing or wrong rooms | Upload a clearer **Floor Plan** image. If that doesn't help, fill in **Rooms Override** (below). Then Generate AI Draft. |
 | A HubSpot vs floor plan warning | Decide which one is right and correct it (HubSpot field or floor plan), then Generate AI Draft. |
 
+**Generating again keeps the approved wording.** Only the parts whose inputs changed go back to the AI, and
+the AI edits the current text instead of starting over: it changes only what the new data or Revision Notes
+call for. A change to one unit rewrites that unit's description, and the building description only when the
+building's bedroom, bath or size range moves. Generate AI Draft with nothing changed gives the same draft,
+with no AI calls. For completely new copy, write "Rewrite from scratch" in Revision Notes ("start over",
+"start fresh", "fresh rewrite" and "completely new" also work).
+
 The AI also writes the building headline and the photo captions. If a headline or caption comes back too long
 or too short, the sync asks the AI again once automatically. It only reports a Sync Error if the second answer
 is also wrong.
 
-**Edits are not detected automatically.** Changing a field on a Draft Ready record does not update the draft.
-Set Generate AI Draft again after any change.
+### Website Out of Date
+
+Changing a field on a Draft Ready or Published building or listing does not rewrite the draft by itself: only
+**Generate AI Draft** runs the AI. The sync does notice the change, though, and tells you on the record that
+drives the page (the Project, or the standalone Listing):
+
+- **Website Out of Date** gets checked.
+- **AI Sync Notes** gets a block at the top (the rest of the notes stays below it), for example:
+
+  ```
+  Website out of date (checked 2026-12-13 21:40 UTC):
+  - Bedrooms (#2): 2 → 3
+  Generate AI Draft will redo: Unit #2 description.
+  ```
+
+  When only page facts changed (e.g. Monthly HOA), the last line says "No AI rewrite is needed: Generate AI
+  Draft only updates the page facts."
+
+To bring the draft up to date, set **Generate AI Draft**, review, then publish. That unchecks Website Out of
+Date and replaces the notes. If you undo the change instead, the next runs uncheck it and remove the block.
+Publishing does not uncheck it: it makes the drafts live as they are.
+
+- Field changes show up within a few minutes. New photos or other attachments added as a Note are found by the
+  hourly check, so allow up to an hour.
+- Price, Website Listing Status and MLS Number never set the flag: the sync copies them by itself (section 4).
+- The check never changes Website Status and never runs the AI.
+- Records drafted before this check existed start being checked from their current state: changes made before
+  that are not listed. Generate AI Draft once to be sure.
 
 ### Rooms Override
 
@@ -145,19 +178,19 @@ AI Sync Notes names the line. Clear the field to go back to the floor plan readi
 
 ## 4. After publishing
 
-The next runs copy these changes to the live pages on their own:
+The next runs copy these changes to the live pages (and to the drafts) on their own:
 
 - Price, Website Listing Status and MLS Number on units and standalone listings.
 - The building's "units available" count.
 - A unit set to Internal Only, Packaging & Prep or Off-Market is taken off the website.
 
 Anything else needs a new draft: beds, baths, square footage, photos, floor plan, description, amenities or
-wording. Set **Generate AI Draft**, review the preview, then set **Publish to Website**. The live page keeps
-showing the current version until you publish again.
+wording. **Website Out of Date** tells you when that is the case. Set **Generate AI Draft**, review the
+preview, then set **Publish to Website**. The live page keeps showing the current version until you publish
+again.
 
-While a live building or listing is back in Draft Ready, the automatic updates above **pause**. A price or
-status change made then reaches the live page when you publish again, so don't leave it in Draft Ready for
-long.
+While a live building or listing is back in Draft Ready for a new draft, these automatic updates carry on:
+they reach both the live page and the new draft.
 
 ## 5. Sync Error
 
@@ -189,6 +222,9 @@ npx tsx scripts/pipeline/sync.ts --record <id> --object 0-970 --dataset staging 
 
 # Write to HubSpot (only the listed record IDs)
 npx tsx scripts/pipeline/sync.ts --record <id> --object 0-970 --dataset staging --hubspot write --allow-records <ids>
+
+# Full scan with the hourly out-of-date sweep forced now (every Draft Ready / Published driver)
+npx tsx scripts/pipeline/sync.ts --scan --dataset staging --hubspot print --sweep
 
 # Checks (no network)
 npx tsx scripts/pipeline/check-pure.ts

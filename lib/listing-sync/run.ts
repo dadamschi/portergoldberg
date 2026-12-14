@@ -3,9 +3,13 @@
  * unfinished steps, records progress in `pipelineState.<id>`, and turns any failure into a Sync Error on the
  * driver (HubSpot `ai_sync_notes` + status) before carrying on. HubSpot is the only notification surface.
  * The run's `ok` is false when any record failed; routes answer non-2xx then, so it shows in the Vercel logs.
+ *
+ * Draft Ready and Published drivers get the incremental sync (structured fields onto every existing doc) and the
+ * "Website Out of Date" check (out-of-date.ts). The check never calls the AI and never changes Website Status:
+ * a failed check is logged and fails the run, but writes no Sync Error.
  */
 
-import type { SanityClient } from '@sanity/client'
+import type { BundleFingerprint } from '../ai/fingerprint'
 import { resolveDocumentId } from '../ai/draft-writer'
 import { PipelineInputError } from '../ai/inputs'
 import { buildDrafts, type BuildInput, type BuildOptions, type BuildResult } from '../ai/property-builder'
@@ -15,9 +19,30 @@ import { DEVELOPMENT_OBJECT, LISTING_OBJECT } from '../hubspot/object-types'
 import type { DevelopmentRecord, ListingRecord, WebsiteStatusChange } from '../hubspot/records'
 import type { HubSpotWriter } from './hubspot-writer'
 import {
+  adoptedBaseline,
+  advanceSweep,
+  canSkipRecheck,
+  decideCheck,
+  DEFAULT_SWEEP_BATCH,
+  desiredState,
+  generateBaseline,
+  LIB_AI_FINGERPRINTS,
+  parseFingerprint,
+  planSweep,
+  recordsModifiedOf,
+  type Baseline,
+  type CheckResult,
+  type FingerprintFns,
+  type LastCheck,
+  type SweepMode,
+  type SweepPlan,
+  type SweepState,
+} from './out-of-date'
+import {
   generateFieldUpdates,
   hubspotRecordUrl,
   objectTypeIdForRole,
+  planOutOfDateWrite,
   publishFieldUpdates,
   removedStatusUpdates,
   renderRemovedNote,
@@ -39,11 +64,24 @@ import {
   fetchSlugCandidates,
   fetchUnitIdsOfDevelopment,
   pairOf,
+  type SyncClient,
 } from './sanity'
-import { driverDocId, driverKey, type DriverRef, type HubSpotSource } from './source'
-import { acquireLock, readScanWatermark, readState, releaseLock, writeScanWatermark, writeState } from './state'
+import { driverDocId, driverKey, parseDriverKey, type DriverRef, type HubSpotSource, type WorkItem } from './source'
+import {
+  acquireLock,
+  readBaseline,
+  readScanWatermark,
+  readState,
+  readSweepState,
+  releaseLock,
+  writeBaseline,
+  writeScanWatermark,
+  writeState,
+  writeSweepState,
+} from './state'
 import {
   idempotencyKey,
+  incrementalTouchesLivePages,
   isEmptyIncrementalPlan,
   listingTarget,
   planDevelopmentPublish,
@@ -116,6 +154,10 @@ export type RunOptions = {
   runId?: string
   now?: () => Date
   simulateCrashAfter?: StepName
+  /** Scan only: the hourly out-of-date sweep (default auto). */
+  sweep?: SweepMode
+  /** Scan only: sweep drivers fully checked per run (default DEFAULT_SWEEP_BATCH; Infinity = all). */
+  sweepBatch?: number
 }
 
 export type BuildFn = (input: BuildInput, options: BuildOptions) => Promise<BuildResult>
@@ -125,8 +167,12 @@ export type RunDeps = {
   writer: HubSpotWriter
   revalidator: Revalidator | null
   log: (line: string) => void
-  client?: SanityClient
+  client?: SyncClient
   build?: BuildFn
+  /** lib/ai/fingerprint.ts by default; checks inject fakes. */
+  fingerprints?: FingerprintFns
+  /** HubSpot HTTP requests (reads and writes) made so far, when the caller counts them (the CLI does). */
+  countHubSpotRequests?: () => number
 }
 
 export type BundleOutcome = 'completed' | 'already-complete' | 'no-change' | 'skipped' | 'locked' | 'deferred' | 'failed' | 'superseded'
@@ -139,6 +185,17 @@ export type BundleReport = {
   detail: string
   stepsRun: string[]
   stepsSkipped: string[]
+  /** Result of the out-of-date check (Draft Ready / Published drivers), null when none ran. */
+  outOfDate: string | null
+}
+
+export type SweepReport = {
+  plan: SweepPlan['kind']
+  startedAt: string | null
+  pendingBefore: number
+  checked: number
+  pendingAfter: number
+  nextAt: string | null
 }
 
 export type RunReport = {
@@ -152,8 +209,12 @@ export type RunReport = {
   ignored: string[]
   stoppedEarly: boolean
   watermark: { previous: string | null; next: string | null }
+  sweep: SweepReport | null
   errors: string[]
+  /** HubSpot write requests (batch updates) built, printed or sent. */
   hubspotRequests: number
+  /** Every HubSpot HTTP request (reads and writes), when the caller counts them; null otherwise. */
+  hubspotHttpRequests: number | null
 }
 
 export function newRunId(now: Date): string {
@@ -178,6 +239,8 @@ type BuildSummary = {
   skipped: string[]
   warnings: number
   aiCalls: number
+  /** Fingerprint of the exact build input and when it was read: the `baseline` step stores it. */
+  baseline: { fingerprint: BundleFingerprint; inputLoadedAt: string }
 }
 
 type PublishSummary = {
@@ -235,6 +298,10 @@ function role(o: JsonObject, key: string, context: string): Role {
 
 function parseBuildSummary(json: string): BuildSummary {
   const o = obj(JSON.parse(json), 'build output')
+  if (o.baseline === undefined) {
+    throw new Error('The build step output has no fingerprint (an older engine wrote it): set Website Status to Generate AI Draft again')
+  }
+  const baseline = obj(o.baseline, 'build output.baseline')
   const notes = obj(o.notesByRecord, 'build output.notesByRecord')
   const notesByRecord: Record<string, string> = {}
   for (const [id, value] of Object.entries(notes)) {
@@ -255,6 +322,10 @@ function parseBuildSummary(json: string): BuildSummary {
     }),
     warnings: num(o, 'warnings', 'build output'),
     aiCalls: num(o, 'aiCalls', 'build output'),
+    baseline: {
+      fingerprint: parseFingerprint(baseline.fingerprint, 'build output.baseline.fingerprint'),
+      inputLoadedAt: str(baseline, 'inputLoadedAt', 'build output.baseline'),
+    },
   }
 }
 
@@ -301,8 +372,9 @@ function parseUnpublishSummary(json: string): UnpublishSummary {
 type Ctx = {
   options: RunOptions
   deps: RunDeps
-  client: SanityClient
+  client: SyncClient
   build: BuildFn
+  fingerprints: FingerprintFns
   runId: string
   now: () => Date
   log: (line: string) => void
@@ -363,7 +435,7 @@ async function revalidate(ctx: Ctx): Promise<string> {
 
 type StepRunner = (step: StepName, outputs: Map<StepName, string>) => Promise<string>
 
-function generateSteps(ctx: Ctx, driver: Driver): StepRunner {
+function generateSteps(ctx: Ctx, driver: Driver, key: string): StepRunner {
   return async (step, outputs) => {
     const summary = () => {
       const json = outputs.get('build')
@@ -372,7 +444,10 @@ function generateSteps(ctx: Ctx, driver: Driver): StepRunner {
     }
     switch (step) {
       case 'build': {
+        const inputLoadedAt = ctx.now().toISOString()
         const input = await ctx.deps.source.loadInput(driver.bundle)
+        // Before the AI: a fingerprint failure costs no model call. Same input object as the build gets.
+        const fingerprint = ctx.fingerprints.fingerprintBundle(input)
         const result = await ctx.build(input, { dataset: ctx.options.dataset, dryRun: ctx.options.dryRun, log: (line) => ctx.log(`    · ${line}`) })
         const built: BuildSummary = {
           transactionId: result.transactionId,
@@ -391,12 +466,30 @@ function generateSteps(ctx: Ctx, driver: Driver): StepRunner {
           skipped: result.skippedUnits.map((unit) => `Unit ${unit.unitNumber ?? unit.hubspotId}: ${unit.reason}`),
           warnings: result.warnings.length,
           aiCalls: result.usage.totals.modelCalls,
+          baseline: { fingerprint, inputLoadedAt },
         }
         return JSON.stringify(built)
       }
+      case 'baseline': {
+        const built = summary()
+        const baseline = generateBaseline({
+          driver: driverKey(driver.ref),
+          fingerprint: built.baseline.fingerprint,
+          inputLoadedAt: built.baseline.inputLoadedAt,
+          key,
+          runId: ctx.runId,
+        })
+        if (!ctx.options.dryRun) await writeBaseline(ctx.client, driverDocId(driver.ref), baseline)
+        const pieces = Object.keys(built.baseline.fingerprint.pieces).length
+        ctx.log(`  ${ctx.options.dryRun ? 'dry-run: not saved: ' : ''}out-of-date baseline (${pieces} piece(s), input read ${built.baseline.inputLoadedAt})`)
+        return JSON.stringify({ pieces, inputLoadedAt: built.baseline.inputLoadedAt })
+      }
       case 'hubspot-fields': {
         const built = summary()
-        await ctx.deps.writer.update(generateFieldUpdates(ctx.options.siteUrl, built.drafted, built.notesByRecord, ctx.now()), 'Generate AI Draft: draft fields')
+        await ctx.deps.writer.update(
+          generateFieldUpdates(ctx.options.siteUrl, built.drafted, built.notesByRecord, ctx.now(), { objectTypeId: driver.ref.objectTypeId, hubspotId: driver.ref.id }),
+          'Generate AI Draft: draft fields'
+        )
         return JSON.stringify({ records: built.drafted.length })
       }
       case 'hubspot-status': {
@@ -581,10 +674,10 @@ function unpublishSteps(ctx: Ctx, driver: Driver): StepRunner {
   }
 }
 
-function stepRunner(ctx: Ctx, driver: Driver, transition: KeyedTransition): StepRunner {
+function stepRunner(ctx: Ctx, driver: Driver, transition: KeyedTransition, key: string): StepRunner {
   switch (transition) {
     case 'generate':
-      return generateSteps(ctx, driver)
+      return generateSteps(ctx, driver, key)
     case 'publish':
       return publishSteps(ctx, driver)
     case 'unpublish':
@@ -593,10 +686,18 @@ function stepRunner(ctx: Ctx, driver: Driver, transition: KeyedTransition): Step
 }
 
 // ---------------------------------------------------------------------------------------------
-// Incremental (Published)
+// Incremental (Draft Ready / Published): structured fields, then the out-of-date check
 // ---------------------------------------------------------------------------------------------
 
-async function runIncremental(ctx: Ctx, driver: Driver): Promise<{ outcome: BundleOutcome; detail: string }> {
+type StructuredResult = {
+  written: boolean
+  detail: string
+  /** The driver's notes after this sync's HubSpot write, when it replaced them (a standalone taken down). */
+  driverNotes: string | undefined
+}
+
+/** Structured fields onto every existing doc; units excluded in HubSpot off any live page. Failures → Sync Error. */
+async function runStructuredSync(ctx: Ctx, driver: Driver): Promise<StructuredResult> {
   const bundle = driver.bundle
   const listings: ListingRecord[] = bundle.kind === 'development' ? bundle.units : [bundle.listing]
   const docIdOf = new Map(listings.map((listing) => [listing.id, resolveDocumentId('listing', listing.id, listing.sync.sanity_id)]))
@@ -616,7 +717,8 @@ async function runIncremental(ctx: Ctx, driver: Driver): Promise<{ outcome: Bund
     }),
   })
   if (plan.problems.length > 0) throw new SyncCheckError('The live page cannot be updated', plan.problems)
-  if (isEmptyIncrementalPlan(plan)) return { outcome: 'no-change', detail: 'live pages already match HubSpot' }
+  for (const line of plan.skippedDrafts) ctx.log(`  structured: ${line}`)
+  if (isEmptyIncrementalPlan(plan)) return { written: false, detail: 'structured fields already match HubSpot', driverNotes: undefined }
 
   const dry = ctx.options.dryRun
   if (plan.patches.length > 0) {
@@ -627,7 +729,7 @@ async function runIncremental(ctx: Ctx, driver: Driver): Promise<{ outcome: Bund
     const tx = await commitActions(ctx.client, plan.unpublish, dry)
     ctx.log(`  ${dry ? 'dry-run ' : ''}unpublish transaction ${tx}: ${plan.removed.map((doc) => doc.documentId).join(', ')}`)
   }
-  ctx.log(`  revalidate: ${await revalidate(ctx)}`)
+  ctx.log(`  revalidate: ${incrementalTouchesLivePages(plan) ? await revalidate(ctx) : 'skipped: only drafts changed'}`)
 
   const now = ctx.now()
   const removedIds = new Set(plan.removed.map((doc) => doc.hubspotId))
@@ -650,11 +752,91 @@ async function runIncremental(ctx: Ctx, driver: Driver): Promise<{ outcome: Bund
       },
     })
   }
-  await ctx.deps.writer.update(updates, 'Published: structured sync')
+  await ctx.deps.writer.update(updates, 'Structured sync')
   const changedFields = [...new Set(plan.patches.flatMap((patch) => patch.changed))]
+  const driverUpdate = updates.find((update) => update.objectTypeId === driver.ref.objectTypeId && update.id === driver.ref.id)
   return {
-    outcome: 'completed',
+    written: true,
     detail: `patched ${plan.patches.length} doc(s) [${changedFields.join(', ') || '-'}], unpublished ${plan.removed.length}`,
+    driverNotes: driverUpdate?.properties.ai_sync_notes,
+  }
+}
+
+type OutOfDateOutcome = { written: boolean; detail: string; failed: boolean }
+
+/**
+ * Compares the bundle's current fingerprint with the stored baseline and brings the driver's flag and notes block
+ * in line, writing nothing when HubSpot already shows the result. Never calls the AI, never changes Website
+ * Status; a failure is returned (and fails the run), not turned into a Sync Error.
+ */
+async function runOutOfDateCheck(ctx: Ctx, driver: Driver, options: { full: boolean; driverNotes: string | undefined }): Promise<OutOfDateOutcome> {
+  const docId = driverDocId(driver.ref)
+  const key = driverKey(driver.ref)
+  const dry = ctx.options.dryRun
+  const at = ctx.now()
+  const recordsModified = recordsModifiedOf(driver.bundle)
+  const lastCheck = (result: CheckResult, changed: number, message: string | null): LastCheck => ({
+    at: at.toISOString(),
+    full: options.full,
+    recordsModified,
+    result,
+    changed,
+    message,
+  })
+  const current = { flag: driver.record.sync.website_out_of_date, notes: driver.record.sync.ai_sync_notes }
+  const write = async (properties: ReturnType<typeof planOutOfDateWrite>): Promise<boolean> => {
+    if (properties === null) return false
+    await ctx.deps.writer.update([{ objectTypeId: driver.ref.objectTypeId, id: driver.ref.id, properties }], 'Website out of date')
+    return true
+  }
+  let baseline: Baseline | null = null
+  try {
+    baseline = await readBaseline(ctx.client, docId)
+    if (options.driverNotes === undefined && canSkipRecheck(baseline, recordsModified, options.full)) {
+      return { written: false, failed: false, detail: `no record changed since the last check (${baseline?.lastCheck?.result} at ${baseline?.lastCheck?.at})` }
+    }
+    const input = await ctx.deps.source.loadInput(driver.bundle)
+    const fingerprint = ctx.fingerprints.fingerprintBundle(input)
+    const decision = decideCheck(baseline, fingerprint, ctx.fingerprints.compareFingerprints)
+    if (decision.kind === 'adopt') {
+      const flagged = current.flag === true
+      ctx.log(`  out-of-date: baseline adopted, not flagged (${decision.because})${flagged ? '; the existing flag stays until Generate AI Draft' : ''}`)
+      // Only a take-down note that replaced the notes this run needs the carried block put back on top.
+      const written = flagged && options.driverNotes !== undefined ? await write(planOutOfDateWrite(current, { kind: 'keep' }, options.driverNotes)) : false
+      if (!dry) {
+        await writeBaseline(
+          ctx.client,
+          docId,
+          adoptedBaseline({ driver: key, fingerprint, at: at.toISOString(), runId: ctx.runId, because: decision.because, flagged, lastCheck: lastCheck('adopted', 0, decision.because) })
+        )
+      }
+      return { written, failed: false, detail: `baseline adopted (${decision.because})` }
+    }
+    const { change } = decision
+    const desired = desiredState(change, decision.baseline.flagCarried, at)
+    const written = await write(planOutOfDateWrite(current, desired, options.driverNotes))
+    const result: CheckResult = change.changed.length > 0 ? 'out-of-date' : 'up-to-date'
+    if (!dry) await writeBaseline(ctx.client, docId, { ...decision.baseline, lastCheck: lastCheck(result, change.changed.length, null) })
+    const summary =
+      result === 'out-of-date'
+        ? `out of date: ${change.changed.map((entry) => entry.label).join(', ')}; AI would redo: ${change.aiRedo.join(', ') || 'nothing'}`
+        : decision.baseline.flagCarried
+          ? 'no change since the adopted baseline (a carried flag stays until Generate AI Draft)'
+          : 'up to date'
+    ctx.log(`  out-of-date: ${summary}${written ? ' (HubSpot updated)' : ' (HubSpot already shows it)'}`)
+    return { written, failed: false, detail: summary }
+  } catch (error) {
+    const message = errorMessage(error)
+    ctx.log(`  out-of-date check FAILED for ${driver.name} (${hubspotRecordUrl(driver.ref.objectTypeId, driver.ref.id)}): ${message}`)
+    ctx.errors.push(`${key} out-of-date check (${hubspotRecordUrl(driver.ref.objectTypeId, driver.ref.id)}): ${message}`)
+    if (!dry && baseline !== null) {
+      try {
+        await writeBaseline(ctx.client, docId, { ...baseline, lastCheck: lastCheck('failed', 0, message.slice(0, 2000)) })
+      } catch (saveError) {
+        ctx.errors.push(`Could not record the failed check in ${docId}: ${errorMessage(saveError)}`)
+      }
+    }
+    return { written: false, failed: true, detail: `check failed: ${message}` }
   }
 }
 
@@ -691,8 +873,12 @@ async function recordFailure(
   return message
 }
 
-async function processDriver(ctx: Ctx, ref: DriverRef): Promise<BundleReport> {
-  const report: BundleReport = { driver: driverKey(ref), name: null, transition: null, outcome: 'skipped', detail: '', stepsRun: [], stepsSkipped: [] }
+/**
+ * `full`: the out-of-date check recomputes even when no bundle record changed since the last check (sweep and
+ * one-record runs); a window candidate (full false) skips the recompute then.
+ */
+async function processDriver(ctx: Ctx, ref: DriverRef, options: { full: boolean }): Promise<BundleReport> {
+  const report: BundleReport = { driver: driverKey(ref), name: null, transition: null, outcome: 'skipped', detail: '', stepsRun: [], stepsSkipped: [], outOfDate: null }
   const lockDoc = driverDocId(ref)
   const dry = ctx.options.dryRun
   if (!dry) {
@@ -734,8 +920,16 @@ async function processDriver(ctx: Ctx, ref: DriverRef): Promise<BundleReport> {
 
     if (transition === 'incremental') {
       step = 'incremental'
-      const result = await runIncremental(ctx, driver)
-      return { ...report, outcome: result.outcome, detail: result.detail, stepsRun: ['incremental'] }
+      const structured = await runStructuredSync(ctx, driver)
+      step = 'out-of-date'
+      const check = await runOutOfDateCheck(ctx, driver, { full: options.full, driverNotes: structured.driverNotes })
+      return {
+        ...report,
+        outcome: check.failed ? 'failed' : structured.written || check.written ? 'completed' : 'no-change',
+        detail: `${structured.detail}; out-of-date: ${check.detail}`,
+        stepsRun: ['incremental', 'out-of-date'],
+        outOfDate: check.detail,
+      }
     }
 
     step = 'status-history'
@@ -756,7 +950,7 @@ async function processDriver(ctx: Ctx, ref: DriverRef): Promise<BundleReport> {
 
     const outputs = new Map<StepName, string>()
     for (const [name, value] of Object.entries(current.steps)) if (value) outputs.set(name as StepName, value.output)
-    const run = stepRunner(ctx, driver, transition)
+    const run = stepRunner(ctx, driver, transition, key)
     for (const name of TRANSITION_STEPS[transition]) {
       if (current.steps[name]) {
         report.stepsSkipped.push(name)
@@ -814,6 +1008,31 @@ async function processDriver(ctx: Ctx, ref: DriverRef): Promise<BundleReport> {
 // Entry point
 // ---------------------------------------------------------------------------------------------
 
+type ScanItem = { driver: DriverRef; reason: WorkItem['reason'] | 'sweep'; status: WorkItem['status']; via: string; full: boolean }
+
+function scanPriority(item: ScanItem): number {
+  if (item.reason !== 'action') return TRANSITION_PRIORITY.incremental
+  const transition = transitionFor(item.status)
+  if (transition === null) throw new Error(`Work item ${driverKey(item.driver)} has no action status (${item.status ?? 'empty'})`)
+  return TRANSITION_PRIORITY[transition]
+}
+
+/** The sweep's drivers for this run: pending ones already on the list get a full check; up to `batch` more join. */
+function addSweepItems(queue: ScanItem[], sweep: SweepState, batch: number): void {
+  const queued = new Map(queue.map((item) => [driverKey(item.driver), item]))
+  let added = 0
+  for (const key of sweep.pending) {
+    const existing = queued.get(key)
+    if (existing) {
+      existing.full = true
+      continue
+    }
+    if (added >= batch) continue
+    queue.push({ driver: parseDriverKey(key), reason: 'sweep', status: null, via: 'out-of-date sweep', full: true })
+    added++
+  }
+}
+
 export async function runListingSync(options: RunOptions, deps: RunDeps): Promise<RunReport> {
   const now = options.now ?? (() => new Date())
   const startedAt = now()
@@ -823,6 +1042,7 @@ export async function runListingSync(options: RunOptions, deps: RunDeps): Promis
     deps,
     client: deps.client ?? createPipelineClient(options.dataset),
     build: deps.build ?? buildDrafts,
+    fingerprints: deps.fingerprints ?? LIB_AI_FINGERPRINTS,
     runId,
     now,
     log: deps.log,
@@ -841,33 +1061,56 @@ export async function runListingSync(options: RunOptions, deps: RunDeps): Promis
     ignored: [],
     stoppedEarly: false,
     watermark: { previous: null, next: null },
+    sweep: null,
     errors: ctx.errors,
     hubspotRequests: 0,
+    hubspotHttpRequests: null,
   }
   deps.log(`Listing sync ${runId} · dataset ${options.dataset}${options.dryRun ? ' · DRY RUN' : ''} · HubSpot ${deps.writer.mode} · links ${options.siteUrl} · ${deps.source.label}`)
 
   try {
     if (options.target.kind === 'record') {
       const ref = await deps.source.resolveDriver(options.target)
-      report.bundles.push(await processDriver(ctx, ref))
+      report.bundles.push(await processDriver(ctx, ref, { full: true }))
     } else {
       const previous = await readScanWatermark(ctx.client)
       report.watermark.previous = previous
       const since = previous ? new Date(Date.parse(previous) - 60 * 60 * 1000).toISOString() : null
       const { items, ignored } = await deps.source.findWork({ modifiedSince: since })
       report.ignored = ignored
-      const priority = (status: string) => TRANSITION_PRIORITY[transitionFor(status === 'internal_only' ? 'published' : (status as Parameters<typeof transitionFor>[0])) ?? 'incremental']
-      items.sort((a, b) => priority(a.status) - priority(b.status))
-      deps.log(`work: ${items.length} bundle(s)${since ? ` (incremental window since ${since})` : ' (first scan: every published bundle)'}; ${ignored.length} ignored`)
+      const queue: ScanItem[] = items.map((item) => ({ ...item, full: false }))
+
+      const sweepPlan = planSweep(await readSweepState(ctx.client), startedAt, options.sweep ?? 'auto')
+      let sweep: SweepState | null = null
+      if (sweepPlan.kind === 'start') {
+        sweep = { startedAt: startedAt.toISOString(), completedAt: null, pending: (await deps.source.listCheckDrivers()).map(driverKey) }
+        deps.log(`out-of-date sweep started (${sweepPlan.because}): ${sweep.pending.length} Draft Ready / Published driver(s)`)
+      } else if (sweepPlan.kind === 'continue') {
+        sweep = sweepPlan.state
+        deps.log(`out-of-date sweep of ${sweep.startedAt} continues: ${sweep.pending.length} driver(s) pending`)
+      }
+      if (sweep) addSweepItems(queue, sweep, options.sweepBatch ?? DEFAULT_SWEEP_BATCH)
+      report.sweep = {
+        plan: sweepPlan.kind,
+        startedAt: sweep?.startedAt ?? null,
+        pendingBefore: sweep?.pending.length ?? 0,
+        checked: 0,
+        pendingAfter: sweep?.pending.length ?? 0,
+        nextAt: sweepPlan.kind === 'not-due' ? sweepPlan.nextAt : null,
+      }
+
+      queue.sort((a, b) => scanPriority(a) - scanPriority(b))
+      deps.log(`work: ${queue.length} bundle(s)${since ? ` (changes since ${since})` : ' (first scan: action statuses; the sweep covers the rest)'}; ${ignored.length} ignored`)
       let aiStarted = 0
-      let incrementalDeferred = false
-      for (const item of items) {
-        const isAi = item.status === 'generate_ai_draft'
-        const isIncremental = item.status === 'published' || item.status === 'internal_only'
-        const base: BundleReport = { driver: driverKey(item.driver), name: null, transition: null, outcome: 'deferred', detail: '', stepsRun: [], stepsSkipped: [] }
+      let windowDeferred = false
+      const checked = new Set<string>()
+      for (const item of queue) {
+        const key = driverKey(item.driver)
+        const isAi = item.reason === 'action' && item.status === 'generate_ai_draft'
+        const base: BundleReport = { driver: key, name: null, transition: null, outcome: 'deferred', detail: '', stepsRun: [], stepsSkipped: [], outOfDate: null }
         if (now().getTime() > deadline) {
           report.stoppedEarly = true
-          if (isIncremental) incrementalDeferred = true
+          if (item.reason === 'changed') windowDeferred = true
           report.bundles.push({ ...base, detail: 'time budget used up (60% of maxDuration); the next run continues' })
           continue
         }
@@ -876,9 +1119,18 @@ export async function runListingSync(options: RunOptions, deps: RunDeps): Promis
           continue
         }
         if (isAi) aiStarted++
-        report.bundles.push(await processDriver(ctx, item.driver))
+        const result = await processDriver(ctx, item.driver, { full: item.full })
+        report.bundles.push(result)
+        if (result.outcome !== 'locked') checked.add(key)
       }
-      if (!incrementalDeferred && !options.dryRun) {
+      if (sweep && !options.dryRun) {
+        const next = advanceSweep(sweep, checked, now())
+        await writeSweepState(ctx.client, next)
+        report.sweep.checked = sweep.pending.length - next.pending.length
+        report.sweep.pendingAfter = next.pending.length
+        if (next.completedAt) deps.log(`out-of-date sweep of ${next.startedAt} complete`)
+      }
+      if (!windowDeferred && !options.dryRun) {
         await writeScanWatermark(ctx.client, startedAt)
         report.watermark.next = startedAt.toISOString()
       }
@@ -893,6 +1145,7 @@ export async function runListingSync(options: RunOptions, deps: RunDeps): Promis
   report.finishedAt = now().toISOString()
   report.ok = ctx.errors.length === 0
   report.hubspotRequests = deps.writer.requests.length
+  report.hubspotHttpRequests = deps.countHubSpotRequests ? deps.countHubSpotRequests() : null
   return report
 }
 
