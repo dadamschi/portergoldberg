@@ -64,11 +64,14 @@ export function unitMixPromptLines(mix: UnitMix): [string, string | null][] {
   ]
 }
 
-/** Agent-facing text with the HubSpot values as entered (fingerprint input "Unit mix (building)"). */
-export function unitMixHubSpotText(mix: UnitMix): string | null {
-  const parts: string[] = []
-  if (mix.bedrooms) parts.push(`Bedrooms ${rangeText(mix.bedrooms, String)}`)
-  if (mix.bathrooms) parts.push(`Bathrooms ${rangeText(mix.bathrooms, String)}`)
-  if (mix.squareFootage) parts.push(`Square Footage ${rangeText(mix.squareFootage, (value) => value.toLocaleString('en-US'))}`)
-  return parts.length > 0 ? parts.join('; ') : null
+/**
+ * Agent-facing ranges with the HubSpot values as entered, one fingerprint input each ("Bedroom range (building)"
+ * and so on), so AI Sync Notes names only the range that moved.
+ */
+export function unitMixHubSpotRanges(mix: UnitMix): { bedrooms: string | null; bathrooms: string | null; squareFootage: string | null } {
+  return {
+    bedrooms: mix.bedrooms ? rangeText(mix.bedrooms, String) : null,
+    bathrooms: mix.bathrooms ? rangeText(mix.bathrooms, String) : null,
+    squareFootage: mix.squareFootage ? rangeText(mix.squareFootage, (value) => value.toLocaleString('en-US')) : null,
+  }
 }

@@ -139,10 +139,11 @@ function resolveOutDir(out: string, repoRoot: string): string {
 // Printing
 // ---------------------------------------------------------------------------------------------
 
-type DisplayValue = string | number | string[] | null
+type DisplayValue = string | number | boolean | string[] | null
 
 function fmt(value: DisplayValue): string {
   if (value === null) return '(empty)'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (Array.isArray(value)) return `file(s) ${value.join(';')}`
   return typeof value === 'number' ? String(value) : JSON.stringify(value.length > 80 ? `${value.slice(0, 77)}...` : value)
 }

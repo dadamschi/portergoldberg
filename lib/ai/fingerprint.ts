@@ -35,7 +35,7 @@ import { computeDevelopmentUnitCounts, type DevelopmentBundle, type StandaloneBu
 import type { DevelopmentCompany } from '../hubspot/companies'
 import { LISTING_TYPE_OPTIONS, PROJECT_TYPE_OPTIONS } from '../hubspot/listing-properties'
 import type { ListingRecord } from '../hubspot/records'
-import { unitMixHubSpotText, unitMixOf } from './copy/unit-mix'
+import { unitMixHubSpotRanges, unitMixOf } from './copy/unit-mix'
 import { notesMentionSizes } from './floorplan/corrections'
 import { hasRoomsOverride } from './floorplan/override'
 import {
@@ -288,11 +288,13 @@ function developmentPieces(bundle: DevelopmentBundle, attachments: AttachmentFil
   const deliveryDate: Input = [at('Target due date'), dueDate ? mapDate(dueDate, 'Target due date') : null]
   const company: Input = [at('Company'), companyValue(bundle.company)]
   const unitCount: Input = [at('Number of units'), String(computeDevelopmentUnitCounts(bundle).totalUnits)]
-  const unitMix: Input = [
-    at('Unit mix'),
-    unitMixHubSpotText(
-      unitMixOf(eligible.map((unit) => ({ beds: unit.native.hs_bedrooms, baths: unit.native.hs_bathrooms, sqft: unit.native.hs_square_footage })))
-    ),
+  const ranges = unitMixHubSpotRanges(
+    unitMixOf(eligible.map((unit) => ({ beds: unit.native.hs_bedrooms, baths: unit.native.hs_bathrooms, sqft: unit.native.hs_square_footage })))
+  )
+  const unitMix: Input[] = [
+    [at('Bedroom range'), ranges.bedrooms],
+    [at('Bathroom range'), ranges.bathrooms],
+    [at('Square footage range'), ranges.squareFootage],
   ]
   const brief: Input = [at('Description'), trimmed(development.native.hs_description)]
   const amenities: Input = ['Shared Amenities', lineList(building.shared_amenities)]
@@ -313,7 +315,7 @@ function developmentPieces(bundle: DevelopmentBundle, attachments: AttachmentFil
     amenities,
     finishes,
     brief,
-    unitMix,
+    ...unitMix,
     notes,
     ...specSheets,
   ])
@@ -456,7 +458,9 @@ const INPUT_ORDER = [
   'Target due date (building)',
   'Company (building)',
   'Number of units (building)',
-  'Unit mix (building)',
+  'Bedroom range (building)',
+  'Bathroom range (building)',
+  'Square footage range (building)',
   'Description (building)',
   'Shared Amenities',
   'Finish Highlights',

@@ -122,6 +122,13 @@ stateDiagram-v2
 | Missing or wrong rooms | Upload a clearer **Floor Plan** image. If that doesn't help, fill in **Rooms Override** (below). Then Generate AI Draft. |
 | A HubSpot vs floor plan warning | Decide which one is right and correct it (HubSpot field or floor plan), then Generate AI Draft. |
 
+**Generating again keeps the approved wording.** Only the parts whose inputs changed go back to the AI, and
+the AI edits the current text instead of starting over: it changes only what the new data or Revision Notes
+call for. A change to one unit rewrites that unit's description, and the building description only when the
+building's bedroom, bath or size range moves. Generate AI Draft with nothing changed gives the same draft,
+with no AI calls. For completely new copy, write "Rewrite from scratch" in Revision Notes ("start over",
+"start fresh", "fresh rewrite" and "completely new" also work).
+
 The AI also writes the building headline and the photo captions. If a headline or caption comes back too long
 or too short, the sync asks the AI again once automatically. It only reports a Sync Error if the second answer
 is also wrong.

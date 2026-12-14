@@ -8,7 +8,7 @@ import { cacheKey } from '../../lib/ai/cache'
 import { developmentPromptText, type DevelopmentFacts } from '../../lib/ai/copy/development'
 import { listingPromptText, type ListingFacts } from '../../lib/ai/copy/listing'
 import { unitCopyCacheInputs, unitPromptText, type DevelopmentContext, type UnitFacts } from '../../lib/ai/copy/unit'
-import { unitMixHubSpotText, unitMixOf, unitMixPromptLines } from '../../lib/ai/copy/unit-mix'
+import { unitMixHubSpotRanges, unitMixOf, unitMixPromptLines } from '../../lib/ai/copy/unit-mix'
 import {
   compareFingerprints,
   fingerprintBundle,
@@ -620,7 +620,9 @@ async function fingerprintChecks(): Promise<void> {
     ])
     assert.equal(fp.pieces[`unit-copy:${UNIT_2N}`].label, 'Unit #2N description')
     assert.equal(fp.pieces[`unit-facts:${UNIT_2N}`].ai, false)
-    assert.equal(fp.pieces['development-copy'].inputs['Unit mix (building)'], 'Bedrooms 3; Bathrooms 2.1 to 3.1; Square Footage 1,900 to 3,050')
+    assert.equal(fp.pieces['development-copy'].inputs['Bedroom range (building)'], '3')
+    assert.equal(fp.pieces['development-copy'].inputs['Bathroom range (building)'], '2.1 to 3.1')
+    assert.equal(fp.pieces['development-copy'].inputs['Square footage range (building)'], '1,900 to 3,050')
     assert.equal(fp.pieces[`unit-copy:${UNIT_2N}`].inputs['Bedrooms (#2N)'], '3')
     assert.equal(
       fp.pieces[`unit-floorplan:${UNIT_2N}`].inputs['Floor Plan (#2N)'],
@@ -668,11 +670,7 @@ async function fingerprintChecks(): Promise<void> {
     })
     assert.deepEqual(diff(base, twoBeds), {
       changed: [
-        {
-          label: 'Unit mix (building)',
-          before: 'Bedrooms 3; Bathrooms 2.1 to 3.1; Square Footage 1,900 to 3,050',
-          after: 'Bedrooms 2 to 3; Bathrooms 2.1 to 3.1; Square Footage 1,900 to 3,050',
-        },
+        { label: 'Bedroom range (building)', before: '3', after: '2 to 3' },
         { label: 'Bedrooms (#2N)', before: '3', after: '2' },
       ],
       aiRedo: ['Building description', 'Unit #2N description'],
@@ -856,7 +854,7 @@ async function fingerprintChecks(): Promise<void> {
     const result = diff(base, several)
     assert.deepEqual(
       result.changed.map((change) => change.label),
-      ['Neighborhood (building)', 'Unit mix (building)', 'Exposure (#1N)', 'Parking (#1N)', 'Bedrooms (#2S)']
+      ['Neighborhood (building)', 'Bedroom range (building)', 'Exposure (#1N)', 'Parking (#1N)', 'Bedrooms (#2S)']
     )
     assert.deepEqual(result.aiRedo, [
       'Building description',
@@ -1014,9 +1012,9 @@ check('unit mix: ranges of HubSpot values; the prompt shows website values and n
     ['bathrooms', '2.5 to 3/2'],
     ['interior sizes', '1,900 to 3,050 ft²'],
   ])
-  assert.equal(unitMixHubSpotText(mix), 'Bedrooms 3; Bathrooms 2.1 to 3.2; Square Footage 1,900 to 3,050')
+  assert.deepEqual(unitMixHubSpotRanges(mix), { bedrooms: '3', bathrooms: '2.1 to 3.2', squareFootage: '1,900 to 3,050' })
   assert.deepEqual(unitMixOf([]), { bedrooms: null, bathrooms: null, squareFootage: null })
-  assert.equal(unitMixHubSpotText(unitMixOf([])), null)
+  assert.deepEqual(unitMixHubSpotRanges(unitMixOf([])), { bedrooms: null, bathrooms: null, squareFootage: null })
   const text = developmentPromptText(
     {
       address: '1658 N. Burling',
