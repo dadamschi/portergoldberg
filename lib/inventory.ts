@@ -28,18 +28,17 @@ export function propertyPath(slug: string): string {
 }
 
 /**
- * Listing types with their own page at /inventory/<slug>. The sync sets `listingType` on every
- * pipeline listing. Pre-pipeline listings have none (some carry slugs from the parked listing editor),
- * so they keep rendering as cards only.
+ * A standalone listing has its own page at /inventory/<slug> when the sync made it (it has a HubSpot id) and
+ * it is not a development unit. Website Listing Type is optional (user decision 2026-12-15), so a pipeline
+ * listing with no type still gets a page. Pre-pipeline listings have no HubSpot id (some carry slugs from the
+ * parked listing editor), so they keep rendering as cards only.
  */
-export const STANDALONE_LISTING_TYPES: readonly ListingType[] = ['sfh', 'condo']
-
-/** The page of a standalone listing, or null when it has none (no slug, or not a pipeline listing). */
 export function standaloneListingPath(listing: {
   slug?: string | null
+  hubspotId?: string | null
   listingType?: ListingType | null
 }): string | null {
-  if (!listing.slug || !listing.listingType || !STANDALONE_LISTING_TYPES.includes(listing.listingType)) return null
+  if (!listing.slug || !listing.hubspotId || listing.listingType === 'developmentUnit') return null
   return propertyPath(listing.slug)
 }
 

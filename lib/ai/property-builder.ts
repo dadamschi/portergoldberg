@@ -875,7 +875,8 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
   if (!documentId) throw new Error('unreachable: listing id missing without a problem')
   warnings.push(...valueWarnings.map((message) => ({ recordId: listing.id, message })))
 
-  const listingType = listing.unit.listing_type === 'condo' ? 'condo' : 'sfh'
+  // Optional in HubSpot (user decision 2026-12-15): null leaves the page without a home type.
+  const listingType = listing.unit.listing_type
   const address = listing.native.hs_address_1 ?? ''
   const unitNumber = listing.unit.unit_number
   if (listingType === 'condo' && !unitNumber) {
@@ -892,14 +893,15 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
   if (currentDoc(pair)?.parentRef) {
     throw new Error(`Sanity listing ${documentId} is a development unit, but HubSpot Listing ${listing.id} has no Development`)
   }
-  const slug = await planSlug(ctx, pair, standaloneSlug(address, listingType === 'condo' ? unitNumber : null), { kind: 'top' }, documentId)
+  // A single-family home's URL never carries a unit; any other listing's does when it has one.
+  const slug = await planSlug(ctx, pair, standaloneSlug(address, listingType === 'sfh' ? null : unitNumber), { kind: 'top' }, documentId)
 
   const floorplan = await processFloorplan(ctx, listing, assets, label, override)
   if (!floorplan) warnings.push({ recordId: listing.id, message: 'No floor plan is attached, so the rooms table is empty.' })
   const notes = revisionNotesOf(listing)
   const current = currentDoc(pair)
   const facts: ListingFacts = {
-    propertyType: listingType === 'condo' ? 'Condo' : 'Single-family home',
+    propertyType: listingType === null ? null : listingType === 'condo' ? 'Condo' : 'Single-family home',
     address,
     unitNumber,
     neighborhood: listing.native.hs_neighborhood,
@@ -927,7 +929,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
   warnings.push(...copy.warnings.map((message) => ({ recordId: listing.id, message })))
   const alts = await generatePhotoText({
     photos: assets.photos,
-    subject: `${facts.propertyType} at ${label}${facts.neighborhood ? `, ${facts.neighborhood}` : ''}${facts.city ? `, ${facts.city}` : ''}.`,
+    subject: `${facts.propertyType ? `${facts.propertyType} at ` : ''}${label}${facts.neighborhood ? `, ${facts.neighborhood}` : ''}${facts.city ? `, ${facts.city}` : ''}.`,
     cache: ctx.cache,
     ledger: ctx.ledger,
     purpose: `alt-text:${listing.id}`,
@@ -946,7 +948,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
     pending,
     fields: {
       hubspotId: listing.id,
-      listingType,
+      listingType: orUnset(listingType),
       parentDevelopment: undefined,
       address,
       neighborhood: orUnset(listing.native.hs_neighborhood),

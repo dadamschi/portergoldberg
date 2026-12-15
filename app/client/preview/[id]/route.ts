@@ -57,7 +57,7 @@ function pagePath(target: PreviewTarget): string | Response {
   }
   if (target._type === 'listing') {
     const path = standaloneListingPath(target)
-    if (!path) return missing(`Listing ${target._id} has no listing type (SFH or condo), so it has no page to preview.`)
+    if (!path) return missing(`Listing ${target._id} did not come from the HubSpot sync, so it has no page to preview.`)
     return path
   }
   return propertyPath(target.slug)

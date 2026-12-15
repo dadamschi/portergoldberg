@@ -193,6 +193,7 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           brochureUrl,
           featured,
           featuredOrder,
+          hubspotId,
           listingType,
           "slug": slug.current
         },
@@ -212,6 +213,7 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           brochureUrl,
           featured,
           featuredOrder,
+          hubspotId,
           listingType,
           "slug": slug.current
         },
@@ -231,7 +233,7 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
  */
 export const INVENTORY_PAGE_QUERY = defineQuery(/* groq */ `
   *[
-    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && listingType in ["sfh", "condo"]))
+    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && defined(hubspotId)))
     && slug.current == $slug
   ] {
     _type == "development" => { _type, _updatedAt, ${developmentFields}, "units": ${developmentPageUnitsFragment} },
@@ -254,7 +256,7 @@ export const UNIT_PAGE_QUERY = defineQuery(/* groq */ `
 
 export const INVENTORY_PAGE_PARAMS_QUERY = defineQuery(/* groq */ `
   *[
-    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && listingType in ["sfh", "condo"]))
+    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && defined(hubspotId)))
     && defined(slug.current)
   ].slug.current
 `)
@@ -314,6 +316,7 @@ export const PROPERTY_EXTRAS_QUERY = defineQuery(/* groq */ `{
       address,
       neighborhood,
       statusType,
+      hubspotId,
       listingType,
       "slug": slug.current,
       "image": image { ${imageFragment} }
@@ -331,6 +334,7 @@ export const PREVIEW_TARGET_QUERY = defineQuery(/* groq */ `
     _id,
     _type,
     "slug": slug.current,
+    hubspotId,
     listingType,
     "hasParent": defined(parentDevelopment),
     "parentSlug": parentDevelopment->slug.current
@@ -557,6 +561,7 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     "image": image { ${imageFragment} },
     brochureUrl,
     units,
+    hubspotId,
     listingType,
     "slug": slug.current
   },
@@ -574,6 +579,7 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     "image": image { ${imageFragment} },
     brochureUrl,
     units,
+    hubspotId,
     listingType,
     "slug": slug.current
   },
@@ -630,6 +636,7 @@ export const HOME_PAGE_QUERY = defineQuery(/* groq */ `{
     brochureUrl,
     featured,
     featuredOrder,
+    hubspotId,
     listingType,
     "slug": slug.current
   },
@@ -952,7 +959,7 @@ export const SITEMAP_QUERY = defineQuery(/* groq */ `{
     _updatedAt
   },
   "properties": *[
-    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && listingType in ["sfh", "condo"]))
+    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && defined(hubspotId)))
     && defined(slug.current)
   ] | order(slug.current asc) {
     "slug": slug.current,

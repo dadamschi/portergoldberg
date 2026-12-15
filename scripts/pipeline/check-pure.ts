@@ -17,10 +17,12 @@ import {
   type BundleFingerprint,
   type FingerprintChange,
 } from '../../lib/ai/fingerprint'
-import type { BuildInput } from '../../lib/ai/inputs'
+import { checkStandaloneRecord, checkUnitRecord, type BuildInput } from '../../lib/ai/inputs'
 import type { ListingRecord } from '../../lib/hubspot/records'
 import { loadFixtureMetadata } from './fixture'
-import { readTextValue, UNIT_PROPERTIES } from '../../lib/hubspot/listing-properties'
+import { LISTING_TYPE_OPTIONS, readTextValue, UNIT_PROPERTIES } from '../../lib/hubspot/listing-properties'
+import { batchAssociatedIds } from '../../lib/hubspot/associations'
+import { standaloneListingPath } from '../../lib/inventory'
 import { checkFloorplanConsistency, countBedrooms } from '../../lib/ai/consistency'
 import { galleryImageValue } from '../../lib/ai/assets'
 import { photoBatchProblems, photoTextsFromBatch } from '../../lib/ai/copy/alt-text'
@@ -1056,8 +1058,80 @@ check('unit mix: ranges of HubSpot values; the prompt shows website values and n
   assert.doesNotMatch(text, /unit:/)
 })
 
+/** Website Listing Type is optional (decision 2026-12-15); units are found through their Project. */
+async function listingTypeChecks(): Promise<void> {
+  const base = await loadFixtureMetadata(FIXTURE)
+  if (base.bundle.kind !== 'development') throw new Error('fixture is not a development')
+
+  await checkAsync('listing type: optional for units and standalone listings', async () => {
+    const unit = structuredClone(unitOf(base, UNIT_2N))
+    unit.unit.listing_type = null
+    assert.deepEqual(checkUnitRecord(unit), [])
+    unit.unit.listing_type = 'condo'
+    assert.deepEqual(checkUnitRecord(unit), [])
+    const standalone = structuredClone(unit)
+    standalone.unit.listing_type = null
+    standalone.native.hs_address_1 = '1500 N. Lake Shore Dr'
+    assert.deepEqual(checkStandaloneRecord(standalone), [])
+    assert.ok(!(LISTING_TYPE_OPTIONS as readonly { value: string }[]).some((option) => option.value === 'development_unit'))
+  })
+
+  await checkAsync('listing type: a standalone page needs a HubSpot id and a slug, never a type', async () => {
+    assert.equal(standaloneListingPath({ slug: '1500-n-lake-shore-dr', hubspotId: '910000099', listingType: null }), '/inventory/1500-n-lake-shore-dr')
+    assert.equal(standaloneListingPath({ slug: '1500-n-lake-shore-dr', hubspotId: '910000099', listingType: 'condo' }), '/inventory/1500-n-lake-shore-dr')
+    assert.equal(standaloneListingPath({ slug: '1500-n-lake-shore-dr', hubspotId: null, listingType: 'sfh' }), null, 'pre-pipeline listing')
+    assert.equal(standaloneListingPath({ slug: 'unit-1n', hubspotId: '910000011', listingType: 'developmentUnit' }), null, 'unit')
+    assert.equal(standaloneListingPath({ slug: null, hubspotId: '910000099', listingType: null }), null)
+  })
+
+  await checkAsync('associations: one batch read finds each listing\'s Project; "no association" is null, other errors throw', async () => {
+    const realFetch = globalThis.fetch
+    const realKey = process.env.HUBSPOT_API_KEY
+    const bodies: unknown[] = []
+    const answer = (body: object, status = 207) => {
+      globalThis.fetch = async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)))
+        return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+      }
+    }
+    const noProject = (id: string) => ({
+      status: 'error',
+      category: 'OBJECT_NOT_FOUND',
+      subCategory: 'crm.associations.NO_ASSOCIATIONS_FOUND',
+      message: `No project is associated with listing ${id}.`,
+      context: { fromObjectId: [id], fromObjectType: ['listing'], toObjectType: ['project'] },
+    })
+    process.env.HUBSPOT_API_KEY = 'test-token'
+    try {
+      // Shape recorded from the live API on 2026-12-15.
+      answer({
+        status: 'COMPLETE',
+        results: [{ from: { id: '614810397217' }, to: [{ toObjectId: 614298869294, associationTypes: [{ category: 'HUBSPOT_DEFINED', typeId: 1321 }] }] }],
+        errors: [noProject('566805651052')],
+        numErrors: 1,
+      })
+      const parents = await batchAssociatedIds('0-420', ['614810397217', '566805651052', '614810397217'], '0-970')
+      assert.deepEqual([...parents], [['614810397217', ['614298869294']], ['566805651052', []]])
+      assert.deepEqual(bodies[0], { inputs: [{ id: '614810397217' }, { id: '566805651052' }] }, 'ids are asked once')
+
+      answer({ status: 'COMPLETE', results: [], errors: [{ ...noProject('1'), subCategory: 'crm.associations.SOMETHING_ELSE' }] })
+      await assert.rejects(batchAssociatedIds('0-420', ['1'], '0-970'), /SOMETHING_ELSE/)
+      answer({ status: 'COMPLETE', results: [] }, 200)
+      await assert.rejects(batchAssociatedIds('0-420', ['2'], '0-970'), /did not answer for record 2/)
+      answer({ status: 'COMPLETE', results: [], errors: [noProject('3')] })
+      await assert.rejects(batchAssociatedIds('0-420', ['4'], '0-970'), /record 3, which was not asked/)
+      assert.deepEqual([...(await batchAssociatedIds('0-420', [], '0-970'))], [])
+    } finally {
+      globalThis.fetch = realFetch
+      if (realKey === undefined) delete process.env.HUBSPOT_API_KEY
+      else process.env.HUBSPOT_API_KEY = realKey
+    }
+  })
+}
+
 asyncChecks()
   .then(fingerprintChecks)
+  .then(listingTypeChecks)
   .then(() => console.log(`\n${passed} checks passed`))
   .catch((error: unknown) => {
     console.error(error)

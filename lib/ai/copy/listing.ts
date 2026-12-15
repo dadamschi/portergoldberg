@@ -16,7 +16,8 @@ export const LISTING_COPY_PROMPT_VERSION = 'listing-copy-v3'
 const COPY_TIMEOUT_MS = 90_000
 
 export type ListingFacts = {
-  propertyType: 'Single-family home' | 'Condo'
+  /** Null when HubSpot Website Listing Type is empty (optional): the prompt then names no home type. */
+  propertyType: 'Single-family home' | 'Condo' | null
   address: string
   unitNumber: string | null
   neighborhood: string | null

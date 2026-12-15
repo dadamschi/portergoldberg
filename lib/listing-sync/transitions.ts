@@ -436,9 +436,9 @@ export function planStandalonePublish(input: StandalonePublishInput): PublishPla
   if (!doc.address) plan.problems.push(`${input.label}: the draft has no address.`)
   if (input.target.kind === 'problem') plan.problems.push(input.target.problem)
   if (input.target.kind === 'remove') plan.problems.push(`${input.label}: ${input.target.reason}, so it cannot be published.`)
-  const path = standaloneListingPath({ slug: doc.slug, listingType: doc.listingType === 'sfh' || doc.listingType === 'condo' ? doc.listingType : null })
+  const path = standaloneListingPath({ slug: doc.slug, hubspotId: input.hubspotId })
   if (!path || !doc.slug) {
-    plan.problems.push(`${input.label}: the draft needs a page URL slug and Website Listing Type SFH or Condo.`)
+    plan.problems.push(`${input.label}: the draft has no page URL slug. Set Website Status to Generate AI Draft first.`)
     return plan
   }
   plan.slugChecks.push({ slug: doc.slug, path, scope: { kind: 'top' }, documentId: input.documentId })

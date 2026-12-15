@@ -13,7 +13,8 @@
   to it: never add `lib/hubspot/index.ts`. Import from this folder by file, e.g. `@/lib/hubspot/bundle`.
 
 ## Non-Negotiable Invariants
-- Read-only: `http.ts` only sends GET, plus POST to `/crm/v3/objects/{type}/search`. No other verbs live here.
+- Read-only: `http.ts` only sends GET, plus two POST reads: `/crm/v3/objects/{type}/search` and
+  `/crm/v4/associations/{from}/{to}/batch/read`. No other verbs or POST paths live here.
 - Strict TypeScript, no `any`. Every API response is validated in `parse.ts` helpers; shape drift throws.
 - Fail loudly: no `.catch(() => null)`, no `|| ''` defaults on API data, no fallback between object types.
   A 403 names the missing scope. A 404 attachment, unknown dropdown value or non-numeric number throws.

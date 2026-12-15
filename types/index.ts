@@ -230,6 +230,7 @@ export type HalcyonCraftItem =
       address: string
       neighborhood?: string
       statusType: ListingStatusType
+      hubspotId?: string | null
       listingType?: ListingType | null
       slug?: string | null
       image: SanityImage
@@ -251,6 +252,7 @@ export type PreviewTarget = {
   _id: string
   _type: 'development' | 'listing'
   slug: string | null
+  hubspotId: string | null
   listingType: ListingType | null
   hasParent: boolean
   parentSlug: string | null

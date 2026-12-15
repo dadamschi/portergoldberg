@@ -55,7 +55,7 @@ website.
 
 | Field | Notes |
 |---|---|
-| **Website Listing Type** | Development Unit. Required. |
+| Website Listing Type | Optional: leave it empty or choose Condo. A Listing is a unit because it is linked to the Project, and the website ignores this field for units. |
 | **Unit Number** | As marketed, e.g. 1F, 2F, PH. Required. The website always shows it in capitals ("3n" appears as 3N). |
 | **Website Listing Status** | Coming Soon, Active, Under Contract or Sold appear on the website. Packaging & Prep and Off-Market are never published. Required. |
 | Unit Floor | 1, 2, 3, Garden, PH… A one-level unit takes its level from this field. |
@@ -67,8 +67,9 @@ website.
 
 ### Single-family home or condo (standalone Listing)
 
-The same fields as a unit, except: set **Website Listing Type** to SFH or Condo, fill in **Address 1**,
-and leave Unit Number empty.
+The same fields as a unit, except: fill in **Address 1**, and fill in Unit Number only for a condo.
+Website Listing Type is optional: SFH or Condo puts the home type on the page; left empty, the page shows none.
+A Unit Number becomes part of the page address unless the type is SFH.
 
 ## 2. Website Status, step by step
 

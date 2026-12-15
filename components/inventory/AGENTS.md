@@ -33,8 +33,10 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
   and redirects only to a path computed from the doc, never to a URL from the request.
 - Rooms are grouped by level in `ROOM_LEVEL_ORDER` (Lower Level, Main Level, 2nd Floor, 3rd Floor,
   Roof Deck last). `confidence` is internal: never render it.
-- A standalone page needs a slug AND `listingType` sfh|condo (`standaloneListingPath`). Pre-pipeline
-  listings have no type (three carry slugs from the parked editor) and render exactly as before.
+- A standalone page needs a slug AND a `hubspotId`, and is never a `developmentUnit` (`standaloneListingPath`;
+  the page queries match `defined(hubspotId)`). `listingType` is optional (HubSpot Website Listing Type,
+  decision 2026-12-15): unset means no type label and a generic `Accommodation` in JSON-LD. Pre-pipeline
+  listings have no `hubspotId` (three carry slugs from the parked editor) and render exactly as before.
 - Design: the brochure layout (1658 N. Burling property site). All page styles are `pg-bro-*` under
   the `.pg-bro` wrapper in `styles/globals.css` (never leak outside it); fonts are self-hosted via
   `lib/property-fonts.ts` (`next/font/local`, no Google Fonts at build). Render a section only when its

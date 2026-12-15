@@ -258,9 +258,7 @@ export function checkUnitRecord(unit: ListingRecord): string[] {
   if (missing) problems.push(missing)
   const where = `Unit Listing ${unit.id}${unit.unit.unit_number ? ` (${unit.unit.unit_number})` : ''}`
   if (!unit.unit.unit_number) problems.push(`${where}: Unit Number is empty.`)
-  if (unit.unit.listing_type !== 'development_unit') {
-    problems.push(`${where}: Website Listing Type must be "Development Unit" (it is ${unit.unit.listing_type ?? 'empty'}).`)
-  }
+  // Website Listing Type is optional and the website ignores it for units (user decision 2026-12-15).
   if (!unit.unit.listing_status) problems.push(`${where}: Website Listing Status is empty.`)
   return problems
 }
@@ -270,11 +268,7 @@ export function checkStandaloneRecord(listing: ListingRecord): string[] {
   const missing = missingDefinitionProblem(listing)
   if (missing) problems.push(missing)
   const where = `Listing ${listing.id}`
-  const type = listing.unit.listing_type
-  if (type === null) problems.push(`${where}: Website Listing Type is empty (choose SFH or Condo).`)
-  if (type === 'development_unit') {
-    problems.push(`${where}: Website Listing Type is "Development Unit" but the listing is not associated with a Development.`)
-  }
+  // Website Listing Type is optional (user decision 2026-12-15): the page then shows no home type.
   if (!listing.native.hs_address_1) problems.push(`${where}: Address 1 is empty.`)
   const status = listing.unit.listing_status
   if (!status) problems.push(`${where}: Website Listing Status is empty.`)

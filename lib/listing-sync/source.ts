@@ -9,7 +9,7 @@
  */
 
 import { attachmentFromManifest, type BuildInput } from '../ai/inputs'
-import { listAssociatedIds } from '../hubspot/associations'
+import { batchAssociatedIds, listAssociatedIds } from '../hubspot/associations'
 import { collectBundleAttachments } from '../hubspot/attachments'
 import { resolveBundle, type ListingBundle } from '../hubspot/bundle'
 import { hubspotSearch, type SearchFilter } from '../hubspot/http'
@@ -77,10 +77,31 @@ export function driverDocId(driver: DriverRef): string {
   return driver.objectTypeId === DEVELOPMENT_OBJECT.objectTypeId ? `development-hs-${driver.id}` : `listing-hs-${driver.id}`
 }
 
-async function parentProjectOf(listingId: string): Promise<string | null> {
-  const parents = await listAssociatedIds(LISTING_OBJECT.objectTypeId, listingId, DEVELOPMENT_OBJECT.objectTypeId, DEVELOPMENT_OBJECT.scopes)
+function singleParent(listingId: string, parents: readonly string[]): string | null {
   if (parents.length > 1) throw new Error(`Listing ${listingId} is associated with ${parents.length} Developments (${parents.join(', ')})`)
   return parents[0] ?? null
+}
+
+async function parentProjectOf(listingId: string): Promise<string | null> {
+  return singleParent(listingId, await listAssociatedIds(LISTING_OBJECT.objectTypeId, listingId, DEVELOPMENT_OBJECT.objectTypeId, DEVELOPMENT_OBJECT.scopes))
+}
+
+/**
+ * The Project of each Listing, one batch read per 1,000 listings. The association is what makes a Listing a
+ * unit: Website Listing Type is optional and never decides it (user decision 2026-12-15).
+ */
+async function parentProjectsOf(listingIds: readonly string[]): Promise<Map<string, string | null>> {
+  const parents = new Map<string, string | null>()
+  if (listingIds.length === 0) return parents
+  const associated = await batchAssociatedIds(LISTING_OBJECT.objectTypeId, listingIds, DEVELOPMENT_OBJECT.objectTypeId, DEVELOPMENT_OBJECT.scopes)
+  for (const [id, projects] of associated) parents.set(id, singleParent(id, projects))
+  return parents
+}
+
+function parentFrom(parents: ReadonlyMap<string, string | null>, listingId: string): string | null {
+  const parent = parents.get(listingId)
+  if (parent === undefined) throw new Error(`No Project lookup for Listing ${listingId}`)
+  return parent
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -164,12 +185,14 @@ export function createLiveHubSpotSource(): HubSpotSource {
       // website_status of its own, so its Project is found through the association.
       const listingGroups: SearchFilter[][] = [[statusFilter(ACTION_STATUSES)]]
       if (modifiedSince !== null) listingGroups.push([modifiedFilter(modifiedSince)])
-      for (const hit of await searchHits(LISTING_OBJECT, listingGroups, ['website_status', 'listing_type'])) {
+      const listingHits = await searchHits(LISTING_OBJECT, listingGroups, ['website_status'])
+      const parents = await parentProjectsOf(listingHits.map((hit) => hit.id))
+      for (const hit of listingHits) {
         const status = hitStatus(hit, 'Listing')
         const isAction = isIn(status, ACTION_STATUSES)
-        // A changed Listing with no website_status that is not a Development Unit is not part of the pipeline.
-        if (!isAction && status === null && hit.properties.listing_type !== 'development_unit') continue
-        const parent = await parentProjectOf(hit.id)
+        const parent = parentFrom(parents, hit.id)
+        // A changed Listing with no website_status and no Project is not part of the pipeline.
+        if (!isAction && status === null && parent === null) continue
         if (parent !== null) {
           if (isAction) ignored.push(`Listing ${hit.id} is a unit of Project ${parent}: its own status "${status}" is ignored (the Development drives publishing).`)
           add({ driver: { objectTypeId: DEVELOPMENT_OBJECT.objectTypeId, id: parent }, reason: 'changed', status: null, via: `unit Listing ${hit.id} changed` })
@@ -187,10 +210,11 @@ export function createLiveHubSpotSource(): HubSpotSource {
       for (const hit of await searchHits(DEVELOPMENT_OBJECT, [[statusFilter(CHECKED_STATUSES)]], ['website_status'])) {
         drivers.push({ objectTypeId: DEVELOPMENT_OBJECT.objectTypeId, id: hit.id })
       }
-      for (const hit of await searchHits(LISTING_OBJECT, [[statusFilter(CHECKED_STATUSES)]], ['website_status', 'listing_type'])) {
+      const listingHits = await searchHits(LISTING_OBJECT, [[statusFilter(CHECKED_STATUSES)]], ['website_status'])
+      const parents = await parentProjectsOf(listingHits.map((hit) => hit.id))
+      for (const hit of listingHits) {
         // Units carry Draft Ready / Published after a Generate or Publish of their Project, which the sweep checks.
-        if (hit.properties.listing_type === 'development_unit') continue
-        if ((await parentProjectOf(hit.id)) === null) drivers.push({ objectTypeId: LISTING_OBJECT.objectTypeId, id: hit.id })
+        if (parentFrom(parents, hit.id) === null) drivers.push({ objectTypeId: LISTING_OBJECT.objectTypeId, id: hit.id })
       }
       return drivers
     },

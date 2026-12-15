@@ -23,7 +23,7 @@ type ListingCardProps = {
 export function ListingCard({ listing }: ListingCardProps) {
   const [isActive, setIsActive] = useState(false)
   const { address, neighborhood, city, price, beds, baths, sqft, status, statusType, image, brochureUrl, units } = listing
-  // Only pipeline SFH/condo listings with a slug have a page. Older listings render as before.
+  // Only pipeline (HubSpot) standalone listings with a slug have a page. Older listings render as before.
   const href = standaloneListingPath(listing)
 
   const statusText = status ?? statusType

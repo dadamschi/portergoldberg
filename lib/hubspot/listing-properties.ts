@@ -83,10 +83,13 @@ export const PROJECT_TYPE_OPTIONS = [
   { value: 'teardown', label: 'Teardown' },
 ] as const
 
+/**
+ * Optional (user decision 2026-12-15). Agents use it for paperwork (condo documents, a plat of survey). A
+ * Listing is a development unit because it is associated with a Project, never because of this field.
+ */
 export const LISTING_TYPE_OPTIONS = [
   { value: 'sfh', label: 'SFH' },
   { value: 'condo', label: 'Condo' },
-  { value: 'development_unit', label: 'Development Unit' },
 ] as const
 
 export const LISTING_STATUS_OPTIONS = [
@@ -268,7 +271,7 @@ export const UNIT_PROPERTIES = {
     type: 'enumeration',
     fieldType: 'select',
     options: LISTING_TYPE_OPTIONS,
-    description: 'SFH or Condo for a standalone listing. Development Unit when the listing belongs to a Development.',
+    description: 'Optional. SFH or Condo. A unit in a Project can be Condo or empty.',
   },
   unit_number: {
     label: 'Unit Number',

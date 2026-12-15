@@ -137,7 +137,8 @@ function buildJsonLd(props: ListingJsonLdProps) {
     name: listing.address,
     dateModified: listing._updatedAt,
     about: {
-      '@type': listing.listingType === 'condo' ? 'Apartment' : 'SingleFamilyResidence',
+      // Website Listing Type is optional: no type is a generic Accommodation.
+      '@type': listing.listingType === 'condo' ? 'Apartment' : listing.listingType === 'sfh' ? 'SingleFamilyResidence' : 'Accommodation',
       name: listing.address,
       address: postalAddress(listing.address, listing.city),
       numberOfBedrooms: exactNumber(listing.beds),

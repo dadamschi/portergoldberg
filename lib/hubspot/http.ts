@@ -1,7 +1,7 @@
 /**
  * Read-only HubSpot HTTP client for the listings pipeline.
  *
- * Only GET requests and POST to CRM search endpoints exist here, by design. Write-back to HubSpot
+ * Only GET requests and two POST reads (CRM search, v4 association batch read) exist here, by design. Write-back to HubSpot
  * (Phase 4) must live in its own module so this one stays safe to call from dry-run tooling.
  */
 
@@ -160,7 +160,7 @@ export type SearchBody = {
   sorts?: { propertyName: string; direction: 'ASCENDING' | 'DESCENDING' }[]
 }
 
-/** CRM search is a read that HubSpot exposes as POST. This is the only POST this module sends. */
+/** CRM search is a read that HubSpot exposes as POST (one of the two POSTs this module sends). */
 export async function hubspotSearch(
   objectTypeId: string,
   body: SearchBody,
@@ -168,5 +168,20 @@ export async function hubspotSearch(
 ): Promise<JsonObject> {
   const path = `/crm/v3/objects/${encodeURIComponent(objectTypeId)}/search`
   const json = await request('POST', path, { ...body }, options)
+  return expectObject(json, `POST ${path}`)
+}
+
+/**
+ * v4 association batch read, the other read HubSpot exposes as POST. Answers 207 when some ids have no
+ * association (they come back in `errors`); the caller validates both lists.
+ */
+export async function hubspotAssociationBatchRead(
+  fromObjectTypeId: string,
+  toObjectTypeId: string,
+  ids: readonly string[],
+  options: RequestOptions = {}
+): Promise<JsonObject> {
+  const path = `/crm/v4/associations/${encodeURIComponent(fromObjectTypeId)}/${encodeURIComponent(toObjectTypeId)}/batch/read`
+  const json = await request('POST', path, { inputs: ids.map((id) => ({ id })) }, options)
   return expectObject(json, `POST ${path}`)
 }
