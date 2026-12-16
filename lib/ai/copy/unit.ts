@@ -7,8 +7,10 @@
  * shared amenities, finish package titles) is in the prompt as "do not repeat" context but NOT in the key, so a
  * change to the building copy or to another unit never rewrites this unit's approved description.
  * Trade-off: after the building copy changes, a cached unit description is not re-checked against the new
- * building text. The repeated-phrase warning still runs on every build (cached or not) and names the unit, and
- * the agent can add Revision Notes on that unit to get it rewritten.
+ * building text. The repeated-phrase warning still runs on every build (cached or not) and names the unit.
+ *
+ * Fill only (decision 2026-12-16): only the unit's empty Website Copy fields are written; filled ones are
+ * read-only <kept_copy>, and their hashes and the fields to write are in the key.
  */
 
 import type { Room } from '../../../types'
@@ -21,14 +23,18 @@ import {
   COPY_RULES,
   dataBlock,
   factLines,
+  fillBlocks,
+  fillLimitProblems,
+  keptHashes,
   repeatedPhrases,
-  revisionBlocks,
   seoWarnings,
   volatileFactWarnings,
+  type KeptField,
 } from './prompts'
+import { askWithOneRetry } from './retry'
 
-/** v4: keyed on the unit and the building address/neighborhood only; current copy is edited on every uncached call. */
-export const UNIT_COPY_PROMPT_VERSION = 'unit-copy-v4'
+/** v5: fill only; keyed on the unit, the building address/neighborhood, kept-copy hashes and the fields to write. */
+export const UNIT_COPY_PROMPT_VERSION = 'unit-copy-v5'
 const COPY_TIMEOUT_MS = 90_000
 
 export type UnitFacts = {
@@ -53,7 +59,9 @@ export type DevelopmentContext = {
   finishPackageTitles: string[]
 }
 
-export type CurrentUnitCopy = { description: string | null; seoTitle: string | null; seoDescription: string | null }
+export type UnitCopyField = keyof UnitCopy
+export const UNIT_COPY_FIELDS: readonly UnitCopyField[] = ['description', 'seoTitle', 'seoDescription']
+export type UnitFill = { kept: KeptField[]; missing: UnitCopyField[] }
 
 const INSTRUCTIONS = `${COPY_RULES}
 
@@ -69,7 +77,7 @@ export function unitPromptText(
   facts: UnitFacts,
   development: DevelopmentContext,
   revisionNotes: string | null,
-  current: CurrentUnitCopy | null
+  fill: UnitFill
 ): string {
   const roomLines = facts.rooms.map((room) => `${room.name} | ${room.level} | ${room.dimensionsRaw}`).join('\n')
   const blocks = [
@@ -101,35 +109,52 @@ export function unitPromptText(
         .join('\n\n')
     ),
   ]
-  blocks.push(...revisionBlocks(revisionNotes, current))
+  blocks.push(...fillBlocks(revisionNotes, fill.kept, fill.missing))
   return blocks.join('\n\n')
 }
 
-export type UnitCopyResult = { copy: UnitCopy; warnings: string[] }
+export type UnitCopyResult = { fills: Partial<UnitCopy>; warnings: string[] }
 
 /**
- * Cache-key inputs: the unit, its notes and the building's address and neighborhood. Never the building copy
- * (see the file comment) and never the current copy. `fingerprint.ts` mirrors the HubSpot side ("Unit #… description").
+ * Cache-key inputs: the unit, its notes, the building's address and neighborhood, the unit's kept-copy hashes and
+ * the sorted fields to write. Never the building copy (see the file comment). `fingerprint.ts` mirrors the HubSpot
+ * facts side ("Unit #… description").
  */
-export function unitCopyCacheInputs(facts: UnitFacts, development: DevelopmentContext, revisionNotes: string | null) {
+export function unitCopyCacheInputs(facts: UnitFacts, development: DevelopmentContext, revisionNotes: string | null, fill: UnitFill) {
   return {
     facts,
     building: { address: development.address, neighborhood: development.neighborhood },
     revisionNotes,
+    kept: keptHashes(fill.kept),
+    missing: [...fill.missing].sort(),
     instructions: INSTRUCTIONS,
   }
+}
+
+/** The missing fields of a unit or listing answer (same shape), cleaned, plus what breaks a limit. */
+export function cleanTextFills(raw: UnitCopy, missing: readonly UnitCopyField[]): { fills: Partial<UnitCopy>; problems: string[] } {
+  const fills: Partial<UnitCopy> = {}
+  const problems: string[] = []
+  for (const field of missing) {
+    const text = field === 'description' ? cleanParagraphs(raw[field]) : cleanLine(raw[field])
+    problems.push(...fillLimitProblems('listing', field, { kind: 'text', text }))
+    fills[field] = text
+  }
+  return { fills, problems }
 }
 
 export async function generateUnitCopy(args: {
   facts: UnitFacts
   development: DevelopmentContext
   revisionNotes: string | null
-  current: CurrentUnitCopy | null
+  fill: UnitFill
   cache: AiCache
   ledger: UsageLedger
   purpose: string
 }): Promise<UnitCopyResult> {
-  const text = unitPromptText(args.facts, args.development, args.revisionNotes, args.current)
+  const { fill } = args
+  if (fill.missing.length === 0) throw new Error(`${args.purpose}: no empty Website Copy fields to fill (the caller skips the model call)`)
+  const text = unitPromptText(args.facts, args.development, args.revisionNotes, fill)
   const raw = await cachedModelCall({
     cache: args.cache,
     ledger: args.ledger,
@@ -137,35 +162,33 @@ export async function generateUnitCopy(args: {
     purpose: args.purpose,
     model: COPY_MODEL,
     promptVersion: UNIT_COPY_PROMPT_VERSION,
-    inputs: unitCopyCacheInputs(args.facts, args.development, args.revisionNotes),
+    inputs: unitCopyCacheInputs(args.facts, args.development, args.revisionNotes, fill),
     schema: UnitCopy,
     call: () =>
-      generateStructured({
+      askWithOneRetry({
         purpose: args.purpose,
-        model: COPY_MODEL,
-        instructions: INSTRUCTIONS,
         content: [{ type: 'text', text }],
-        schema: UnitCopy,
-        timeoutMs: COPY_TIMEOUT_MS,
-        ledger: args.ledger,
+        ask: (content) =>
+          generateStructured({
+            purpose: args.purpose,
+            model: COPY_MODEL,
+            instructions: INSTRUCTIONS,
+            content,
+            schema: UnitCopy,
+            timeoutMs: COPY_TIMEOUT_MS,
+            ledger: args.ledger,
+          }),
+        problems: (output) => cleanTextFills(output, fill.missing).problems,
       }),
   })
-  const copy: UnitCopy = {
-    description: cleanParagraphs(raw.description),
-    seoTitle: cleanLine(raw.seoTitle),
-    seoDescription: cleanLine(raw.seoDescription),
-  }
-  if (!copy.description) throw new AiError('invalid_model_output', `${args.purpose}: the unit description is empty`)
+  const { fills, problems } = cleanTextFills(raw, fill.missing)
+  if (problems.length > 0) throw new AiError('invalid_model_output', `${args.purpose}: ${problems.join('; ')}`)
   const label = `Unit ${args.facts.unitNumber}`
-  const repeats = repeatedPhrases(copy.description, args.development.architectureNarrative)
-  return {
-    copy,
-    warnings: [
-      ...seoWarnings(label, { title: copy.seoTitle, description: copy.seoDescription }),
-      ...volatileFactWarnings(label, copy.description),
-      ...(repeats.length > 0
-        ? [`${label}: the description repeats building copy ("${repeats[0]}…"); regenerate with revision notes if needed.`]
-        : []),
-    ],
+  const warnings = seoWarnings(label, { title: fills.seoTitle, description: fills.seoDescription })
+  if (fills.description !== undefined) {
+    warnings.push(...volatileFactWarnings(label, fills.description))
+    const repeats = repeatedPhrases(fills.description, args.development.architectureNarrative)
+    if (repeats.length > 0) warnings.push(`${label}: the description repeats building copy ("${repeats[0]}…"); edit it in HubSpot if needed.`)
   }
+  return { fills, warnings }
 }

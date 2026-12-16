@@ -7,10 +7,11 @@
  * A 207 multi-status (some inputs failed) throws with the failed ids.
  */
 
+import { copyPropertyLimits } from '../ai/copy-fields'
 import { MAX_NOTES_CHARS } from '../ai/notes'
 import { isWebsiteStatus } from '../hubspot/listing-properties'
 import { DEVELOPMENT_OBJECT, LISTING_OBJECT } from '../hubspot/object-types'
-import { WRITABLE_PROPERTIES, type RecordUpdate, type SyncObjectTypeId } from './payloads'
+import { isCopyProperty, WRITABLE_PROPERTIES, type RecordUpdate, type SyncObjectTypeId } from './payloads'
 
 const HUBSPOT_API_BASE = 'https://api.hubapi.com'
 const BATCH_LIMIT = 100
@@ -57,6 +58,13 @@ function propertiesOf(update: RecordUpdate): Record<string, string> {
     if (key === 'last_synced_at' && Number.isNaN(Date.parse(value))) throw new Error(`last_synced_at "${value}" is not a date`)
     if (key === 'website_out_of_date' && value !== 'true' && value !== 'false') throw new Error(`website_out_of_date must be "true" or "false", got "${value}"`)
     if (key === 'ai_sync_notes' && value.length > MAX_NOTES_CHARS) throw new Error(`ai_sync_notes for record ${update.id} has ${value.length} characters (limit ${MAX_NOTES_CHARS})`)
+    if (isCopyProperty(key)) {
+      // Website Copy is only ever written into an empty field (AI fill or adopted website text), never cleared.
+      const limit = copyPropertyLimits().get(key)
+      if (limit === undefined) throw new Error(`No length limit for Website Copy property ${key}`)
+      if (value.trim() === '') throw new Error(`The listing sync never clears Website Copy (${key} on record ${update.id})`)
+      if (value.length > limit) throw new Error(`${key} for record ${update.id} has ${value.length} characters (limit ${limit})`)
+    }
     properties[key] = value
   }
   if (Object.keys(properties).length === 0) throw new Error(`Update for HubSpot record ${update.id} has no properties`)

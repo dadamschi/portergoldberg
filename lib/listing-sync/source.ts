@@ -16,7 +16,8 @@ import { hubspotSearch, type SearchFilter } from '../hubspot/http'
 import { isWebsiteStatus, type WebsiteStatus } from '../hubspot/listing-properties'
 import { DEVELOPMENT_OBJECT, LISTING_OBJECT, resolvePipelineObject } from '../hubspot/object-types'
 import { expectArray, expectId, expectObject, expectPropertyBag, nextAfter } from '../hubspot/parse'
-import { fetchWebsiteStatusChange, type WebsiteStatusChange } from '../hubspot/records'
+import { fetchDevelopmentCopy, fetchListingCopy, fetchWebsiteStatusChange, type WebsiteStatusChange } from '../hubspot/records'
+import type { CopyBag } from '../ai/copy-fields'
 import type { SyncObjectTypeId } from './payloads'
 
 /** The record whose website_status drives a bundle: a Project, or a standalone Listing. */
@@ -50,6 +51,11 @@ export interface HubSpotSource {
   /** Attachments for the AI builder and the fingerprint: metadata only, file bytes are downloaded lazily. */
   loadInput(bundle: ListingBundle): Promise<BuildInput>
   statusChange(driver: DriverRef): Promise<WebsiteStatusChange>
+  /**
+   * The current Website Copy of these records, keyed by `driverKey` (`<objectTypeId>/<id>`). Generate reads it again
+   * right before writing AI fills, so text an agent typed meanwhile is kept (one search per object type).
+   */
+  readCopy(records: DriverRef[]): Promise<Map<string, CopyBag>>
 }
 
 /** Statuses a driver can set to ask for work. */
@@ -240,6 +246,14 @@ export function createLiveHubSpotSource(): HubSpotSource {
 
     statusChange(driver) {
       return fetchWebsiteStatusChange(driver.objectTypeId === DEVELOPMENT_OBJECT.objectTypeId ? DEVELOPMENT_OBJECT : LISTING_OBJECT, driver.id)
+    },
+
+    async readCopy(records) {
+      const bags = new Map<string, CopyBag>()
+      const ids = (objectTypeId: SyncObjectTypeId) => records.filter((record) => record.objectTypeId === objectTypeId).map((record) => record.id)
+      for (const [id, bag] of await fetchDevelopmentCopy(ids(DEVELOPMENT_OBJECT.objectTypeId))) bags.set(driverKey({ objectTypeId: DEVELOPMENT_OBJECT.objectTypeId, id }), bag)
+      for (const [id, bag] of await fetchListingCopy(ids(LISTING_OBJECT.objectTypeId))) bags.set(driverKey({ objectTypeId: LISTING_OBJECT.objectTypeId, id }), bag)
+      return bags
     },
   }
 }

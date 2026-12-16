@@ -20,9 +20,14 @@
  *   No piece when Rooms Override is set or no plan is attached (no reading call then).
  * - room size corrections (`floorplan/corrections.ts`): the reading's inputs plus Revision Notes, only when the
  *   notes mention a size (`notesMentionSizes`), as the builder does.
- * - unit / listing description: the record's facts, its rooms (the plan file, or Rooms Override when set), its
+ * - unit / listing Website Copy: the record's facts, its rooms (the plan file, or Rooms Override when set), its
  *   Revision Notes; a unit also the building Name and Neighborhood. Never the building copy (`copy/unit.ts`).
- * - building description: building facts, the unit-mix summary (`copy/unit-mix.ts`), Revision Notes, spec sheets.
+ * - building Website Copy: building facts, the unit-mix summary (`copy/unit-mix.ts`), Revision Notes, spec sheets.
+ *
+ * Website Copy (decision 2026-12-16): the HubSpot Website Copy fields are OUTPUTS, never inputs: editing them never
+ * flags a record (the sync mirrors them). Copy pieces have kind `copy`: their facts changing does not mean Generate
+ * redoes them (Generate never replaces filled copy), only that the copy may mention the old facts; the block lists
+ * them as `copyMayBeStale`. Version 2: `kind` replaced the `ai` flag.
  * - photo captions (`copy/alt-text.ts`): the record's photos and the words of its subject line.
  * Prompt versions and instructions are code, not HubSpot inputs: a deploy never flags a record.
  * Known approximations: photo order is not tracked (a reorder re-runs captions but is not flagged); a features-only
@@ -50,7 +55,10 @@ import {
 } from './inputs'
 import { mapDate, splitLines } from './mapping'
 
-export const FINGERPRINT_VERSION = 1
+export const FINGERPRINT_VERSION = 2
+
+/** `ai`: Generate redoes it with the AI. `copy`: Website Copy written from these facts (never redone). `facts`: page facts. */
+export type PieceKind = 'ai' | 'copy' | 'facts'
 
 export type FingerprintPiece = {
   /**
@@ -58,8 +66,7 @@ export type FingerprintPiece = {
    * "Unit #2 description", "Unit #2 floor plan reading", "Building photo captions", "Unit #2 page facts".
    */
   label: string
-  /** True when Generate needs the AI for this piece (copy, floor plan reading, captions); false for page facts. */
-  ai: boolean
+  kind: PieceKind
   /**
    * Agent-facing input name → value as text, with HubSpot field labels, e.g.
    * { "Bedrooms (#2)": "2", "Floor plan (#2)": "plan.jpg, updated 2026-12-13 20:10", "Revision Notes": null }.
@@ -86,8 +93,10 @@ export type FingerprintChange = {
    * e.g. { label: "Unit #3", before: null, after: "added to the website draft" }. Empty = up to date.
    */
   changed: { label: string; before: string | null; after: string | null }[]
-  /** Labels of the AI pieces Generate would redo, in a stable order. Empty when only page facts changed. */
+  /** Labels of the AI pieces Generate would redo (floor plan readings, corrections, captions), in a stable order. */
   aiRedo: string[]
+  /** Labels of the Website Copy pieces whose facts changed: the copy may mention old facts. Never redone by Generate. */
+  copyMayBeStale: string[]
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -178,14 +187,14 @@ function hashInputs(inputs: Record<string, string | null>): string {
 class PieceSet {
   readonly pieces: Record<string, FingerprintPiece> = {}
 
-  add(key: string, label: string, ai: boolean, inputs: readonly Input[]): void {
+  add(key: string, label: string, kind: PieceKind, inputs: readonly Input[]): void {
     if (key in this.pieces) throw new Error(`Fingerprint piece ${key} is built twice`)
     const record: Record<string, string | null> = {}
     for (const [name, value] of inputs) {
       if (name in record && record[name] !== value) throw new Error(`Fingerprint input "${name}" has two values in ${key}`)
       record[name] = value
     }
-    this.pieces[key] = { label, ai, inputs: record, hash: hashInputs(record) }
+    this.pieces[key] = { label, kind, inputs: record, hash: hashInputs(record) }
   }
 }
 
@@ -305,7 +314,7 @@ function developmentPieces(bundle: DevelopmentBundle, attachments: AttachmentFil
   const photos = fileInputs('Photo', developmentAssets.photos, at)
 
   const set = new PieceSet()
-  set.add('development-copy', 'Building description', true, [
+  set.add('development-copy', 'Building Website Copy', 'copy', [
     name,
     neighborhood,
     city,
@@ -319,8 +328,8 @@ function developmentPieces(bundle: DevelopmentBundle, attachments: AttachmentFil
     notes,
     ...specSheets,
   ])
-  if (photos.length > 0) set.add('development-photos', 'Building photo captions', true, [name, neighborhood, city, ...photos])
-  set.add('development-facts', 'Building page facts', false, [
+  if (photos.length > 0) set.add('development-photos', 'Building photo captions', 'ai', [name, neighborhood, city, ...photos])
+  set.add('development-facts', 'Building page facts', 'facts', [
     name,
     city,
     neighborhood,
@@ -339,17 +348,17 @@ function developmentPieces(bundle: DevelopmentBundle, attachments: AttachmentFil
     const listing = listingInputs(unit, assetsOf(byRecord, unit.id), (base) => `${base} ${scope.suffix}`)
     const id = unit.id
     if (listing.readsFloorplan) {
-      set.add(`unit-floorplan:${id}`, `${scope.name} floor plan reading`, true, [listing.floorPlan, listing.unitNumber, listing.floor])
+      set.add(`unit-floorplan:${id}`, `${scope.name} floor plan reading`, 'ai', [listing.floorPlan, listing.unitNumber, listing.floor])
     }
     if (listing.correctsSizes) {
-      set.add(`unit-corrections:${id}`, `${scope.name} room size corrections`, true, [
+      set.add(`unit-corrections:${id}`, `${scope.name} room size corrections`, 'ai', [
         listing.floorPlan,
         listing.unitNumber,
         listing.floor,
         listing.notes,
       ])
     }
-    set.add(`unit-copy:${id}`, `${scope.name} description`, true, [
+    set.add(`unit-copy:${id}`, `${scope.name} Website Copy`, 'copy', [
       listing.unitNumber,
       listing.beds,
       listing.baths,
@@ -364,9 +373,9 @@ function developmentPieces(bundle: DevelopmentBundle, attachments: AttachmentFil
       neighborhood,
     ])
     if (listing.photos.length > 0) {
-      set.add(`unit-photos:${id}`, `${scope.name} photo captions`, true, [listing.unitNumber, name, neighborhood, city, ...listing.photos])
+      set.add(`unit-photos:${id}`, `${scope.name} photo captions`, 'ai', [listing.unitNumber, name, neighborhood, city, ...listing.photos])
     }
-    set.add(`unit-facts:${id}`, `${scope.name} page facts`, false, listingPageFacts(listing))
+    set.add(`unit-facts:${id}`, `${scope.name} page facts`, 'facts', listingPageFacts(listing))
   }
   return set.pieces
 }
@@ -385,10 +394,10 @@ function standalonePieces(bundle: StandaloneBundle, attachments: AttachmentFile[
 
   const set = new PieceSet()
   if (listing.readsFloorplan) {
-    set.add('listing-floorplan', 'Listing floor plan reading', true, [listing.floorPlan, address, listing.unitNumber, listing.floor])
+    set.add('listing-floorplan', 'Listing floor plan reading', 'ai', [listing.floorPlan, address, listing.unitNumber, listing.floor])
   }
   if (listing.correctsSizes) {
-    set.add('listing-corrections', 'Listing room size corrections', true, [
+    set.add('listing-corrections', 'Listing room size corrections', 'ai', [
       listing.floorPlan,
       address,
       listing.unitNumber,
@@ -396,7 +405,7 @@ function standalonePieces(bundle: StandaloneBundle, attachments: AttachmentFile[
       listing.notes,
     ])
   }
-  set.add('listing-copy', 'Listing description', true, [
+  set.add('listing-copy', 'Listing Website Copy', 'copy', [
     listingType,
     address,
     listing.unitNumber,
@@ -415,9 +424,9 @@ function standalonePieces(bundle: StandaloneBundle, attachments: AttachmentFile[
     ...specSheets,
   ])
   if (listing.photos.length > 0) {
-    set.add('listing-photos', 'Listing photo captions', true, [listingType, address, listing.unitNumber, neighborhood, city, ...listing.photos])
+    set.add('listing-photos', 'Listing photo captions', 'ai', [listingType, address, listing.unitNumber, neighborhood, city, ...listing.photos])
   }
-  set.add('listing-facts', 'Listing page facts', false, [listingType, address, neighborhood, city, ...listingPageFacts(listing)])
+  set.add('listing-facts', 'Listing page facts', 'facts', [listingType, address, neighborhood, city, ...listingPageFacts(listing)])
   return set.pieces
 }
 
@@ -604,20 +613,26 @@ export function compareFingerprints(stored: BundleFingerprint, current: BundleFi
     if (!unit) throw new Error(`unreachable: unit ${match[2]}`)
     return { group: unit.suffix, rank: UNIT_PIECE_ORDER.indexOf(match[1]) }
   }
-  const redo = Object.entries(current.pieces)
-    .filter(([key, piece]) => {
-      const previous: FingerprintPiece | undefined = stored.pieces[key]
-      return piece.ai && previous?.hash !== piece.hash
-    })
-    .map(([key, piece]) => ({ label: piece.label, ...pieceRank(key) }))
-    .sort((a, b) => compareGroups(a.group, b.group) || a.rank - b.rank || byLabel(a.label, b.label))
+  const changedPieces = (kind: PieceKind): string[] =>
+    Object.entries(current.pieces)
+      .filter(([key, piece]) => {
+        const previous: FingerprintPiece | undefined = stored.pieces[key]
+        return piece.kind === kind && previous?.hash !== piece.hash
+      })
+      .map(([key, piece]) => ({ label: piece.label, ...pieceRank(key) }))
+      .sort((a, b) => compareGroups(a.group, b.group) || a.rank - b.rank || byLabel(a.label, b.label))
+      .map((entry) => entry.label)
 
-  return { changed: changes.map((entry) => entry.change), aiRedo: redo.map((entry) => entry.label) }
+  return { changed: changes.map((entry) => entry.change), aiRedo: changedPieces('ai'), copyMayBeStale: changedPieces('copy') }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Stored fingerprints
 // ---------------------------------------------------------------------------------------------
+
+export function isPieceKind(value: unknown): value is PieceKind {
+  return value === 'ai' || value === 'copy' || value === 'facts'
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -633,7 +648,7 @@ export function parseBundleFingerprint(value: unknown): BundleFingerprint | 'inc
   if (!isRecord(value.pieces)) throw new Error('Stored fingerprint has no pieces')
   const pieces: Record<string, FingerprintPiece> = {}
   for (const [key, raw] of Object.entries(value.pieces)) {
-    if (!isRecord(raw) || typeof raw.label !== 'string' || typeof raw.ai !== 'boolean' || typeof raw.hash !== 'string' || !isRecord(raw.inputs)) {
+    if (!isRecord(raw) || typeof raw.label !== 'string' || !isPieceKind(raw.kind) || typeof raw.hash !== 'string' || !isRecord(raw.inputs)) {
       throw new Error(`Stored fingerprint piece ${key} is malformed`)
     }
     const inputs: Record<string, string | null> = {}
@@ -642,7 +657,7 @@ export function parseBundleFingerprint(value: unknown): BundleFingerprint | 'inc
       inputs[name] = input
     }
     if (hashInputs(inputs) !== raw.hash) throw new Error(`Stored fingerprint piece ${key} does not match its hash`)
-    pieces[key] = { label: raw.label, ai: raw.ai, inputs, hash: raw.hash }
+    pieces[key] = { label: raw.label, kind: raw.kind, inputs, hash: raw.hash }
   }
   return { version: FINGERPRINT_VERSION, pieces }
 }

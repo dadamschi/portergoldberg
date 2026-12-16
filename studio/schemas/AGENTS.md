@@ -17,7 +17,8 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
 - HubSpot is the source of truth and the only editing surface for agents (Lauren, Samantha).
   Studio is for developer review and emergency fixes. Studio edits to synced fields are overwritten
   by the next sync. Every sync-owned field says so in its description (`../lib/sync-notes.js`:
-  `synced`, `aiWritten`, `syncedIfLinked`). Add that description to any new sync-owned field.
+  `synced`, `aiWritten`, `syncedIfLinked`, `hubspotCopy` for fields mirrored from the HubSpot Website Copy
+  properties). Add that description to any new sync-owned field.
   Don't make synced fields readOnly: that would block emergency fixes.
 - Additive only. Never rename, retype or remove a field or option value that production data uses.
   To retire one: `deprecated` + `readOnly` + hidden when empty, then a dry-run migration. New fields
@@ -37,8 +38,8 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
 - `rooms[]` items are `room` objects: `name`, `level` (`Lower Level | Main Level | 2nd Floor |
   3rd Floor | Roof Deck`), `dimensionsRaw`, optional `widthFeet` / `lengthFeet` / `approxSqft` /
   `features`, and `confidence` (`high | medium | low`). Option values are stored exactly as listed.
-- AI and sync code write to `drafts.<id>` only. Published docs get structured-field patches only
-  (price, status, units available, MLS number), never marketing copy.
+- AI and sync code write to `drafts.<id>` only. Published docs get structured-field patches and a verbatim mirror of the HubSpot Website Copy fields, only while the driver is Published. AI output never reaches a published doc except through Publish to Website. Copy fields: development `headline`,
+  `architectureNarrative`, `finishPackages`, `seo`; listing `description`, `seo`.
 - TypeScript consumers: no `any`, fail loudly, no `.catch(() => null)`.
 - `clientPage` keeps its private dotted `_id`: leave its create and duplicate guards alone.
 

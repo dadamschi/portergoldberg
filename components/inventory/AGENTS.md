@@ -41,7 +41,9 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
   the `.pg-bro` wrapper in `styles/globals.css` (never leak outside it); fonts are self-hosted via
   `lib/property-fonts.ts` (`next/font/local`, no Google Fonts at build). Render a section only when its
   data exists, and link it in the section nav only then.
-- A development's intro heading is its AI `headline` only; without one the intro has no heading (no computed text).
+- A development's intro heading is its `headline` (HubSpot Website Headline) only; without one the intro has no
+  heading (no computed text). Copy is never computed or edited here: it comes from the HubSpot Website Copy
+  fields. Published docs get structured-field patches and a verbatim mirror of the HubSpot Website Copy fields, only while the driver is Published. AI output never reaches a published doc except through Publish to Website. Building copy changes revalidate the building page and every unit page.
 - `PROPERTY_EXTRAS_QUERY.halcyonCraft` holds at most `HALCYON_CRAFT_MAX_ITEMS` (15): developments first, then
   standalone listings by `halcyonOrder`; the current development (`$excludeId`) and all units never appear.
 - Residence type is derived in `residenceType()` (PH in the unit number, else interior levels from

@@ -13,6 +13,7 @@ import { buildBatchRequests, checkBatchResponse, createHubSpotWriter, parseRecor
 import { advanceSweep, generateBaseline, planSweep } from '../../lib/listing-sync/out-of-date'
 import {
   generateFieldUpdates,
+  isCopyProperty,
   MAX_OUT_OF_DATE_BLOCK_CHARS,
   NO_AI_REWRITE_LINE,
   parseSiteUrl,
@@ -58,8 +59,12 @@ import {
   UNIT_B,
   unitRecord,
   writesTo,
+  emptyDevelopmentCopy,
   type Harness,
 } from './sync-test-harness'
+import { copyHash } from '../../lib/ai/copy-fields'
+import type { CopyOutcome } from '../../lib/ai/property-builder'
+import { emptyCopyLedger, planCopySync } from '../../lib/listing-sync/copy-sync'
 
 let passed = 0
 async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -84,6 +89,12 @@ const doc = (id: string, overrides: Partial<SyncDoc> = {}): SyncDoc => ({
   mlsNumber: null,
   unitsAvailable: id.includes('development') ? 3 : null,
   parentDevelopment: id.includes('development') ? null : { _type: 'reference', _ref: DEV },
+  headline: null,
+  architectureNarrative: null,
+  finishPackages: null,
+  seoTitle: null,
+  seoDescription: null,
+  description: null,
   ...overrides,
 })
 const publishable = (price: string | null = '1895000', statusType: 'active' | 'coming' | 'sold' | 'underContract' = 'active', mlsNumber: string | null = null): ListingTarget => ({
@@ -115,6 +126,7 @@ function listing(overrides: { website_status?: ListingRecord['sync']['website_st
       outdoor_space: null, listing_status: overrides.listing_status === undefined ? 'active' : overrides.listing_status, exposure: null, unit_floor: null,
       floor_plan: null, brochure: null, rooms_override: null,
     },
+    copy: { web_description: null, web_seo_title: null, web_seo_description: null },
   }
 }
 
@@ -127,7 +139,7 @@ async function main(): Promise<void> {
     assert.equal(transitionFor('published'), 'incremental')
     assert.equal(transitionFor('draft_ready'), 'incremental', 'Draft Ready drivers get structured fields and the out-of-date check')
     for (const idle of ['internal_only', 'sync_error', null] as const) assert.equal(transitionFor(idle), null)
-    assert.deepEqual([...TRANSITION_STEPS.generate], ['build', 'baseline', 'hubspot-fields', 'hubspot-status'], 'the baseline is stored before the status flip')
+    assert.deepEqual([...TRANSITION_STEPS.generate], ['build', 'baseline', 'hubspot-fields', 'copy-backup', 'hubspot-status'], 'the baseline and copy backup are stored before the status flip')
     assert.ok(TRANSITION_PRIORITY.unpublish < TRANSITION_PRIORITY.publish && TRANSITION_PRIORITY.publish < TRANSITION_PRIORITY.incremental)
     assert.ok(TRANSITION_PRIORITY.incremental < TRANSITION_PRIORITY.generate, 'the one AI bundle runs after the quick work')
     for (const steps of Object.values(TRANSITION_STEPS)) assert.equal(steps[steps.length - 1], 'hubspot-status')
@@ -143,19 +155,20 @@ async function main(): Promise<void> {
     assert.throws(() => idempotencyKey(DEV, 'generate', 'yesterday'), /not a date/)
 
     const fresh = planSteps(null, key, 'generate')
-    assert.deepEqual(fresh, { resumed: false, alreadyComplete: false, done: [], todo: ['build', 'baseline', 'hubspot-fields', 'hubspot-status'] })
+    assert.deepEqual(fresh, { resumed: false, alreadyComplete: false, done: [], todo: ['build', 'baseline', 'hubspot-fields', 'copy-backup', 'hubspot-status'] })
     const state: PipelineState = {
       key, transition: 'generate', runId: 'run-1', startedAt: '2026-12-13T20:00:01Z', completedAt: null, failed: null,
       steps: {
         build: { doneAt: '2026-12-13T20:01:00Z', output: '{}' },
         baseline: { doneAt: '2026-12-13T20:01:00Z', output: '{}' },
         'hubspot-fields': { doneAt: '2026-12-13T20:01:01Z', output: '{}' },
+        'copy-backup': { doneAt: '2026-12-13T20:01:02Z', output: '{}' },
       },
     }
     const resumed = planSteps(state, key, 'generate')
     assert.deepEqual(resumed.todo, ['hubspot-status'])
     assert.equal(resumed.resumed, true)
-    assert.equal(planSteps(state, idempotencyKey(DEV, 'generate', '2026-12-13T21:00:00Z'), 'generate').todo.length, 4, 'an older key is ignored')
+    assert.equal(planSteps(state, idempotencyKey(DEV, 'generate', '2026-12-13T21:00:00Z'), 'generate').todo.length, 5, 'an older key is ignored')
     const complete = planSteps({ ...state, completedAt: 'x', steps: { ...state.steps, 'hubspot-status': { doneAt: 'x', output: '{}' } } }, key, 'generate')
     assert.equal(complete.alreadyComplete, true)
   })
@@ -411,7 +424,8 @@ async function main(): Promise<void> {
       [{ hubspotId: '910000001', objectTypeId: '0-970', documentId: DEV }, { hubspotId: '910000011', objectTypeId: '0-420', documentId: 'listing-hs-910000011' }],
       { '910000001': 'notes', '910000011': 'unit notes' },
       new Date('2026-12-13T20:00:00Z'),
-      { objectTypeId: '0-970', hubspotId: '910000001' }
+      { objectTypeId: '0-970', hubspotId: '910000001' },
+      {}
     )
     assert.deepEqual(update.properties, {
       sanity_id: DEV,
@@ -422,7 +436,7 @@ async function main(): Promise<void> {
     })
     assert.equal(unitUpdate.properties.website_out_of_date, undefined, 'the flag lives on the driver only')
     assert.throws(
-      () => generateFieldUpdates('http://localhost:3000', [], {}, new Date('2026-12-13T20:00:00Z'), { objectTypeId: '0-970', hubspotId: '910000001' }),
+      () => generateFieldUpdates('http://localhost:3000', [], {}, new Date('2026-12-13T20:00:00Z'), { objectTypeId: '0-970', hubspotId: '910000001' }, {}),
       /do not include the driver/
     )
     const notes = renderSyncErrorNotes({ at: new Date('2026-12-13T20:00:00Z'), runId: 'run-x', transition: 'publish', step: 'publish', message: 'm', problems: Array.from({ length: 300 }, (_, i) => `problem ${i} `.repeat(4)) })
@@ -457,6 +471,7 @@ async function main(): Promise<void> {
   })
 
   await outOfDateChecks()
+  await copyChecks()
 
   console.log(`\n${passed} checks passed`)
 }
@@ -466,7 +481,9 @@ async function main(): Promise<void> {
 // ---------------------------------------------------------------------------------------------
 
 const CHECKED_AT = new Date('2026-12-13T21:40:00Z')
-const BEDROOMS_BLOCK = 'Website out of date (checked 2026-12-13 21:40 UTC):\n- Bedrooms (#1N): 2 → 3\nGenerate AI Draft will redo: Unit #1N description.'
+const BEDROOMS_BLOCK =
+  'Website out of date (checked 2026-12-13 21:40 UTC):\n- Bedrooms (#1N): 2 → 3\n' +
+  'Copy that may mention the old facts (not rewritten automatically): Unit #1N Website Copy. Edit it here, or clear it and Generate AI Draft for new AI copy.'
 const RECORD = { kind: 'record', objectType: '0-970', recordId: DEV_ID } as const
 const SCAN = { kind: 'scan' } as const
 
@@ -528,20 +545,20 @@ function allProperties(writer: HubSpotWriter): string[] {
 
 async function outOfDateChecks(): Promise<void> {
   await check('out-of-date block: format, flattened values, caps, 4,000-character notes', () => {
-    const block = renderOutOfDateBlock({ changed: [{ label: 'Bedrooms (#1N)', before: '2', after: '3' }], aiRedo: ['Unit #1N description'] }, CHECKED_AT)
+    const block = renderOutOfDateBlock({ changed: [{ label: 'Bedrooms (#1N)', before: '2', after: '3' }], aiRedo: [], copyMayBeStale: ['Unit #1N Website Copy'] }, CHECKED_AT)
     assert.equal(block, BEDROOMS_BLOCK)
-    const facts = renderOutOfDateBlock({ changed: [{ label: 'Monthly HOA (#1N)', before: null, after: '450' }], aiRedo: [] }, CHECKED_AT).split('\n')
+    const facts = renderOutOfDateBlock({ changed: [{ label: 'Monthly HOA (#1N)', before: null, after: '450' }], aiRedo: [], copyMayBeStale: [] }, CHECKED_AT).split('\n')
     assert.deepEqual(facts.slice(1), ['- Monthly HOA (#1N): (empty) → 450', NO_AI_REWRITE_LINE])
-    const multiline = renderOutOfDateBlock({ changed: [{ label: 'Revision Notes', before: null, after: `Line one\n\nLine two ${'x'.repeat(200)}` }], aiRedo: ['Building description'] }, CHECKED_AT)
+    const multiline = renderOutOfDateBlock({ changed: [{ label: 'Revision Notes', before: null, after: `Line one\n\nLine two ${'x'.repeat(200)}` }], aiRedo: [], copyMayBeStale: ['Building Website Copy'] }, CHECKED_AT)
     assert.equal(multiline.includes('\n\n'), false, 'a value never adds a blank line (the block ends at the first one)')
     assert.match(multiline, /- Revision Notes: \(empty\) → Line one Line two x+…\n/)
     const many = renderOutOfDateBlock(
-      { changed: Array.from({ length: 200 }, (_, i) => ({ label: `Field ${i}`, before: 'a', after: 'b' })), aiRedo: Array.from({ length: 60 }, (_, i) => `Unit #${i} description`) },
+      { changed: Array.from({ length: 200 }, (_, i) => ({ label: `Field ${i}`, before: 'a', after: 'b' })), aiRedo: Array.from({ length: 60 }, (_, i) => `Unit #${i} description`), copyMayBeStale: [] },
       CHECKED_AT
     )
     assert.ok(many.length <= MAX_OUT_OF_DATE_BLOCK_CHARS, `${many.length} characters`)
     assert.match(many, /\n- … and \d+ more changes\nGenerate AI Draft will redo: Unit #0 description, .* and \d+ more\.$/)
-    assert.throws(() => renderOutOfDateBlock({ changed: [], aiRedo: [] }, CHECKED_AT), /at least one change/)
+    assert.throws(() => renderOutOfDateBlock({ changed: [], aiRedo: [], copyMayBeStale: [] }, CHECKED_AT), /at least one change/)
 
     const notes = withOutOfDateBlock(block, AI_NOTES)
     assert.equal(notes, `${block}\n\n${AI_NOTES}`, 'block on top, the rest intact')
@@ -554,24 +571,24 @@ async function outOfDateChecks(): Promise<void> {
   })
 
   await check('out-of-date write plan: only what differs; the same body is kept (no "checked" refresh); take-down notes as the base', () => {
-    const later = renderOutOfDateBlock({ changed: [{ label: 'Bedrooms (#1N)', before: '2', after: '3' }], aiRedo: ['Unit #1N description'] }, new Date('2026-12-13T23:00:00Z'))
-    assert.deepEqual(planOutOfDateWrite({ flag: null, notes: AI_NOTES }, { kind: 'flag', block: BEDROOMS_BLOCK }), {
+    const later = renderOutOfDateBlock({ changed: [{ label: 'Bedrooms (#1N)', before: '2', after: '3' }], aiRedo: [], copyMayBeStale: ['Unit #1N Website Copy'] }, new Date('2026-12-13T23:00:00Z'))
+    assert.deepEqual(planOutOfDateWrite({ flag: null, notes: AI_NOTES }, { kind: 'flag', block: BEDROOMS_BLOCK }, null), {
       website_out_of_date: 'true',
       ai_sync_notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}`,
     })
-    assert.equal(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }), null)
-    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: AI_NOTES }, { kind: 'flag', block: BEDROOMS_BLOCK }), { ai_sync_notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` })
-    assert.deepEqual(planOutOfDateWrite({ flag: false, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }), { website_out_of_date: 'true' })
-    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'clear' }), { website_out_of_date: 'false', ai_sync_notes: AI_NOTES })
-    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: BEDROOMS_BLOCK }, { kind: 'clear' }), { website_out_of_date: 'false', ai_sync_notes: '' })
-    assert.equal(planOutOfDateWrite({ flag: null, notes: AI_NOTES }, { kind: 'clear' }), null)
-    assert.equal(planOutOfDateWrite({ flag: false, notes: null }, { kind: 'clear' }), null)
-    assert.equal(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'keep' }), null)
+    assert.equal(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }, null), null)
+    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: AI_NOTES }, { kind: 'flag', block: BEDROOMS_BLOCK }, null), { ai_sync_notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` })
+    assert.deepEqual(planOutOfDateWrite({ flag: false, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }, null), { website_out_of_date: 'true' })
+    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'clear' }, null), { website_out_of_date: 'false', ai_sync_notes: AI_NOTES })
+    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: BEDROOMS_BLOCK }, { kind: 'clear' }, null), { website_out_of_date: 'false', ai_sync_notes: '' })
+    assert.equal(planOutOfDateWrite({ flag: null, notes: AI_NOTES }, { kind: 'clear' }, null), null)
+    assert.equal(planOutOfDateWrite({ flag: false, notes: null }, { kind: 'clear' }, null), null)
+    assert.equal(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'keep' }, null), null)
     const takeDown = 'Taken off the website 2026-12-13 21:40 UTC · run r: Website Listing Status is "Off-Market" (never published).'
-    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }, takeDown), {
+    assert.deepEqual(planOutOfDateWrite({ flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` }, { kind: 'flag', block: later }, null, takeDown), {
       ai_sync_notes: `${BEDROOMS_BLOCK}\n\n${takeDown}`,
     })
-    assert.equal(planOutOfDateWrite({ flag: false, notes: AI_NOTES }, { kind: 'clear' }, takeDown), null)
+    assert.equal(planOutOfDateWrite({ flag: false, notes: AI_NOTES }, { kind: 'clear' }, null, takeDown), null)
   })
 
   await check('publish keeps an out-of-date block above the note that replaces a Sync Error', () => {
@@ -617,7 +634,7 @@ async function outOfDateChecks(): Promise<void> {
     const { report, writer } = await runOnce(h, RECORD, '2026-12-13T20:30:00Z')
     assert.equal(report.ok, true, report.errors.join('; '))
     assert.deepEqual(report.bundles[0].stepsSkipped, ['build', 'baseline'])
-    assert.deepEqual(report.bundles[0].stepsRun, ['hubspot-fields', 'hubspot-status'])
+    assert.deepEqual(report.bundles[0].stepsRun, ['hubspot-fields', 'copy-backup', 'hubspot-status'])
     const [fields, status] = writesTo(writer, DEV_ID)
     assert.equal(fields.website_out_of_date, 'false')
     assert.equal(fields.ai_sync_notes, AI_NOTES, 'the new notes drop the block')
@@ -633,7 +650,7 @@ async function outOfDateChecks(): Promise<void> {
     h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
     const resumed = await runOnce(h, RECORD, '2026-12-13T20:30:00Z')
     assert.equal(resumed.report.ok, true, resumed.report.errors.join('; '))
-    assert.deepEqual(resumed.report.bundles[0].stepsRun, ['baseline', 'hubspot-fields', 'hubspot-status'])
+    assert.deepEqual(resumed.report.bundles[0].stepsRun, ['baseline', 'hubspot-fields', 'copy-backup', 'hubspot-status'])
     assert.equal(h.build.inputs.length, 1)
     const stored: { pieces: Record<string, { inputs: Record<string, string | null> }> } = JSON.parse(String(storedBaseline(h).fingerprintJson))
     assert.equal(stored.pieces[`unit-copy:${UNIT_A}`].inputs['Bedrooms (#1N)'], '2')
@@ -711,7 +728,7 @@ async function outOfDateChecks(): Promise<void> {
     versioned.hubspot.edit(unitOf(versioned, UNIT_A), (unit) => (unit.native.hs_bedrooms = 3))
     const v = await runOnce(versioned, SCAN, '2026-12-13T21:40:00Z', { sweep: 'off' })
     assert.equal(v.writer.requests.length, 0)
-    assert.match(String(storedBaseline(versioned).adoptedBecause), /version 0, the current one 1/)
+    assert.match(String(storedBaseline(versioned).adoptedBecause), /version 0, the current one 2/)
 
     const h = await draftReadyBuilding({ baseline: true, flag: true, notes: `${BEDROOMS_BLOCK}\n\n${AI_NOTES}` })
     h.fingerprints.setIncomparable(true)
@@ -812,6 +829,195 @@ async function outOfDateChecks(): Promise<void> {
     assert.equal(writer.requests.length, 0)
     assert.equal(devOf(h).sync.website_status, 'draft_ready')
     assert.equal(lastCheckOf(h).result, 'failed')
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Website Copy: the HubSpot → Sanity mirror, adoption, and Generate's fill-only writes
+// ---------------------------------------------------------------------------------------------
+
+const HEADLINE = 'Three quiet homes on a leafy Lincoln Park street'
+const DEV_PAGE = '/inventory/1658-n-burling-test'
+const UNIT_PAGES = [`${DEV_PAGE}/unit-11`, `${DEV_PAGE}/unit-12`]
+
+/** A building at `status` with drafts (and live docs when `live`), a baseline, and the driver queued for a scan. */
+async function copyBuilding(status: 'published' | 'draft_ready', options: { live: boolean; liveFields?: Record<string, unknown> }): Promise<Harness> {
+  const h = await draftReadyBuilding()
+  h.hubspot.edit(devOf(h), (dev) => (dev.sync.website_status = status))
+  if (options.live) {
+    h.sanity.put(sanityDoc(DEV_DOC, options.liveFields ?? {}))
+    h.sanity.put(sanityDoc(`listing-hs-${UNIT_A}`, { unitNumber: '1N' }))
+    h.sanity.put(sanityDoc(`listing-hs-${UNIT_B}`, { unitNumber: '1S' }))
+  }
+  return h
+}
+
+function ledgerOf(h: Harness): { entries: Record<string, { hash: string; source: string }>; history: Record<string, { value: string; source: string }[]> } {
+  const doc = h.sanity.get(`pipelineCopy.${DEV_DOC}`)
+  if (!doc) return { entries: {}, history: {} }
+  return { entries: JSON.parse(String(doc.entriesJson)), history: JSON.parse(String(doc.historyJson)) }
+}
+
+function copyPatches(h: Harness): [string, unknown][] {
+  return h.sanity.patchTransactions.flat().map((patch) => [patch.id, patch.operations.set])
+}
+
+function headlineOutcome(text: string, source: CopyOutcome['source']): CopyOutcome {
+  return { key: 'headline', property: 'web_headline', label: 'Website Headline', source, text, hash: copyHash(text) }
+}
+
+async function copyChecks(): Promise<void> {
+  await check('copy (pure): the incremental mirror writes HubSpot copy only into EMPTY, untracked fields (adoption)', () => {
+    const pair = (fields: Partial<SyncDoc>): DocPair => ({ published: doc(DEV, fields), draft: doc(`drafts.${DEV}`, fields) })
+    const base = { driverStatus: 'published' as const, now: '2026-12-16T10:00:00.000Z', runId: 'run-1', adoptionWritesSent: true }
+    const copyDoc = (bag: DevelopmentRecord['copy'], fields: Partial<SyncDoc>) => ({
+      hubspotId: DEV_ID, objectTypeId: '0-970' as const, record: 'development' as const, label: '1658 N. Burling (TEST)', documentId: DEV, pair: pair(fields), bag,
+    })
+    const filled = { ...emptyDevelopmentCopy(), web_headline: HEADLINE, web_seo_title: 'Burling homes' }
+    const differs = planCopySync({ ...base, ledger: emptyCopyLedger(), docs: [copyDoc(filled, { headline: 'Old words', seoTitle: 'Old title' })] })
+    assert.deepEqual(differs.adoptions, [], 'filled HubSpot fields are never written by the mirror')
+    assert.deepEqual(differs.patches.map((patch) => patch.id), [DEV, `drafts.${DEV}`])
+    const adopt = planCopySync({ ...base, ledger: emptyCopyLedger(), docs: [copyDoc(emptyDevelopmentCopy(), { headline: 'Website words already live', seoTitle: 'Live title' })] })
+    assert.deepEqual(adopt.adoptions, [{ objectTypeId: '0-970', id: DEV_ID, properties: { web_headline: 'Website words already live', web_seo_title: 'Live title' } }])
+    assert.deepEqual(adopt.patches, [], 'adoption never patches Sanity')
+    assert.equal(adopt.ledger.entries[`${DEV}:headline`].source, 'adopted')
+    const tracked = planCopySync({ ...base, ledger: adopt.ledger, docs: [copyDoc(emptyDevelopmentCopy(), { headline: 'Website words already live', seoTitle: 'Live title' })] })
+    assert.deepEqual(tracked.adoptions, [], 'a tracked field cleared in HubSpot is not adopted again (and never clears the website)')
+    assert.deepEqual(tracked.patches, [])
+    const printOnly = planCopySync({ ...base, adoptionWritesSent: false, ledger: emptyCopyLedger(), docs: [copyDoc(emptyDevelopmentCopy(), { headline: 'Website words already live' })] })
+    assert.equal(printOnly.adoptions.length, 1)
+    assert.equal(printOnly.ledgerChanged, false, 'print mode: the adoption is not recorded as tracked')
+    for (const plan of [differs, adopt, tracked, printOnly]) {
+      for (const update of plan.adoptions) {
+        for (const property of Object.keys(update.properties)) {
+          assert.ok(isCopyProperty(property), `${property} is a Website Copy property`)
+          assert.equal(emptyDevelopmentCopy()[property as keyof DevelopmentRecord['copy']], null)
+        }
+      }
+    }
+  })
+
+  await check('copy run: a Published copy edit goes live (live doc + draft) and revalidates only the building and unit pages', async () => {
+    const h = await copyBuilding('published', { live: true })
+    h.hubspot.edit(devOf(h), (dev) => (dev.copy.web_headline = `  ${HEADLINE}  `))
+    const before = h.sanity.patchTransactions.length
+    const { report, writer } = await runOnce(h, SCAN, '2026-12-16T10:00:00Z', { sweep: 'off' })
+    assert.equal(report.ok, true, report.errors.join('; '))
+    assert.deepEqual(h.sanity.patchTransactions.slice(before).flat().map((patch) => [patch.id, patch.operations.set]), [
+      [DEV_DOC, { headline: HEADLINE }],
+      [`drafts.${DEV_DOC}`, { headline: HEADLINE }],
+    ])
+    assert.equal(h.sanity.get(DEV_DOC)?.headline, HEADLINE)
+    assert.deepEqual(h.revalidatedPaths.sort(), [DEV_PAGE, ...UNIT_PAGES].sort())
+    assert.equal(h.revalidations, 0, 'a copy change never revalidates the whole site')
+    assert.deepEqual(Object.keys(writesTo(writer, DEV_ID)[0]), ['last_synced_at'], 'no HubSpot copy write')
+    assert.equal(ledgerOf(h).entries[`${DEV_DOC}:headline`].source, 'hubspot')
+
+    const again = await runOnce(h, SCAN, '2026-12-16T10:02:00Z', { sweep: 'off' })
+    assert.equal(again.writer.requests.length, 0, 'no change: nothing written')
+    assert.equal(h.sanity.patchTransactions.length, before + 1, 'no change: no patch')
+    assert.equal(again.report.bundles[0].outcome, 'no-change')
+  })
+
+  await check('copy run: on Draft Ready, copy edits reach the drafts only', async () => {
+    const h = await copyBuilding('draft_ready', { live: true, liveFields: { headline: 'Live words' } })
+    h.hubspot.edit(unitOf(h, UNIT_A), (unit) => (unit.copy.web_description = 'Corner unit with two exposures.\n\nNew oak floors.'))
+    h.hubspot.edit(devOf(h), (dev) => (dev.copy.web_headline = HEADLINE))
+    const { report } = await runOnce(h, SCAN, '2026-12-16T10:00:00Z', { sweep: 'off' })
+    assert.equal(report.ok, true, report.errors.join('; '))
+    const ids = copyPatches(h).map(([id]) => id)
+    assert.ok(ids.includes(`drafts.${DEV_DOC}`) && ids.includes(`drafts.listing-hs-${UNIT_A}`))
+    assert.equal(ids.some((id) => !id.startsWith('drafts.')), false, 'no live doc is patched')
+    assert.equal(h.sanity.get(DEV_DOC)?.headline, 'Live words')
+    assert.equal(h.sanity.get(`drafts.listing-hs-${UNIT_A}`)?.description, 'Corner unit with two exposures.\n\nNew oak floors.')
+    assert.deepEqual(h.revalidatedPaths, [])
+  })
+
+  await check('copy run: clearing a tracked HubSpot field never clears live text, and is not adopted again', async () => {
+    const h = await copyBuilding('published', { live: true })
+    h.hubspot.edit(devOf(h), (dev) => (dev.copy.web_headline = HEADLINE))
+    await runOnce(h, SCAN, '2026-12-16T10:00:00Z', { sweep: 'off' })
+    h.hubspot.edit(devOf(h), (dev) => (dev.copy.web_headline = null))
+    const patches = h.sanity.patchTransactions.length
+    const { writer } = await runOnce(h, SCAN, '2026-12-16T10:05:00Z', { sweep: 'off' })
+    assert.equal(h.sanity.patchTransactions.length, patches)
+    assert.equal(h.sanity.get(DEV_DOC)?.headline, HEADLINE)
+    assert.equal(allProperties(writer).includes('web_headline'), false)
+  })
+
+  await check('copy run: invalid copy leaves the live text, adds the "Copy not applied" block and the flag; fixing it clears both', async () => {
+    const h = await copyBuilding('published', { live: true, liveFields: { seo: { _type: 'seo', title: 'Live title' } } })
+    h.hubspot.edit(devOf(h), (dev) => (dev.copy.web_seo_title = 'x'.repeat(71)))
+    const bad = await runOnce(h, SCAN, '2026-12-16T10:00:00Z', { sweep: 'off' })
+    assert.equal(bad.report.ok, true, bad.report.errors.join('; '))
+    assert.equal(devOf(h).sync.website_status, 'published', 'status stays Published')
+    assert.equal(devOf(h).sync.website_out_of_date, true)
+    assert.match(devOf(h).sync.ai_sync_notes ?? '', /^Copy not applied \(checked 2026-12-16 10:00 UTC\).*\n- 1658 N\. Burling \(TEST\): Website SEO Title/)
+    assert.match(devOf(h).sync.ai_sync_notes ?? '', /AI draft 2026-12-13/, 'the earlier notes stay below the block')
+    assert.deepEqual((h.sanity.get(DEV_DOC)?.seo as { title: string }).title, 'Live title')
+    assert.equal(copyPatches(h).some(([id]) => id === DEV_DOC), false)
+
+    h.hubspot.edit(devOf(h), (dev) => (dev.copy.web_seo_title = 'Burling homes'))
+    const fixed = await runOnce(h, SCAN, '2026-12-16T10:10:00Z', { sweep: 'off' })
+    assert.equal(fixed.report.ok, true, fixed.report.errors.join('; '))
+    assert.deepEqual((h.sanity.get(DEV_DOC)?.seo as { title: string }).title, 'Burling homes')
+    assert.equal(devOf(h).sync.website_out_of_date, false)
+    assert.equal(devOf(h).sync.ai_sync_notes, AI_NOTES)
+  })
+
+  await check('copy run: adoption writes website text into empty HubSpot fields once (write mode records it; print mode does not)', async () => {
+    const printed = await copyBuilding('published', { live: true, liveFields: { headline: 'Website words already live' } })
+    const print = await runOnce(printed, SCAN, '2026-12-16T10:00:00Z', { sweep: 'off' })
+    assert.equal(writesTo(print.writer, DEV_ID)[0].web_headline, 'Website words already live')
+    assert.equal(ledgerOf(printed).entries[`${DEV_DOC}:headline`], undefined, 'print mode: not tracked')
+
+    const h = await copyBuilding('published', { live: true, liveFields: { headline: 'Website words already live' } })
+    const first = await runOnce(h, SCAN, '2026-12-16T10:00:00Z', { sweep: 'off', writerMode: 'write' })
+    assert.equal(first.report.ok, true, first.report.errors.join('; '))
+    assert.deepEqual(writesTo(first.writer, DEV_ID), [{ web_headline: 'Website words already live' }])
+    assert.equal(ledgerOf(h).entries[`${DEV_DOC}:headline`].source, 'adopted')
+    assert.equal(devOf(h).copy.web_headline, 'Website words already live')
+    const second = await runOnce(h, SCAN, '2026-12-16T10:02:00Z', { sweep: 'off', writerMode: 'write' })
+    assert.equal(allProperties(second.writer).includes('web_headline'), false, 'adopted once')
+
+    const filled = await copyBuilding('published', { live: true, liveFields: { headline: 'Website words already live' } })
+    filled.hubspot.edit(devOf(filled), (dev) => (dev.copy.web_headline = HEADLINE))
+    const mirror = await runOnce(filled, SCAN, '2026-12-16T10:00:00Z', { sweep: 'off', writerMode: 'write' })
+    assert.equal(allProperties(mirror.writer).includes('web_headline'), false, 'HubSpot has text: no adoption, HubSpot wins')
+    assert.equal(filled.sanity.get(DEV_DOC)?.headline, HEADLINE)
+  })
+
+  await check('copy Generate: AI text is written only into a field still empty; a field typed mid-run is kept with a note', async () => {
+    const h = harness()
+    h.hubspot.add(developmentBundle(developmentRecord({ website_status: 'generate_ai_draft', notes: null }), [unitRecord(UNIT_A, '1N'), unitRecord(UNIT_B, '1S')]))
+    h.build.copy.set(DEV_ID, [headlineOutcome(HEADLINE, 'ai')])
+    const { report, writer } = await runOnce(h, RECORD, '2026-12-16T10:00:00Z', { writerMode: 'write' })
+    assert.equal(report.ok, true, report.errors.join('; '))
+    assert.equal(h.hubspot.readCopyCalls, 1, 'Generate re-reads the copy before writing fills')
+    assert.equal(writesTo(writer, DEV_ID)[0].web_headline, HEADLINE)
+    assert.equal(ledgerOf(h).entries[`${DEV_DOC}:headline`].source, 'ai')
+
+    const typed = harness()
+    typed.hubspot.add(developmentBundle(developmentRecord({ website_status: 'generate_ai_draft', notes: null }), [unitRecord(UNIT_A, '1N'), unitRecord(UNIT_B, '1S')]))
+    typed.build.copy.set(DEV_ID, [headlineOutcome(HEADLINE, 'ai')])
+    typed.hubspot.beforeReadCopy = () => typed.hubspot.edit(devOf(typed), (dev) => (dev.copy.web_headline = 'The agent typed this'))
+    const run = await runOnce(typed, RECORD, '2026-12-16T10:00:00Z', { writerMode: 'write' })
+    assert.equal(run.report.ok, true, run.report.errors.join('; '))
+    assert.equal(allProperties(run.writer).includes('web_headline'), false, 'the agent text is never overwritten')
+    assert.equal(devOf(typed).copy.web_headline, 'The agent typed this')
+    assert.match(writesTo(run.writer, DEV_ID)[0].ai_sync_notes ?? '', /Kept your edit of Website Headline/)
+    assert.equal(ledgerOf(typed).entries[`${DEV_DOC}:headline`], undefined, 'the unwritten AI text is not tracked')
+  })
+
+  await check('copy Generate: HubSpot text already present is recorded as hubspot; print mode tracks no AI text', async () => {
+    const h = harness()
+    h.hubspot.add(developmentBundle(developmentRecord({ website_status: 'generate_ai_draft', notes: null, copy: { web_headline: HEADLINE } }), [unitRecord(UNIT_A, '1N'), unitRecord(UNIT_B, '1S')]))
+    h.build.copy.set(DEV_ID, [headlineOutcome(HEADLINE, 'hubspot'), { key: 'seoTitle', property: 'web_seo_title', label: 'Website SEO Title', source: 'ai', text: 'Burling homes', hash: copyHash('Burling homes') }])
+    const { writer } = await runOnce(h, RECORD, '2026-12-16T10:00:00Z')
+    assert.equal(writesTo(writer, DEV_ID)[0].web_headline, undefined, 'filled HubSpot copy is never rewritten')
+    assert.equal(writesTo(writer, DEV_ID)[0].web_seo_title, 'Burling homes', 'printed')
+    assert.equal(ledgerOf(h).entries[`${DEV_DOC}:headline`].source, 'hubspot')
+    assert.equal(ledgerOf(h).entries[`${DEV_DOC}:seoTitle`], undefined, 'print mode: AI text is not tracked')
   })
 }
 

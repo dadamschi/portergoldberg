@@ -34,8 +34,11 @@ export async function POST(request: Request) {
   const target = parseTarget(await request.text())
   if ('error' in target) return NextResponse.json({ error: target.error }, { status: 400 })
   const report = await runSyncFromRoute(target, {
-    label: "revalidatePath('/', 'layout')",
+    label: 'revalidatePath',
     revalidateSite: () => revalidatePath('/', 'layout'),
+    revalidatePaths: (paths) => {
+      for (const path of paths) revalidatePath(path)
+    },
   })
   return NextResponse.json(report, { status: report.ok ? 200 : 500 })
 }

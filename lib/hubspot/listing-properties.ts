@@ -10,6 +10,7 @@
  *   hs_pipeline / hs_pipeline_stage stay with the agents' project tracking and are not used here.
  * - Create on both objects (identical names and options): SHARED_SYNC_PROPERTIES.
  * - Create on Projects only: BUILDING_PROPERTIES. Create on Listings only: UNIT_PROPERTIES.
+ * - Website Copy group (2026-12-16): DEVELOPMENT_COPY_PROPERTIES (Projects), LISTING_COPY_PROPERTIES (Listings).
  * - Not stored: total units and units available are computed from the associated Listings.
  * - Projects building_city (added 2026-12-13) is the Development's city.
  * - File properties (fieldType file, value = HubSpot file id(s)): Listings floor_plan (primary floor plan
@@ -190,8 +191,9 @@ export const SHARED_SYNC_PROPERTIES = {
     type: 'string',
     fieldType: 'textarea',
     description:
-      'Optional. Tell the AI what to change in the next draft (e.g. "Emphasize the roof deck and Lincoln Park ' +
-      'schools"), then set Website Status to "Generate AI Draft" again.',
+      'Optional. Guides the AI when Generate AI Draft fills empty Website Copy fields (e.g. "Emphasize the roof ' +
+      'deck and Lincoln Park schools") and can correct room sizes. The AI never replaces filled copy: for new AI ' +
+      'wording, clear that Website Copy field, then set Website Status to "Generate AI Draft".',
   },
   ai_sync_notes: {
     label: 'AI Sync Notes',
@@ -359,6 +361,72 @@ export const UNIT_PROPERTIES = {
 } as const satisfies Record<string, CustomPropertySpec>
 
 // ---------------------------------------------------------------------------------------------
+// Website Copy (user decision 2026-12-16): the copy shown on the website lives in HubSpot. The AI only fills
+// empty fields (Generate AI Draft); agents edit freely; the sync mirrors these into Sanity. Formats, limits and
+// the Sanity paths are in lib/ai/copy-fields.ts (the registry). A copy property missing from the portal throws.
+// ---------------------------------------------------------------------------------------------
+
+const COPY_HINT = 'Shown on the website. Edit freely: the AI never replaces text here. Leave empty to have Generate AI Draft write it.'
+
+/** Created on BOTH objects with identical names. */
+const SHARED_COPY_PROPERTIES = {
+  web_seo_title: {
+    label: 'Website SEO Title',
+    type: 'string',
+    fieldType: 'text',
+    description: `${COPY_HINT} The page title search engines show, up to 70 characters (60 or fewer is best).`,
+  },
+  web_seo_description: {
+    label: 'Website SEO Description',
+    type: 'string',
+    fieldType: 'textarea',
+    description: `${COPY_HINT} One sentence search engines show under the title, up to 200 characters (160 or fewer is best).`,
+  },
+} as const satisfies Record<string, CustomPropertySpec>
+
+/** Created on Projects (Developments) only. */
+export const DEVELOPMENT_COPY_PROPERTIES = {
+  web_headline: {
+    label: 'Website Headline',
+    type: 'string',
+    fieldType: 'text',
+    description: `${COPY_HINT} The headline at the top of the building page, 1 to 20 words (6 to 12 reads best).`,
+  },
+  web_building_description: {
+    label: 'Website Building Description',
+    type: 'string',
+    fieldType: 'textarea',
+    description: `${COPY_HINT} The building story shown on the building page and every unit page. Separate paragraphs with a blank line.`,
+  },
+  web_finishes: {
+    label: 'Website Finishes',
+    type: 'string',
+    fieldType: 'textarea',
+    description:
+      `${COPY_HINT} The finish lists. For each group, a heading line, then one "- item" line per finish; leave a blank ` +
+      'line between groups, e.g. "Kitchen", "- Quartz counters", "- Wolf range", blank line, "Primary Bath", "- Heated floors".',
+  },
+  ...SHARED_COPY_PROPERTIES,
+} as const satisfies Record<string, CustomPropertySpec>
+
+/** Created on Listings only (units and standalone homes). */
+export const LISTING_COPY_PROPERTIES = {
+  web_description: {
+    label: 'Website Description',
+    type: 'string',
+    fieldType: 'textarea',
+    description: `${COPY_HINT} The description on this listing's page. Separate paragraphs with a blank line.`,
+  },
+  ...SHARED_COPY_PROPERTIES,
+} as const satisfies Record<string, CustomPropertySpec>
+
+export type DevelopmentCopyProperties = PropertyValues<typeof DEVELOPMENT_COPY_PROPERTIES>
+export type ListingCopyProperties = PropertyValues<typeof LISTING_COPY_PROPERTIES>
+export type DevelopmentCopyProperty = keyof typeof DEVELOPMENT_COPY_PROPERTIES
+export type ListingCopyProperty = keyof typeof LISTING_COPY_PROPERTIES
+export type CopyProperty = DevelopmentCopyProperty | ListingCopyProperty
+
+// ---------------------------------------------------------------------------------------------
 // Built-in properties the pipeline reads (never created or modified by this pipeline)
 // ---------------------------------------------------------------------------------------------
 
@@ -443,6 +511,7 @@ export const PROPERTY_GROUPS = {
   websiteSync: { name: 'website_sync', label: 'Website Sync', displayOrder: 10 },
   developmentDetails: { name: 'development_details', label: 'Development Details', displayOrder: 11 },
   unitDetails: { name: 'unit_details', label: 'Unit Details', displayOrder: 12 },
+  websiteCopy: { name: 'website_copy', label: 'Website Copy', displayOrder: 13 },
 } as const satisfies Record<string, PropertyGroup>
 
 export type PropertySet = {
@@ -456,12 +525,14 @@ export function customPropertySetsFor(object: PipelineObject): PropertySet[] {
     return [
       { group: PROPERTY_GROUPS.websiteSync, specs: SHARED_SYNC_PROPERTIES },
       { group: PROPERTY_GROUPS.unitDetails, specs: UNIT_PROPERTIES },
+      { group: PROPERTY_GROUPS.websiteCopy, specs: LISTING_COPY_PROPERTIES },
     ]
   }
   if (object.objectTypeId === DEVELOPMENT_OBJECT.objectTypeId) {
     return [
       { group: PROPERTY_GROUPS.websiteSync, specs: SHARED_SYNC_PROPERTIES },
       { group: PROPERTY_GROUPS.developmentDetails, specs: BUILDING_PROPERTIES },
+      { group: PROPERTY_GROUPS.websiteCopy, specs: DEVELOPMENT_COPY_PROPERTIES },
     ]
   }
   const unknown: never = object

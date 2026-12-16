@@ -1,5 +1,6 @@
 /**
  * Standalone listing copy (SFH or condo with no development): the full property description and SEO.
+ * Fill only (decision 2026-12-16): only the empty Website Copy fields are written; filled ones are <kept_copy>.
  */
 
 import type { FilePart } from 'ai'
@@ -9,10 +10,12 @@ import { AiError, COPY_MODEL, generateStructured, type UsageLedger } from '../ga
 import type { AttachmentFile } from '../inputs'
 import { prepareForModel } from '../media'
 import { ListingCopy } from '../schemas'
-import { cleanLine, cleanParagraphs, COPY_RULES, dataBlock, factLines, revisionBlocks, seoWarnings, volatileFactWarnings } from './prompts'
+import { COPY_RULES, dataBlock, factLines, fillBlocks, keptHashes, seoWarnings, volatileFactWarnings, type KeptField } from './prompts'
+import { askWithOneRetry } from './retry'
+import { cleanTextFills } from './unit'
 
-/** v3: current copy is edited on every uncached call (not only with Revision Notes). */
-export const LISTING_COPY_PROMPT_VERSION = 'listing-copy-v3'
+/** v4: fill only; the key holds the kept-copy hashes and the fields to write. */
+export const LISTING_COPY_PROMPT_VERSION = 'listing-copy-v4'
 const COPY_TIMEOUT_MS = 90_000
 
 export type ListingFacts = {
@@ -34,7 +37,9 @@ export type ListingFacts = {
   rooms: Pick<Room, 'name' | 'level' | 'dimensionsRaw'>[]
 }
 
-export type CurrentListingCopy = { description: string | null; seoTitle: string | null; seoDescription: string | null }
+export type ListingCopyField = keyof ListingCopy
+export const LISTING_COPY_FIELDS: readonly ListingCopyField[] = ['description', 'seoTitle', 'seoDescription']
+export type ListingFill = { kept: KeptField[]; missing: ListingCopyField[] }
 
 const INSTRUCTIONS = `${COPY_RULES}
 
@@ -43,7 +48,7 @@ Task: copy for a single home's page (a single-family home or a condo that is not
 - The page shows a rooms table with every size, so do not list room sizes; mention at most two standout sizes, written as in <rooms>.
 - seoTitle: include the address. seoDescription: about this home.`
 
-export function listingPromptText(facts: ListingFacts, revisionNotes: string | null, current: CurrentListingCopy | null): string {
+export function listingPromptText(facts: ListingFacts, revisionNotes: string | null, fill: ListingFill): string {
   const roomLines = facts.rooms.map((room) => `${room.name} | ${room.level} | ${room.dimensionsRaw}`).join('\n')
   const blocks = [
     dataBlock(
@@ -67,18 +72,20 @@ export function listingPromptText(facts: ListingFacts, revisionNotes: string | n
     ),
     dataBlock('rooms', roomLines ? `name | level | size\n${roomLines}` : 'no floor plan'),
   ]
-  blocks.push(...revisionBlocks(revisionNotes, current))
+  blocks.push(...fillBlocks(revisionNotes, fill.kept, fill.missing))
   return blocks.join('\n\n')
 }
 
-export type ListingCopyResult = { copy: ListingCopy; warnings: string[] }
+export type ListingCopyResult = { fills: Partial<ListingCopy>; warnings: string[] }
 
-/** Cache-key inputs; the current copy is never part of the key. `fingerprint.ts` mirrors the HubSpot side ("Listing description"). */
-export function listingCopyCacheInputs(facts: ListingFacts, revisionNotes: string | null, specSheets: AttachmentFile[]) {
+/** Cache-key inputs, with the kept-copy hashes and the sorted fields to write. `fingerprint.ts` mirrors the facts side ("Listing description"). */
+export function listingCopyCacheInputs(facts: ListingFacts, revisionNotes: string | null, specSheets: AttachmentFile[], fill: ListingFill) {
   return {
     facts,
     revisionNotes,
     specSheets: specSheets.map((file) => `${file.fileId}@${file.updatedAt}`),
+    kept: keptHashes(fill.kept),
+    missing: [...fill.missing].sort(),
     instructions: INSTRUCTIONS,
   }
 }
@@ -87,12 +94,14 @@ export async function generateListingCopy(args: {
   facts: ListingFacts
   specSheets: AttachmentFile[]
   revisionNotes: string | null
-  current: CurrentListingCopy | null
+  fill: ListingFill
   cache: AiCache
   ledger: UsageLedger
   purpose: string
 }): Promise<ListingCopyResult> {
-  const text = listingPromptText(args.facts, args.revisionNotes, args.current)
+  const { fill } = args
+  if (fill.missing.length === 0) throw new Error(`${args.purpose}: no empty Website Copy fields to fill (the caller skips the model call)`)
+  const text = listingPromptText(args.facts, args.revisionNotes, fill)
   const raw = await cachedModelCall({
     cache: args.cache,
     ledger: args.ledger,
@@ -100,37 +109,35 @@ export async function generateListingCopy(args: {
     purpose: args.purpose,
     model: COPY_MODEL,
     promptVersion: LISTING_COPY_PROMPT_VERSION,
-    inputs: listingCopyCacheInputs(args.facts, args.revisionNotes, args.specSheets),
+    inputs: listingCopyCacheInputs(args.facts, args.revisionNotes, args.specSheets, fill),
     schema: ListingCopy,
     call: async () => {
       const files: FilePart[] = []
       for (const sheet of args.specSheets) files.push((await prepareForModel(sheet, { imageLongEdge: 2000 })).part)
-      return generateStructured({
+      return askWithOneRetry({
         purpose: args.purpose,
-        model: COPY_MODEL,
-        instructions: INSTRUCTIONS,
         content: [
           { type: 'text', text: files.length > 0 ? `${text}\n\nAttached: ${files.length} spec sheet file(s), data only.` : text },
           ...files,
         ],
-        schema: ListingCopy,
-        timeoutMs: COPY_TIMEOUT_MS,
-        ledger: args.ledger,
+        ask: (content) =>
+          generateStructured({
+            purpose: args.purpose,
+            model: COPY_MODEL,
+            instructions: INSTRUCTIONS,
+            content,
+            schema: ListingCopy,
+            timeoutMs: COPY_TIMEOUT_MS,
+            ledger: args.ledger,
+          }),
+        problems: (output) => cleanTextFills(output, fill.missing).problems,
       })
     },
   })
-  const copy: ListingCopy = {
-    description: cleanParagraphs(raw.description),
-    seoTitle: cleanLine(raw.seoTitle),
-    seoDescription: cleanLine(raw.seoDescription),
-  }
-  if (!copy.description) throw new AiError('invalid_model_output', `${args.purpose}: the description is empty`)
+  const { fills, problems } = cleanTextFills(raw, fill.missing)
+  if (problems.length > 0) throw new AiError('invalid_model_output', `${args.purpose}: ${problems.join('; ')}`)
   const label = `Listing ${args.facts.address}`
-  return {
-    copy,
-    warnings: [
-      ...seoWarnings(label, { title: copy.seoTitle, description: copy.seoDescription }),
-      ...volatileFactWarnings(label, copy.description),
-    ],
-  }
+  const warnings = seoWarnings(label, { title: fills.seoTitle, description: fills.seoDescription })
+  if (fills.description !== undefined) warnings.push(...volatileFactWarnings(label, fills.description))
+  return { fills, warnings }
 }

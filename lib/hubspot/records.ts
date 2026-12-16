@@ -7,11 +7,15 @@ import { HUBSPOT_CLIENT_ID } from '../constants'
 import { hubspotGet, hubspotSearch, type SearchFilter } from './http'
 import {
   BUILDING_PROPERTIES,
+  DEVELOPMENT_COPY_PROPERTIES,
+  LISTING_COPY_PROPERTIES,
   NATIVE_DEVELOPMENT_PROPERTIES,
   NATIVE_LISTING_PROPERTIES,
   SHARED_SYNC_PROPERTIES,
   UNIT_PROPERTIES,
   type BuildingProperties,
+  type DevelopmentCopyProperties,
+  type ListingCopyProperties,
   type NativeDevelopmentProperties,
   type NativeListingProperties,
   type PropertyValues,
@@ -57,6 +61,8 @@ export type ListingRecord = RecordBase & {
   native: NativeListingProperties
   sync: SharedSyncProperties
   unit: UnitProperties
+  /** Website Copy fields, raw as HubSpot returns them (lib/ai/copy-fields.ts normalizes and parses them). */
+  copy: ListingCopyProperties
 }
 
 export type DevelopmentRecord = RecordBase & {
@@ -65,6 +71,8 @@ export type DevelopmentRecord = RecordBase & {
   native: NativeDevelopmentProperties
   sync: SharedSyncProperties
   building: BuildingProperties
+  /** Website Copy fields, raw as HubSpot returns them (lib/ai/copy-fields.ts normalizes and parses them). */
+  copy: DevelopmentCopyProperties
 }
 
 export type PipelineRecord = ListingRecord | DevelopmentRecord
@@ -99,8 +107,8 @@ function specNames(...specMaps: Record<string, ReadSpec>[]): string[] {
   return specMaps.flatMap((specs) => Object.keys(specs))
 }
 
-const LISTING_PROPERTY_NAMES = specNames(NATIVE_LISTING_PROPERTIES, SHARED_SYNC_PROPERTIES, UNIT_PROPERTIES)
-const DEVELOPMENT_PROPERTY_NAMES = specNames(NATIVE_DEVELOPMENT_PROPERTIES, SHARED_SYNC_PROPERTIES, BUILDING_PROPERTIES)
+const LISTING_PROPERTY_NAMES = specNames(NATIVE_LISTING_PROPERTIES, SHARED_SYNC_PROPERTIES, UNIT_PROPERTIES, LISTING_COPY_PROPERTIES)
+const DEVELOPMENT_PROPERTY_NAMES = specNames(NATIVE_DEVELOPMENT_PROPERTIES, SHARED_SYNC_PROPERTIES, BUILDING_PROPERTIES, DEVELOPMENT_COPY_PROPERTIES)
 
 /** Every property name the pipeline reads for an object, in catalog order. */
 export function requestedPropertyNames(object: PipelineObject): string[] {
@@ -187,6 +195,29 @@ function parsePropertyValues<T extends Record<string, ReadSpec>>(
   return values as PropertyValues<T>
 }
 
+/**
+ * Website Copy properties are never optional: a missing definition would read as "empty" and Generate AI Draft
+ * would write AI copy over text the agents expect to see (user decision 2026-12-16). So a missing one throws.
+ */
+function parseRequiredPropertyValues<T extends Record<string, ReadSpec>>(
+  specs: T,
+  bag: Record<string, string | null>,
+  defined: ReadonlySet<string>,
+  objectLabel: string,
+  context: string
+): PropertyValues<T> {
+  const missing = Object.keys(specs).filter((name) => !defined.has(name))
+  if (missing.length > 0) {
+    throw new Error(
+      `${context}: the Website Copy propert${missing.length === 1 ? 'y' : 'ies'} ${missing.join(', ')} ` +
+        `${missing.length === 1 ? 'is' : 'are'} not defined on ${objectLabel} in HubSpot. Create the Website Copy group first ` +
+        '(npx tsx scripts/hubspot-listing-properties.ts prints the payloads; --apply needs the user\'s approval).'
+    )
+  }
+  const unused: string[] = []
+  return parsePropertyValues(specs, bag, defined, unused, context)
+}
+
 type RecordEnvelope = { id: string; createdAt: string; updatedAt: string; properties: Record<string, string | null> }
 
 function parseEnvelope(raw: unknown, context: string): RecordEnvelope {
@@ -215,6 +246,7 @@ function toListing(envelope: RecordEnvelope, defined: ReadonlySet<string>, conte
     native: parsePropertyValues(NATIVE_LISTING_PROPERTIES, envelope.properties, defined, missing, context),
     sync: parsePropertyValues(SHARED_SYNC_PROPERTIES, envelope.properties, defined, missing, context),
     unit: parsePropertyValues(UNIT_PROPERTIES, envelope.properties, defined, missing, context),
+    copy: parseRequiredPropertyValues(LISTING_COPY_PROPERTIES, envelope.properties, defined, LISTING_OBJECT.label, context),
     missingDefinitions: missing,
   }
 }
@@ -231,6 +263,7 @@ function toDevelopment(envelope: RecordEnvelope, defined: ReadonlySet<string>, c
     native: parsePropertyValues(NATIVE_DEVELOPMENT_PROPERTIES, envelope.properties, defined, missing, context),
     sync: parsePropertyValues(SHARED_SYNC_PROPERTIES, envelope.properties, defined, missing, context),
     building: parsePropertyValues(BUILDING_PROPERTIES, envelope.properties, defined, missing, context),
+    copy: parseRequiredPropertyValues(DEVELOPMENT_COPY_PROPERTIES, envelope.properties, defined, DEVELOPMENT_OBJECT.label, context),
     missingDefinitions: missing,
   }
 }
@@ -372,6 +405,48 @@ export async function searchDevelopmentsByWebsiteStatus(status: WebsiteStatus | 
   const query = typeof status === 'string' ? { statuses: [status] } : status
   const { envelopes, defined } = await searchEnvelopes(DEVELOPMENT_OBJECT, query)
   return envelopes.map((envelope) => toDevelopment(envelope, defined, `${DEVELOPMENT_OBJECT.label} ${envelope.id}`))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Website Copy re-read (Generate AI Draft reads the copy again right before it writes AI fills)
+// ---------------------------------------------------------------------------------------------
+
+export type CopyBagsById<T> = Map<string, T>
+
+/**
+ * Current Website Copy values of several records of one object, one CRM search per 100 ids
+ * (`hs_object_id IN [...]`, a read; lib/hubspot sends no other POSTs). Every id must come back.
+ */
+async function fetchCopyBags<T extends Record<string, ReadSpec>>(object: PipelineObject, specs: T, ids: readonly string[]): Promise<CopyBagsById<PropertyValues<T>>> {
+  const result: CopyBagsById<PropertyValues<T>> = new Map()
+  if (ids.length === 0) return result
+  for (const id of ids) if (!/^\d+$/.test(id)) throw new Error(`HubSpot record id must be numeric, got "${id}"`)
+  const defined = await getPropertyDefinitionNames(object)
+  const unique = [...new Set(ids)]
+  for (let start = 0; start < unique.length; start += SEARCH_PAGE_SIZE) {
+    const chunk = unique.slice(start, start + SEARCH_PAGE_SIZE)
+    const response = await hubspotSearch(
+      object.objectTypeId,
+      { filterGroups: [{ filters: [{ propertyName: 'hs_object_id', operator: 'IN', values: chunk }] }], properties: Object.keys(specs), limit: SEARCH_PAGE_SIZE },
+      { scopes: object.scopes }
+    )
+    const context = `re-read Website Copy of ${object.label}`
+    for (const [index, raw] of expectArray(response.results, `${context} results`).entries()) {
+      const envelope = parseEnvelope(raw, `${context} results[${index}]`)
+      result.set(envelope.id, parseRequiredPropertyValues(specs, envelope.properties, defined, object.label, `${object.label} ${envelope.id}`))
+    }
+  }
+  const missing = unique.filter((id) => !result.has(id))
+  if (missing.length > 0) throw new Error(`Re-reading Website Copy: HubSpot returned no ${object.label} for id(s) ${missing.join(', ')}`)
+  return result
+}
+
+export function fetchListingCopy(ids: readonly string[]): Promise<CopyBagsById<ListingCopyProperties>> {
+  return fetchCopyBags(LISTING_OBJECT, LISTING_COPY_PROPERTIES, ids)
+}
+
+export function fetchDevelopmentCopy(ids: readonly string[]): Promise<CopyBagsById<DevelopmentCopyProperties>> {
+  return fetchCopyBags(DEVELOPMENT_OBJECT, DEVELOPMENT_COPY_PROPERTIES, ids)
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -47,10 +47,12 @@ export const TRANSITION_PRIORITY: Record<Transition, number> = { unpublish: 0, p
  * Steps per keyed transition. The website_status flip is always last: until it lands the record stays in its
  * action status, so a crashed run is picked up again with the same key and repeats only the unfinished tail.
  * Generate's `baseline` stores the fingerprint of the exact build input (computed in `build`, kept in its output)
- * in `pipelineFingerprint.<id>`, the reference for the out-of-date check.
+ * in `pipelineFingerprint.<id>`, the reference for the out-of-date check. Its `hubspot-fields` also writes the AI
+ * (and adopted) text into the EMPTY Website Copy fields, after re-reading them; `copy-backup` records every field's
+ * text in `pipelineCopy.<id>`.
  */
 export const TRANSITION_STEPS = {
-  generate: ['build', 'baseline', 'hubspot-fields', 'hubspot-status'],
+  generate: ['build', 'baseline', 'hubspot-fields', 'copy-backup', 'hubspot-status'],
   publish: ['publish', 'revalidate', 'hubspot-fields', 'hubspot-status'],
   unpublish: ['unpublish', 'revalidate', 'hubspot-fields', 'hubspot-status'],
 } as const satisfies Record<Exclude<Transition, 'incremental'>, readonly string[]>
@@ -128,6 +130,13 @@ export type SyncDoc = {
   mlsNumber: string | null
   unitsAvailable: number | null
   parentDevelopment: SyncRef | null
+  /** Website Copy fields (the copy mirror compares them with HubSpot; copy-sync.ts). */
+  headline: string | null
+  architectureNarrative: string | null
+  finishPackages: { title: string; items: string[] | null }[] | null
+  seoTitle: string | null
+  seoDescription: string | null
+  description: string | null
 }
 
 export type DocPair = { draft: SyncDoc | null; published: SyncDoc | null }

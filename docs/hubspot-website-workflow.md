@@ -9,7 +9,7 @@ open Sanity Studio.
 ```mermaid
 flowchart LR
   A["Agent edits a HubSpot record<br/>and sets Website Status"] --> S["Website sync<br/>(Vercel, every 2 minutes)"]
-  S --> AI["AI reads the floor plans and photos<br/>and writes the copy"]
+  S --> AI["AI reads the floor plans and photos<br/>and fills empty Website Copy fields"]
   AI --> D["Draft pages in Sanity"]
   D --> H["HubSpot gets the status,<br/>AI Sync Notes and preview link"]
   H --> A
@@ -22,6 +22,8 @@ flowchart LR
 - HubSpot's "Project Pipeline" stages (Planning, Execution, Review…) are separate. The website ignores them.
 - HubSpot is the only place the sync reports back: **Website Status**, **AI Sync Notes** and **Website Out of
   Date**. There are no emails or chat messages.
+- The text on the page lives in HubSpot too, in the **Website Copy** fields (section 4). The AI only fills the
+  empty ones; whatever is in them is what the website shows.
 
 ## Which record drives the page
 
@@ -45,7 +47,7 @@ website.
 | Project Type | New Construction, Gut Rehab or Teardown. |
 | Target due date | Estimated delivery. |
 | Description | Your brief for the AI: what matters about the building. Facts only. The AI uses no facts from anywhere else. |
-| Shared Amenities, Finish Highlights | One per line. The finishes become the finish lists on the page. |
+| Shared Amenities, Finish Highlights | One per line. Generate AI Draft turns the finishes (and any spec sheets) into **Website Finishes** when that field is empty. |
 | **Brochure** | The building brochure or flipbook as a PDF. |
 | Photos | Attach the images to a **Note** on the Project. The AI writes alt text and a short caption for each one. |
 | Spec sheets | Attach them to a Note as a PDF with "spec" or "specifications" as a word in the file name, e.g. `finishes-spec-sheet.pdf`. The AI reads them for finishes; they are never posted. |
@@ -82,7 +84,7 @@ stateDiagram-v2
   DraftReady --> GenerateAIDraft: agent (after changes)
   DraftReady --> PublishToWebsite: agent
   PublishToWebsite --> Published: sync
-  Published --> GenerateAIDraft: agent (to update the copy)
+  Published --> GenerateAIDraft: agent (after fact changes)
   Published --> Unpublish: agent
   Unpublish --> InternalOnly: sync
   GenerateAIDraft --> SyncError: sync (problem)
@@ -101,9 +103,9 @@ stateDiagram-v2
 |---|---|---|
 | Internal Only (or empty) | Agent | Nothing. The record stays off the website. |
 | **Generate AI Draft** | Agent | The next run reads the record, its units, floor plans and photos, and writes draft pages. Live pages are not touched. |
-| Draft Ready | Sync | The drafts are ready. **Website Preview Link** opens the draft page. **AI Sync Notes** lists what the AI read and any warnings. Later runs keep price, listing status and MLS number up to date and check the drafts against HubSpot (see Website Out of Date below). |
+| Draft Ready | Sync | The drafts are ready. **Website Preview Link** opens the draft page. **AI Sync Notes** lists what the AI read and any warnings. Later runs keep price, listing status, MLS number and the Website Copy up to date on the drafts and check them against HubSpot (see Website Out of Date below). |
 | **Publish to Website** | Agent | The next run makes the drafts live. **Live Website Link** gets the page address. |
-| Published | Sync | The pages are live. Later runs keep price, listing status and MLS number up to date (see section 4) and check the pages against HubSpot. |
+| Published | Sync | The pages are live. Later runs keep price, listing status, MLS number and the Website Copy up to date (see section 5) and check the pages against HubSpot. |
 | **Unpublish** | Agent | The next run takes the pages down. The building goes to Internal Only and its units to Draft Ready. The drafts are kept, so the building can be published again later. |
 | Sync Error | Sync | Something needs fixing. AI Sync Notes says what and where. |
 
@@ -118,21 +120,20 @@ stateDiagram-v2
 | Problem in the draft | Fix it here |
 |---|---|
 | A wrong fact (price, beds, baths, sq ft, address, amenity) | Correct the **HubSpot field**, then Generate AI Draft. HubSpot's numbers always win. |
-| Wording, tone or emphasis | **Revision Notes**, e.g. "Emphasize the roof deck and Lincoln Park schools", then Generate AI Draft. Revision Notes can change the wording but cannot add facts. |
+| Wording, tone or emphasis | Edit the **Website Copy** field itself (section 4). The next run puts it on the draft (and the live page, if published). |
+| You want new AI wording for a field | **Clear** that Website Copy field, add **Revision Notes** if you like (e.g. "Emphasize the roof deck and Lincoln Park schools"), then Generate AI Draft. Revision Notes can change the wording but cannot add facts. |
 | Wrong room sizes | **Revision Notes**, e.g. "Kitchen is 12' x 14'", then Generate AI Draft. |
 | Missing or wrong rooms | Upload a clearer **Floor Plan** image. If that doesn't help, fill in **Rooms Override** (below). Then Generate AI Draft. |
 | A HubSpot vs floor plan warning | Decide which one is right and correct it (HubSpot field or floor plan), then Generate AI Draft. |
 
-**Generating again keeps the approved wording.** Only the parts whose inputs changed go back to the AI, and
-the AI edits the current text instead of starting over: it changes only what the new data or Revision Notes
-call for. A change to one unit rewrites that unit's description, and the building description only when the
-building's bedroom, bath or size range moves. Generate AI Draft with nothing changed gives the same draft,
-with no AI calls. For completely new copy, write "Rewrite from scratch" in Revision Notes ("start over",
-"start fresh", "fresh rewrite" and "completely new" also work).
+**Generating again never replaces Website Copy.** The AI writes only into Website Copy fields that are empty,
+whether a person or the AI wrote the text in the others. To get new AI wording for a field, clear it first:
+Revision Notes then guide the new text. Revision Notes that ask for a rewrite ("rewrite from scratch", "start
+over"…) while every field is filled change nothing, and AI Sync Notes says "clear the field to get new AI copy".
+Generate AI Draft with nothing changed and nothing cleared makes no AI calls.
 
-The AI also writes the building headline and the photo captions. If a headline or caption comes back too long
-or too short, the sync asks the AI again once automatically. It only reports a Sync Error if the second answer
-is also wrong.
+The AI also writes the photo captions. If a headline or caption comes back too long or too short, the sync asks
+the AI again once automatically. It only reports a Sync Error if the second answer is also wrong.
 
 ### Website Out of Date
 
@@ -146,20 +147,25 @@ drives the page (the Project, or the standalone Listing):
   ```
   Website out of date (checked 2026-12-13 21:40 UTC):
   - Bedrooms (#2): 2 → 3
-  Generate AI Draft will redo: Unit #2 description.
+  Copy that may mention the old facts (not rewritten automatically): Unit #2 Website Copy. Edit it here, or clear it and Generate AI Draft for new AI copy.
   ```
 
-  When only page facts changed (e.g. Monthly HOA), the last line says "No AI rewrite is needed: Generate AI
-  Draft only updates the page facts."
+  When a floor plan or photo changed, a line "Generate AI Draft will redo: …" names what the AI will read
+  again. When only page facts changed (e.g. Monthly HOA), the last line says "No AI rewrite is needed:
+  Generate AI Draft only updates the page facts."
 
-To bring the draft up to date, set **Generate AI Draft**, review, then publish. That unchecks Website Out of
-Date and replaces the notes. If you undo the change instead, the next runs uncheck it and remove the block.
+Website Copy is never rewritten by itself: check the fields the block names, and either edit them or clear
+them before Generate AI Draft. Then set **Generate AI Draft**, review, and publish. That unchecks Website Out
+of Date and replaces the notes. If you undo the change instead, the next runs uncheck it and remove the block.
 Publishing does not uncheck it: it makes the drafts live as they are.
 
 - Field changes show up within a few minutes. New photos or other attachments added as a Note are found by the
   hourly check, so allow up to an hour.
-- Price, Website Listing Status and MLS Number never set the flag: the sync copies them by itself (section 4).
+- Price, Website Listing Status, MLS Number and Website Copy edits never set the flag: the sync copies them by
+  itself (sections 4 and 5).
 - The check never changes Website Status and never runs the AI.
+- Website Copy that breaks its format or length also checks Website Out of Date, with a "Copy not applied"
+  block (section 4).
 - Records drafted before this check existed start being checked from their current state: changes made before
   that are not listed. Generate AI Draft once to be sure.
 
@@ -177,23 +183,68 @@ Level must be one of Lower Level, Main Level, 2nd Floor, 3rd Floor or Roof Deck.
 these rooms replace what the AI read from the floor plan. If any line is wrong, the record shows Sync Error and
 AI Sync Notes names the line. Clear the field to go back to the floor plan reading.
 
-## 4. After publishing
+## 4. Website Copy fields
+
+The **Website Copy** group on the Project and on each Listing holds the text the website shows. These fields
+are the source of truth: the sync copies them to the website, never the other way round (one exception below).
+
+| Field | Record | Limits |
+|---|---|---|
+| Website Headline | Project | 1 to 20 words (6 to 12 reads best). The heading at the top of the building page. |
+| Website Building Description | Project | Up to 6,000 characters. A blank line between paragraphs. Shown on the building page and every unit page. |
+| Website Finishes | Project | Up to 6,000 characters, in the format below. |
+| Website Description | Listing | Up to 4,000 characters. A blank line between paragraphs. |
+| Website SEO Title | Both | Up to 70 characters (60 or fewer is best). |
+| Website SEO Description | Both | Up to 200 characters (160 or fewer is best). |
+
+Website Finishes: a heading line, then one `- item` line per finish, and a blank line between groups:
+
+```
+Kitchen
+- Quartz counters
+- Wolf range
+
+Primary bath
+- Heated floors
+```
+
+- **Empty fields are filled by Generate AI Draft.** Filled fields are never replaced by the AI. To get new AI
+  wording, clear the field, add Revision Notes if you like, and set Generate AI Draft.
+- **Edits on a Published record go live on the next run** (within a few minutes), on the live page and on any
+  draft. On a Draft Ready record, edits go to the draft only; the live page changes when you publish.
+- **Clearing a field never removes text from the website.** The page keeps its current text until the field
+  has new text (from you, or from Generate AI Draft).
+- **Text that breaks the format or a limit is not applied.** The website keeps its current text, Website Out of
+  Date is checked, and AI Sync Notes gets a block on top, e.g. `Copy not applied (checked …): fix these in
+  HubSpot; the website keeps its current text.` with the field and line to fix. Once fixed, the next run applies
+  it and removes the block.
+- **Typing while a draft is being made is safe.** Generate AI Draft reads the fields again right before it
+  writes; text you typed in the meantime is kept, and AI Sync Notes says so.
+- **The one exception (first run only):** for pages made before these fields existed, when a field is empty and
+  the website already has text, the sync copies the website text into the field once. After that, the field
+  is yours.
+- The sync keeps the last 10 versions of each field in a private backup, so text can be restored by a
+  developer.
+- Photo captions and alt text are still written by the AI only; they have no HubSpot fields yet.
+
+## 5. After publishing
 
 The next runs copy these changes to the live pages (and to the drafts) on their own:
 
+- The Website Copy fields (section 4).
 - Price, Website Listing Status and MLS Number on units and standalone listings.
 - The building's "units available" count.
 - A unit set to Internal Only, Packaging & Prep or Off-Market is taken off the website.
 
-Anything else needs a new draft: beds, baths, square footage, photos, floor plan, description, amenities or
-wording. **Website Out of Date** tells you when that is the case. Set **Generate AI Draft**, review the
+Anything else needs a new draft: beds, baths, square footage, photos, floor plan, description (the AI brief) or
+amenities. **Website Out of Date** tells you when that is the case. Set **Generate AI Draft**, review the
 preview, then set **Publish to Website**. The live page keeps showing the current version until you publish
 again.
 
 While a live building or listing is back in Draft Ready for a new draft, these automatic updates carry on:
 they reach both the live page and the new draft.
 
-## 5. Sync Error
+## 6. Sync Error
 
 1. Read **AI Sync Notes**. It lists each problem, e.g. "Development 123: Building City is empty." or
    "Unit Listing 456 (2F): Website Listing Status is empty."
@@ -226,6 +277,9 @@ npx tsx scripts/pipeline/sync.ts --record <id> --object 0-970 --dataset staging 
 
 # Full scan with the hourly out-of-date sweep forced now (every Draft Ready / Published driver)
 npx tsx scripts/pipeline/sync.ts --scan --dataset staging --hubspot print --sweep
+
+# Website Copy backup for one driver (read-only; --restore prints the HubSpot write, --apply needs approval)
+npx tsx scripts/pipeline/copy-history.ts --record <id> --object 0-970 --dataset staging
 
 # Checks (no network)
 npx tsx scripts/pipeline/check-pure.ts

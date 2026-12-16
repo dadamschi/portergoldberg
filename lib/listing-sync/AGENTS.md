@@ -6,7 +6,8 @@
   Logic lives here; `app/api/cron/sync-hubspot-listings/route.ts` and `app/api/listing-sync/run/route.ts` stay thin.
 - Upstream: `lib/hubspot/*` (reads), `lib/ai/property-builder.ts` (`buildDrafts`), `lib/ai/fingerprint.ts`
   (`fingerprintBundle`, `compareFingerprints`: A4 owns them; injected as `RunDeps.fingerprints`).
-  Downstream: Sanity `development`/`listing` docs, HubSpot write-back, `revalidatePath('/', 'layout')`.
+  Downstream: Sanity `development`/`listing` docs, HubSpot write-back, `revalidatePath('/', 'layout')` (publish,
+  unpublish, structured changes) or per-page `revalidatePath` (Website Copy changes only).
 - HubSpot is the only notification surface (user decision): `website_status` (Draft Ready / Published /
   Sync Error), `ai_sync_notes` and `website_out_of_date`. Add no other channel (chat, email, GitHub issues);
   failed runs end non-2xx.
@@ -20,10 +21,27 @@
   is never overwritten. Packaging & Prep / Off-Market units are never published.
 - AI writes drafts only (`lib/ai`), and only on Generate AI Draft: nothing else ever calls the AI. This module
   publishes/unpublishes with Sanity Actions (one transaction per bundle, development before units; unpublish
-  units before the development) and otherwise patches only structured fields: `price`, `statusType`,
-  `mlsNumber` (listing), `unitsAvailable` (development).
-- Incremental sync (driver Draft Ready or Published): structured fields go onto every existing doc (drafts, and
-  live docs when published), units excluded in HubSpot come off any live page, and the out-of-date check runs.
+  units before the development) and otherwise patches only structured fields (`price`, `statusType`,
+  `mlsNumber` (listing), `unitsAvailable` (development)) and the Website Copy fields (`copy-sync.ts`,
+  `INCREMENTAL_COPY_FIELDS`). Published docs get structured-field patches and a verbatim mirror of the HubSpot Website Copy fields, only while the driver is Published. AI output never reaches a published doc except through Publish to Website.
+- Website Copy (user decision 2026-12-16; registry `lib/ai/copy-fields.ts`, mirror `copy-sync.ts`):
+  - The HubSpot Website Copy properties are the source of truth. The incremental `copy` step mirrors valid,
+    normalized HubSpot text into Sanity: live doc + draft while the driver is Published, the draft only while
+    Draft Ready. Value diff after normalization: no change, no write. An empty HubSpot field never clears
+    Sanity text. Revalidates only the pages that show changed live copy (building copy: building + every unit).
+  - Invalid copy (format, limits) is skipped; the live text stays, and the driver's notes get a "Copy not
+    applied" block at the top (it sets `website_out_of_date`). Status is unchanged.
+  - Adoption (one time): HubSpot empty, no `pipelineCopy` entry, valid website text (live doc for a Published
+    driver) → written into the empty HubSpot field, recorded `adopted` only in write mode. It is the only
+    HubSpot copy write outside Generate.
+  - Generate writes AI/adopted text only into fields still empty: `hubspot-fields` re-reads the copy
+    (`source.readCopy`) right before the write; text typed meanwhile is kept and noted. `copy-backup` records
+    `hubspot` sources, plus `ai`/`adopted` only when written in write mode.
+  - `pipelineCopy.<driverDocId>` (private): per doc and field the last hash and source, and the last 10 values
+    (`scripts/pipeline/copy-history.ts`, print-only unless `--apply --allow-records`).
+- Incremental sync (driver Draft Ready or Published), steps `incremental → copy → out-of-date`: structured
+  fields go onto every existing doc (drafts, and live docs when published), units excluded in HubSpot come off
+  any live page, the Website Copy is mirrored, and the out-of-date check runs.
   Problems on a live doc → Sync Error; on a draft-only doc → logged, left for Publish. Value diff: no change,
   no write. Revalidate only when a live doc changed. `last_synced_at` only for records whose live page changed.
 - Publish refuses a slug used by another top-level `development`/`listing` (units: within their parent).
@@ -33,13 +51,15 @@
   a rerun repeats only unfinished steps; the website_status flip is always the last step. Per-record lock
   `pipelineLock.<id>` (409 → skip; stale → takeover by `ifRevisionId`). Private dotted ids only.
 - Website Out of Date (user decision 2026-12-13; `out-of-date.ts`, block text in `payloads.ts`):
-  - Generate steps `build → baseline → hubspot-fields → hubspot-status`. `build` computes
+  - Generate steps `build → baseline → hubspot-fields → copy-backup → hubspot-status`. `build` computes
     `fingerprintBundle(input)` of the exact input it hands `buildDrafts` (before the AI) and keeps it in its step
     output; `baseline` stores it in `pipelineFingerprint.<driverDocId>` (fingerprint JSON, input time, Generate
     key). `hubspot-fields` writes `website_out_of_date: false` on the driver; the new notes drop the block.
   - The check (Draft Ready / Published drivers): `source.loadInput` (metadata only) → fingerprint →
     `compareFingerprints(stored, current)`. Changes → driver flag `true` + block on top of `ai_sync_notes`
-    (rest kept, 4,000 characters); reverted → flag `false`, block removed; the same block body already there →
+    (rest kept, 4,000 characters); the block lists Website Copy that may mention old facts (never rewritten:
+    `copyMayBeStale`) apart from what Generate redoes (`aiRedo`); reverted → flag `false`, block removed; the
+    same block body already there →
     no write. No baseline or incomparable (other version, or compare says so) → the current fingerprint is
     adopted without flagging; a flag already set then stays until Generate (`flagCarried`). The flag lives on
     the driver only; the check never calls the AI, never changes Website Status, and a failure is logged and
@@ -64,15 +84,17 @@
 
 ## Key Files & Entry Points
 - `run.ts`: `runListingSync(options, deps)` → `RunReport` (scan or one record; sweep, out-of-date results).
+- `copy-sync.ts` (pure): `planCopySync` (mirror, adoption, problems), the `pipelineCopy` ledger helpers.
 - `transitions.ts` (pure): transitions, steps, keys, value-diff, publish/unpublish/incremental plans, checks,
   slug conflicts. `payloads.ts` (pure): HubSpot property payloads per transition, notes, the out-of-date block
   and `planOutOfDateWrite`. `out-of-date.ts` (pure): baseline docs, check decision, sweep cadence.
-- `state.ts`: locks, `pipelineState`, scan watermark, `pipelineFingerprint.<id>`, sweep state.
+- `state.ts`: locks, `pipelineState`, scan watermark, `pipelineFingerprint.<id>`, sweep state,
+  `pipelineCopy.<id>` (`readCopyLedger`, `writeCopyLedger`).
   `sanity.ts`: `SyncClient` (the part of `SanityClient` used), doc reads + action/mutation commits.
 - `source.ts`: `HubSpotSource` (live HubSpot; the CLI adds a fixture source). `hubspot-writer.ts`: batch update,
   207 → throw with failed ids. `revalidate.ts`, `route-runner.ts`, `config.ts`, `auth.ts`.
 - CLI (force-add): `scripts/pipeline/sync.ts` (`--sweep`, `--no-sweep`, `--sweep-batch`; counts HubSpot
-  requests); checks `scripts/pipeline/check-sync.ts` with the in-memory `scripts/pipeline/sync-test-harness.ts`.
+  requests); `scripts/pipeline/copy-history.ts` (Website Copy backup); checks `scripts/pipeline/check-sync.ts` with the in-memory `scripts/pipeline/sync-test-harness.ts`.
 
 ## Verification Checklist
 ```bash

@@ -33,7 +33,9 @@ const SYNC_DOC_PROJECTION = `{
   _id, _type, _rev, hubspotId,
   "slug": slug.current,
   name, address, unitNumber, statusType, listingType, price, mlsNumber, unitsAvailable,
-  parentDevelopment
+  parentDevelopment,
+  headline, architectureNarrative, "finishPackages": finishPackages[]{title, items},
+  "seoTitle": seo.title, "seoDescription": seo.description, description
 }`
 
 function publishedIdOf(id: string): string {

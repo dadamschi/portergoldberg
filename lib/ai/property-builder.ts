@@ -4,13 +4,16 @@
  *   const input = await loadHubSpotInput({ objectType: '0-970', recordId })   // or a fixture
  *   const result = await buildDrafts(input, { dataset: 'staging', dryRun: false })
  *
- * Order: input checks (all problems thrown together) → Sanity reads (ids, slugs) → floor plans → copy →
- * alt text → asset uploads (only after every model call succeeded) → one draft transaction → notes.
+ * Order: input checks (all problems thrown together) → Sanity reads (ids, slugs) → Website Copy plan → floor
+ * plans → copy → alt text → asset uploads (only after every model call succeeded) → one draft transaction → notes.
+ *
+ * Website Copy (decision 2026-12-16): the HubSpot Website Copy fields are the source of truth. Filled fields are
+ * used as is; only EMPTY fields are written by the AI (or, once, copied from the website: `adopted`). The outcome
+ * lists every field's text and source; the sync writes the AI/adopted text into the empty HubSpot fields.
  * No Next.js-only APIs: the CLI and the sync route both call this.
  */
 
 import type { Action, SanityClient } from '@sanity/client'
-import { createHash } from 'node:crypto'
 import type { DevelopmentBundle, StandaloneBundle } from '../hubspot/bundle'
 import { computeDevelopmentUnitCounts } from '../hubspot/bundle'
 import { isHalcyonCompany } from '../hubspot/companies'
@@ -28,9 +31,26 @@ import {
 import { createSanityAiCache, sha256Short, type AiCache } from './cache'
 import { checkFloorplanConsistency } from './consistency'
 import { generatePhotoText, type PhotoText } from './copy/alt-text'
-import { generateDevelopmentCopy, type DevelopmentFacts } from './copy/development'
+import {
+  asksForRewrite,
+  CLEAR_THE_FIELD_WARNING,
+  copyHash,
+  copySlotsLine,
+  formatCopyValue,
+  planCopySlots,
+  sanityCopyFields,
+  type CopyBag,
+  type CopyFieldKey,
+  type CopyRecordKind,
+  type CopySlot,
+  type CopySource,
+  type CopyValue,
+} from './copy-fields'
+import { DEVELOPMENT_COPY_FIELDS, DEVELOPMENT_COPY_KEYS, generateDevelopmentCopy, type DevelopmentCopyField, type DevelopmentFacts } from './copy/development'
 import { generateListingCopy, type ListingFacts } from './copy/listing'
-import { generateUnitCopy, type DevelopmentContext } from './copy/unit'
+import type { KeptField } from './copy/prompts'
+import { generateUnitCopy, type DevelopmentContext, type UnitCopyField } from './copy/unit'
+import type { CopyProperty } from '../hubspot/listing-properties'
 import { unitMixOf } from './copy/unit-mix'
 import {
   assertRevisionsUnchanged,
@@ -104,6 +124,23 @@ export type BuildOptions = {
   log?: (line: string) => void
   /** Timestamp for the notes; defaults to the current time. */
   now?: Date
+  /**
+   * `pipelineCopy` entry keys (`copyEntryKey(documentId, field)`) of this driver: fields the pipeline has tracked
+   * before. An empty HubSpot field without an entry adopts the website text instead of asking the AI.
+   */
+  copyEntries: ReadonlySet<string>
+}
+
+/** One Website Copy field's final text for a document: what the draft shows and what HubSpot should hold. */
+export type CopyOutcome = {
+  key: CopyFieldKey
+  property: CopyProperty
+  label: string
+  /** `hubspot`: already in HubSpot (no write). `ai` / `adopted`: to be written into the empty HubSpot field. */
+  source: CopySource
+  /** Normalized HubSpot text. */
+  text: string
+  hash: string
 }
 
 export type DocumentOutcome = {
@@ -127,6 +164,8 @@ export type DocumentOutcome = {
   revisionNotesSha: string | null
   /** Fields left untouched because a dry run skipped their upload. */
   pendingFields: string[]
+  /** Website Copy fields with a value, in registry order. */
+  copy: CopyOutcome[]
 }
 
 export type BuildResult = {
@@ -155,6 +194,7 @@ type Ctx = {
   dryRun: boolean
   dataset: string
   now: Date
+  copyEntries: ReadonlySet<string>
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -182,9 +222,6 @@ function tryMap<T>(problems: string[], where: string, fn: () => T): T | undefine
   }
 }
 
-function shortKey(seed: string): string {
-  return createHash('sha256').update(seed).digest('hex').slice(0, 12)
-}
 
 type ListingValues = {
   price: string | undefined
@@ -220,8 +257,102 @@ function mapListingValues(listing: ListingRecord, where: string, problems: strin
   }
 }
 
-function seoValue(title: string, description: string): FieldValue {
-  return { _type: 'seo', title, description }
+// ---------------------------------------------------------------------------------------------
+// Website Copy (fill only)
+// ---------------------------------------------------------------------------------------------
+
+type PlannedCopy = {
+  record: CopyRecordKind
+  slots: CopySlot[]
+  /** Final values (kept + filled); a field without a value is left alone in the draft. */
+  values: Partial<Record<CopyFieldKey, CopyValue>>
+  sources: Partial<Record<CopyFieldKey, CopySource>>
+  filled: Set<CopyFieldKey>
+}
+
+function planCopy(
+  ctx: Ctx,
+  problems: string[],
+  args: { record: CopyRecordKind; where: string; bag: CopyBag; documentId: string; pair: ExistingPair; canFill: (key: CopyFieldKey) => string | null }
+): PlannedCopy {
+  const plan = planCopySlots({
+    record: args.record,
+    where: args.where,
+    bag: args.bag,
+    documentId: args.documentId,
+    current: currentDoc(args.pair),
+    trackedEntries: ctx.copyEntries,
+    canFill: args.canFill,
+  })
+  problems.push(...plan.problems)
+  const values: PlannedCopy['values'] = {}
+  const sources: PlannedCopy['sources'] = {}
+  for (const slot of plan.slots) {
+    if (slot.state !== 'kept') continue
+    values[slot.def.key] = slot.value
+    sources[slot.def.key] = slot.source
+  }
+  return { record: args.record, slots: plan.slots, values, sources, filled: new Set() }
+}
+
+function developmentFieldOf(key: CopyFieldKey): DevelopmentCopyField {
+  const field = DEVELOPMENT_COPY_FIELDS.find((candidate) => DEVELOPMENT_COPY_KEYS[candidate] === key)
+  if (!field) throw new Error(`Website Copy field ${key} is not a development field`)
+  return field
+}
+
+/** Unit and standalone listing copy use the registry keys as model field names. */
+function textFieldOf(key: CopyFieldKey): UnitCopyField {
+  if (key === 'description' || key === 'seoTitle' || key === 'seoDescription') return key
+  throw new Error(`Website Copy field ${key} is not a listing field`)
+}
+
+function applyTextFills(plan: PlannedCopy, fills: Partial<Record<UnitCopyField, string>>): void {
+  for (const field of ['description', 'seoTitle', 'seoDescription'] as const) {
+    const text = fills[field]
+    if (text !== undefined) fillValue(plan, field, { kind: 'text', text })
+  }
+}
+
+function missingOf(plan: PlannedCopy): CopyFieldKey[] {
+  return plan.slots.filter((slot) => slot.state === 'missing').map((slot) => slot.def.key)
+}
+
+/** Kept fields as read-only prompt context, named as the model's fields. */
+function keptOf<F extends string>(plan: PlannedCopy, nameOf: (key: CopyFieldKey) => F): KeptField[] {
+  return plan.slots.flatMap((slot) => (slot.state === 'kept' ? [{ name: nameOf(slot.def.key), text: formatCopyValue(slot.def, slot.value) }] : []))
+}
+
+function fillValue(plan: PlannedCopy, key: CopyFieldKey, value: CopyValue): void {
+  if (!missingOf(plan).includes(key)) throw new Error(`AI fill for ${key}, which is not an empty Website Copy field`)
+  plan.values[key] = value
+  plan.sources[key] = 'ai'
+  plan.filled.add(key)
+}
+
+function copyOutcomes(plan: PlannedCopy): CopyOutcome[] {
+  return plan.slots.flatMap((slot): CopyOutcome[] => {
+    const value = plan.values[slot.def.key]
+    const source = plan.sources[slot.def.key]
+    if (value === undefined || source === undefined) return []
+    const text = formatCopyValue(slot.def, value)
+    return [{ key: slot.def.key, property: slot.def.property, label: slot.def.label, source, text, hash: copyHash(text) }]
+  })
+}
+
+/** Notes warnings: soft limits on kept text, skipped fields, and Revision Notes that ask for a rewrite. */
+function copyWarnings(plan: PlannedCopy, revisionNotes: string | null): string[] {
+  const warnings: string[] = []
+  for (const slot of plan.slots) {
+    if (slot.state === 'kept') warnings.push(...slot.warnings)
+    if (slot.state === 'skipped') warnings.push(`${slot.def.label} is empty: ${slot.reason}.`)
+  }
+  const kept = plan.slots.some((slot) => slot.state === 'kept')
+  if (asksForRewrite(revisionNotes) && kept) warnings.push(CLEAR_THE_FIELD_WARNING)
+  else if (revisionNotes && missingOf(plan).length === 0) {
+    warnings.push('Revision Notes changed no copy: every Website Copy field is filled. Clear a field to have the AI write it again.')
+  }
+  return warnings
 }
 
 function orUnset<T extends FieldValue>(value: T | null | undefined): T | undefined {
@@ -566,6 +697,38 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     unitSlugs.set(unit.documentId, slug)
   }
 
+  // Website Copy plan (before any model call): HubSpot copy that does not parse stops the run here.
+  const copyProblems: string[] = []
+  const hasFinishData = Boolean(development.building.finish_highlights?.trim()) || developmentAssets.specSheets.length > 0
+  const developmentPlan = planCopy(ctx, copyProblems, {
+    record: 'development',
+    where: `Project ${development.id}`,
+    bag: development.copy,
+    documentId: developmentId,
+    pair: pairOf(developmentId),
+    canFill: (key) => (key === 'finishes' && !hasFinishData ? 'HubSpot has no Finish Highlights or spec sheets to write it from' : null),
+  })
+  const unitPlans = new Map<string, PlannedCopy>()
+  for (const unit of units) {
+    unitPlans.set(
+      unit.record.id,
+      planCopy(ctx, copyProblems, {
+        record: 'listing',
+        where: `Unit Listing ${unit.record.id} (${unit.unitNumber || 'no unit number'})`,
+        bag: unit.record.copy,
+        documentId: unit.documentId,
+        pair: pairOf(unit.documentId),
+        canFill: () => null,
+      })
+    )
+  }
+  if (copyProblems.length > 0) throw new PipelineInputError(copyProblems)
+  const unitPlanOf = (unit: UnitPlan): PlannedCopy => {
+    const plan = unitPlans.get(unit.record.id)
+    if (!plan) throw new Error(`No Website Copy plan for unit ${unit.record.id}`)
+    return plan
+  }
+
   // Floor plans.
   const floorplans = new Map<string, FloorplanOutcome | null>()
   await mapLimit(units, 2, async (unit) => {
@@ -577,7 +740,6 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
   // Development copy.
   const counts = computeDevelopmentUnitCounts(bundle)
   const developmentNotes = revisionNotesOf(development)
-  const currentDevelopment = currentDoc(pairOf(developmentId))
   const facts: DevelopmentFacts = {
     address,
     neighborhood: development.building.neighborhood,
@@ -597,60 +759,69 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
       }))
     ),
   }
-  const developmentCopy = await generateDevelopmentCopy({
-    facts,
-    specSheets: developmentAssets.specSheets,
-    revisionNotes: developmentNotes,
-    current: currentDevelopment
-      ? {
-          headline: currentDevelopment.headline,
-          architectureNarrative: currentDevelopment.architectureNarrative,
-          finishPackages: (currentDevelopment.finishPackages ?? []).map((pkg) => ({ title: pkg.title, items: pkg.items ?? [] })),
-          seoTitle: currentDevelopment.seoTitle,
-          seoDescription: currentDevelopment.seoDescription,
-        }
-      : null,
-    cache: ctx.cache,
-    ledger: ctx.ledger,
-    purpose: `development-copy:${development.id}`,
-  })
-  warnings.push(...developmentCopy.warnings.map((message) => ({ recordId: development.id, message })))
-  ctx.log(`development copy: ${developmentCopy.copy.architectureNarrative.length} chars`)
+  const developmentMissing = missingOf(developmentPlan)
+  if (developmentMissing.length > 0) {
+    const result = await generateDevelopmentCopy({
+      facts,
+      specSheets: developmentAssets.specSheets,
+      revisionNotes: developmentNotes,
+      fill: { kept: keptOf(developmentPlan, developmentFieldOf), missing: developmentMissing.map(developmentFieldOf) },
+      cache: ctx.cache,
+      ledger: ctx.ledger,
+      purpose: `development-copy:${development.id}`,
+    })
+    warnings.push(...result.warnings.map((message) => ({ recordId: development.id, message })))
+    const { fills } = result
+    if (fills.headline !== undefined) fillValue(developmentPlan, 'headline', { kind: 'text', text: fills.headline })
+    if (fills.architectureNarrative !== undefined) fillValue(developmentPlan, 'buildingDescription', { kind: 'text', text: fills.architectureNarrative })
+    if (fills.finishPackages !== undefined) fillValue(developmentPlan, 'finishes', { kind: 'finishes', groups: fills.finishPackages })
+    if (fills.seoTitle !== undefined) fillValue(developmentPlan, 'seoTitle', { kind: 'text', text: fills.seoTitle })
+    if (fills.seoDescription !== undefined) fillValue(developmentPlan, 'seoDescription', { kind: 'text', text: fills.seoDescription })
+  }
+  warnings.push(...copyWarnings(developmentPlan, developmentNotes).map((message) => ({ recordId: development.id, message })))
+  ctx.log(`development copy: ${developmentMissing.length} empty field(s) filled, ${developmentPlan.slots.length - developmentMissing.length} kept or skipped`)
 
-  // Unit copy.
+  // Unit copy, with the building's final copy as do-not-repeat context.
+  const narrative = developmentPlan.values.buildingDescription
+  if (narrative === undefined || narrative.kind !== 'text') throw new Error(`Development ${development.id} has no building description after Generate`)
+  const finishes = developmentPlan.values.finishes
   const developmentContext: DevelopmentContext = {
     address,
     neighborhood: development.building.neighborhood,
-    architectureNarrative: developmentCopy.copy.architectureNarrative,
+    architectureNarrative: narrative.text,
     sharedAmenities: facts.sharedAmenities,
-    finishPackageTitles: developmentCopy.copy.finishPackages.map((pkg) => pkg.title),
+    finishPackageTitles: finishes?.kind === 'finishes' ? finishes.groups.map((group) => group.title) : [],
   }
-  const unitCopies = new Map<string, Awaited<ReturnType<typeof generateUnitCopy>>>()
   await mapLimit(units, 2, async (unit) => {
-    const floorplan = floorplans.get(unit.record.id) ?? null
-    const current = currentDoc(pairOf(unit.documentId))
-    const result = await generateUnitCopy({
-      facts: {
-        unitNumber: unit.unitNumber,
-        beds: unit.values.beds ?? null,
-        baths: unit.values.baths ?? null,
-        sqft: unit.values.sqft ?? null,
-        floor: unit.record.unit.unit_floor,
-        exposure: unit.record.unit.exposure,
-        outdoorSpace: unit.record.unit.outdoor_space,
-        parking: unit.record.unit.parking,
-        interiorLevels: floorplan?.levels ?? [],
-        rooms: (floorplan?.rooms ?? []).map((room) => ({ name: room.name, level: room.level, dimensionsRaw: room.dimensionsRaw })),
-      },
-      development: developmentContext,
-      revisionNotes: revisionNotesOf(unit.record),
-      current: current ? { description: current.description, seoTitle: current.seoTitle, seoDescription: current.seoDescription } : null,
-      cache: ctx.cache,
-      ledger: ctx.ledger,
-      purpose: `unit-copy:${unit.record.id}`,
-    })
-    unitCopies.set(unit.record.id, result)
-    warnings.push(...result.warnings.map((message) => ({ recordId: unit.record.id, message })))
+    const plan = unitPlanOf(unit)
+    const notes = revisionNotesOf(unit.record)
+    const missing = missingOf(plan)
+    if (missing.length > 0) {
+      const floorplan = floorplans.get(unit.record.id) ?? null
+      const result = await generateUnitCopy({
+        facts: {
+          unitNumber: unit.unitNumber,
+          beds: unit.values.beds ?? null,
+          baths: unit.values.baths ?? null,
+          sqft: unit.values.sqft ?? null,
+          floor: unit.record.unit.unit_floor,
+          exposure: unit.record.unit.exposure,
+          outdoorSpace: unit.record.unit.outdoor_space,
+          parking: unit.record.unit.parking,
+          interiorLevels: floorplan?.levels ?? [],
+          rooms: (floorplan?.rooms ?? []).map((room) => ({ name: room.name, level: room.level, dimensionsRaw: room.dimensionsRaw })),
+        },
+        development: developmentContext,
+        revisionNotes: notes,
+        fill: { kept: keptOf(plan, textFieldOf), missing: missing.map(textFieldOf) },
+        cache: ctx.cache,
+        ledger: ctx.ledger,
+        purpose: `unit-copy:${unit.record.id}`,
+      })
+      applyTextFills(plan, result.fills)
+      warnings.push(...result.warnings.map((message) => ({ recordId: unit.record.id, message })))
+    }
+    warnings.push(...copyWarnings(plan, notes).map((message) => ({ recordId: unit.record.id, message })))
   })
 
   // Alt text.
@@ -709,19 +880,8 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
         totalUnits: counts.totalUnits,
         unitsAvailable: counts.unitsAvailable,
         estimatedDeliveryDate: deliveryDate,
-        headline: developmentCopy.copy.headline,
-        architectureNarrative: developmentCopy.copy.architectureNarrative,
         sharedAmenities: facts.sharedAmenities.length > 0 ? facts.sharedAmenities : undefined,
-        finishPackages:
-          developmentCopy.copy.finishPackages.length > 0
-            ? developmentCopy.copy.finishPackages.map((pkg) => ({
-                _key: `fp-${shortKey(pkg.title)}`,
-                _type: 'finishPackage',
-                title: pkg.title,
-                items: pkg.items,
-              }))
-            : undefined,
-        seo: seoValue(developmentCopy.copy.seoTitle, developmentCopy.copy.seoDescription),
+        ...sanityCopyFields('development', developmentPlan.values, currentDoc(developmentPair)),
         brochureFile,
         ...developmentPhotos.fields,
       },
@@ -741,6 +901,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
       correctionsApplied: [],
       revisionNotesSha: developmentNotes ? sha256Short(developmentNotes) : null,
       pendingFields: developmentPending,
+      copy: copyOutcomes(developmentPlan),
     },
   })
 
@@ -750,10 +911,10 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
 
   for (const unit of units) {
     const floorplan = floorplans.get(unit.record.id) ?? null
-    const copy = unitCopies.get(unit.record.id)
+    const plan = unitPlanOf(unit)
     const alts = unitAlts.get(unit.record.id)
     const slug = unitSlugs.get(unit.documentId)
-    if (!copy || !alts || slug === undefined) throw new Error(`Missing generated data for unit ${unit.record.id}`)
+    if (!alts || slug === undefined) throw new Error(`Missing generated data for unit ${unit.record.id}`)
     const photos = await photoFields(book, unit.assets.photos, alts)
     const plans = await floorplanFields(book, unit.assets, `Floor plan of ${unit.label} at ${address}`)
     const brochure = await brochureUrlFields(ctx, book, unit.assets.brochure, pairOf(unit.documentId))
@@ -785,8 +946,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
           exposure: orUnset(record.unit.exposure),
           floor: orUnset(record.unit.unit_floor),
           rooms: floorplan && floorplan.rooms.length > 0 ? floorplan.rooms : undefined,
-          description: copy.copy.description,
-          seo: seoValue(copy.copy.seoTitle, copy.copy.seoDescription),
+          ...sanityCopyFields('listing', plan.values, currentDoc(pairOf(unit.documentId))),
           ...plans.fields,
           ...photos.fields,
           ...brochure.fields,
@@ -807,6 +967,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
         correctionsApplied: floorplan?.diff ?? [],
         revisionNotesSha: notes ? sha256Short(notes) : null,
         pendingFields: pending,
+        copy: copyOutcomes(plan),
       },
     })
     for (const message of [...unit.valueWarnings, ...(floorplan?.warnings ?? [])]) warnings.push({ recordId: record.id, message })
@@ -823,6 +984,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     const lines = [
       `Draft ${outcome.documentId} (${outcome.mode}), page /inventory/${developmentSlugValue}/${outcome.slug}.`,
       floorplan ? roomsLine(floorplan.rooms.length, floorplan.levels, floorplan.hasRoofDeck, floorplan.roomsSource) : 'Floor plan: none attached.',
+      copySlotsLine(unitPlanOf(unit).slots, unitPlanOf(unit).filled),
     ]
     const corrections = correctionsLine(outcome.correctionsApplied)
     if (corrections) lines.push(corrections)
@@ -840,6 +1002,7 @@ async function buildDevelopment(ctx: Ctx, bundle: DevelopmentBundle, attachments
     lines: [
       `Draft ${developmentOutcome.documentId} (${developmentOutcome.mode}), page /inventory/${developmentSlugValue}.`,
       `${units.length} unit draft${units.length === 1 ? '' : 's'}; ${counts.unitsAvailable} of ${counts.totalUnits} units available.`,
+      copySlotsLine(developmentPlan.slots, developmentPlan.filled),
       ...(developmentOutcome.revisionNotesSha ? [`Revision notes used (${developmentOutcome.revisionNotesSha}).`] : []),
       ...skipped.map((unit) => `Skipped unit ${unit.unitNumber ?? unit.hubspotId}: ${unit.reason}.`),
     ],
@@ -896,10 +1059,14 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
   // A single-family home's URL never carries a unit; any other listing's does when it has one.
   const slug = await planSlug(ctx, pair, standaloneSlug(address, listingType === 'sfh' ? null : unitNumber), { kind: 'top' }, documentId)
 
+  // Website Copy plan (before any model call).
+  const copyProblems: string[] = []
+  const plan = planCopy(ctx, copyProblems, { record: 'listing', where, bag: listing.copy, documentId, pair, canFill: () => null })
+  if (copyProblems.length > 0) throw new PipelineInputError(copyProblems)
+
   const floorplan = await processFloorplan(ctx, listing, assets, label, override)
   if (!floorplan) warnings.push({ recordId: listing.id, message: 'No floor plan is attached, so the rooms table is empty.' })
   const notes = revisionNotesOf(listing)
-  const current = currentDoc(pair)
   const facts: ListingFacts = {
     propertyType: listingType === null ? null : listingType === 'condo' ? 'Condo' : 'Single-family home',
     address,
@@ -917,16 +1084,21 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
     interiorLevels: floorplan?.levels ?? [],
     rooms: (floorplan?.rooms ?? []).map((room) => ({ name: room.name, level: room.level, dimensionsRaw: room.dimensionsRaw })),
   }
-  const copy = await generateListingCopy({
-    facts,
-    specSheets: assets.specSheets,
-    revisionNotes: notes,
-    current: current ? { description: current.description, seoTitle: current.seoTitle, seoDescription: current.seoDescription } : null,
-    cache: ctx.cache,
-    ledger: ctx.ledger,
-    purpose: `listing-copy:${listing.id}`,
-  })
-  warnings.push(...copy.warnings.map((message) => ({ recordId: listing.id, message })))
+  const missing = missingOf(plan)
+  if (missing.length > 0) {
+    const result = await generateListingCopy({
+      facts,
+      specSheets: assets.specSheets,
+      revisionNotes: notes,
+      fill: { kept: keptOf(plan, textFieldOf), missing: missing.map(textFieldOf) },
+      cache: ctx.cache,
+      ledger: ctx.ledger,
+      purpose: `listing-copy:${listing.id}`,
+    })
+    applyTextFills(plan, result.fills)
+    warnings.push(...result.warnings.map((message) => ({ recordId: listing.id, message })))
+  }
+  warnings.push(...copyWarnings(plan, notes).map((message) => ({ recordId: listing.id, message })))
   const alts = await generatePhotoText({
     photos: assets.photos,
     subject: `${facts.propertyType ? `${facts.propertyType} at ` : ''}${label}${facts.neighborhood ? `, ${facts.neighborhood}` : ''}${facts.city ? `, ${facts.city}` : ''}.`,
@@ -967,8 +1139,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
       exposure: orUnset(listing.unit.exposure),
       floor: orUnset(listing.unit.unit_floor),
       rooms: floorplan && floorplan.rooms.length > 0 ? floorplan.rooms : undefined,
-      description: copy.copy.description,
-      seo: seoValue(copy.copy.seoTitle, copy.copy.seoDescription),
+      ...sanityCopyFields('listing', plan.values, currentDoc(pair)),
       ...plans.fields,
       ...photos.fields,
       ...brochure.fields,
@@ -995,6 +1166,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
           correctionsApplied: floorplan?.diff ?? [],
           revisionNotesSha: notes ? sha256Short(notes) : null,
           pendingFields: pending,
+          copy: copyOutcomes(plan),
         },
       },
     ],
@@ -1007,6 +1179,7 @@ async function buildStandalone(ctx: Ctx, bundle: StandaloneBundle, attachments: 
   const lines = [
     `Draft ${outcome.documentId} (${outcome.mode}), page /inventory/${outcome.slug}.`,
     floorplan ? roomsLine(floorplan.rooms.length, floorplan.levels, floorplan.hasRoofDeck, floorplan.roomsSource) : 'Floor plan: none attached.',
+    copySlotsLine(plan.slots, plan.filled),
   ]
   const corrections = correctionsLine(outcome.correctionsApplied)
   if (corrections) lines.push(corrections)
@@ -1073,6 +1246,7 @@ export async function buildDrafts(input: BuildInput, options: BuildOptions): Pro
     dryRun: options.dryRun,
     dataset: options.dataset,
     now: options.now ?? new Date(),
+    copyEntries: options.copyEntries,
   }
   return input.bundle.kind === 'development'
     ? buildDevelopment(ctx, input.bundle, input.attachments)

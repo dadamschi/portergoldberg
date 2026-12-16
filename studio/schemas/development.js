@@ -2,7 +2,7 @@ import { defineType, defineField, defineArrayMember } from "sanity";
 import { StackIcon } from "@sanity/icons";
 import { hubspotIdField } from "../lib/hubspot-id";
 import { photoMember } from "../lib/photos";
-import { synced, aiWritten } from "../lib/sync-notes";
+import { synced, hubspotCopy } from "../lib/sync-notes";
 
 const PROJECT_TYPES = [
   { title: "New Construction", value: "newConstruction" },
@@ -116,8 +116,8 @@ export const development = defineType({
       name: "headline",
       type: "string",
       group: "copy",
-      // Exactly the approved description (lib/ai writes it; 6 to 12 words, title case).
-      description: aiWritten(),
+      // Mirrors HubSpot web_headline (1 to 20 words; the AI writes 6 to 12 when the field is empty).
+      description: hubspotCopy("Website Headline"),
       validation: (rule) => rule.max(100).warning("Keep the headline to about 6 to 12 words"),
     }),
     defineField({
@@ -126,7 +126,7 @@ export const development = defineType({
       type: "text",
       rows: 8,
       group: "copy",
-      description: aiWritten("Shared by every unit. Paragraphs are separated by a blank line."),
+      description: hubspotCopy("Website Building Description", "Shared by every unit. Paragraphs are separated by a blank line."),
     }),
     defineField({
       name: "sharedAmenities",
@@ -139,7 +139,7 @@ export const development = defineType({
       name: "finishPackages",
       type: "array",
       group: "copy",
-      description: aiWritten("Finish highlights grouped by room or area."),
+      description: hubspotCopy("Website Finishes", "Finish highlights grouped by room or area."),
       of: [
         defineArrayMember({
           name: "finishPackage",
@@ -212,7 +212,7 @@ export const development = defineType({
       title: "Base SEO",
       type: "seo",
       group: "seo",
-      description: aiWritten("Building-level framing. Units add their own SEO on top of this."),
+      description: hubspotCopy("Website SEO Title / Website SEO Description", "Building-level framing. Units add their own SEO on top of this."),
     }),
     hubspotIdField("development", "Project", { group: "hubspot" }),
   ],

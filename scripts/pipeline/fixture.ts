@@ -12,6 +12,8 @@ import type { DevelopmentCompany } from '../../lib/hubspot/companies'
 import { classifyAttachment, mimeTypeForExtension } from '../../lib/hubspot/classify'
 import {
   BUILDING_PROPERTIES,
+  DEVELOPMENT_COPY_PROPERTIES,
+  LISTING_COPY_PROPERTIES,
   NATIVE_DEVELOPMENT_PROPERTIES,
   NATIVE_LISTING_PROPERTIES,
   SHARED_SYNC_PROPERTIES,
@@ -119,7 +121,7 @@ function envelope(raw: unknown, context: string): { id: string; createdAt: strin
 
 function fixtureListing(raw: unknown, context: string): ListingRecord {
   const { id, createdAt, updatedAt, props } = envelope(raw, context)
-  assertKnownKeys(props, [NATIVE_LISTING_PROPERTIES, SHARED_SYNC_PROPERTIES, UNIT_PROPERTIES], context)
+  assertKnownKeys(props, [NATIVE_LISTING_PROPERTIES, SHARED_SYNC_PROPERTIES, UNIT_PROPERTIES, LISTING_COPY_PROPERTIES], context)
   return {
     kind: 'listing',
     objectTypeId: LISTING_OBJECT.objectTypeId,
@@ -131,12 +133,14 @@ function fixtureListing(raw: unknown, context: string): ListingRecord {
     native: parseProperties(NATIVE_LISTING_PROPERTIES, props, context),
     sync: parseProperties(SHARED_SYNC_PROPERTIES, props, context),
     unit: parseProperties(UNIT_PROPERTIES, props, context),
+    // Website Copy: absent in a fixture means empty in HubSpot (Generate fills it).
+    copy: parseProperties(LISTING_COPY_PROPERTIES, props, context),
   }
 }
 
 function fixtureDevelopment(raw: unknown, context: string): DevelopmentRecord {
   const { id, createdAt, updatedAt, props } = envelope(raw, context)
-  assertKnownKeys(props, [NATIVE_DEVELOPMENT_PROPERTIES, SHARED_SYNC_PROPERTIES, BUILDING_PROPERTIES], context)
+  assertKnownKeys(props, [NATIVE_DEVELOPMENT_PROPERTIES, SHARED_SYNC_PROPERTIES, BUILDING_PROPERTIES, DEVELOPMENT_COPY_PROPERTIES], context)
   return {
     kind: 'development',
     objectTypeId: DEVELOPMENT_OBJECT.objectTypeId,
@@ -148,6 +152,7 @@ function fixtureDevelopment(raw: unknown, context: string): DevelopmentRecord {
     native: parseProperties(NATIVE_DEVELOPMENT_PROPERTIES, props, context),
     sync: parseProperties(SHARED_SYNC_PROPERTIES, props, context),
     building: parseProperties(BUILDING_PROPERTIES, props, context),
+    copy: parseProperties(DEVELOPMENT_COPY_PROPERTIES, props, context),
   }
 }
 

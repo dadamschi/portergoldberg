@@ -6,9 +6,11 @@
  * - `pipelineState.scan`: when the last complete incremental scan started (the scan window).
  * - `pipelineFingerprint.<id>`: the out-of-date baseline (fingerprint, time, Generate key) and the last check.
  * - `pipelineState.outOfDateSweep`: the hourly out-of-date sweep (start, pending drivers, end).
+ * - `pipelineCopy.<id>`: the Website Copy ledger (hash + source per document and field, last 10 values).
  */
 
 import { ClientError } from '@sanity/client'
+import { emptyCopyLedger, isCopySource, type CopyLedger } from './copy-sync'
 import type { Baseline, CheckResult, LastCheck, SweepState } from './out-of-date'
 import type { SyncClient } from './sanity'
 import { isStepName, type KeyedTransition, type PipelineState, type StepName, type StepRecord } from './transitions'
@@ -291,5 +293,63 @@ export async function writeSweepState(client: SyncClient, state: SweepState): Pr
     startedAt: state.startedAt,
     completedAt: state.completedAt,
     pendingJson: JSON.stringify(state.pending),
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Website Copy ledger (`pipelineCopy.<driverDocId>`): entries + last values per document and field
+// ---------------------------------------------------------------------------------------------
+
+export const COPY_LEDGER_TYPE = 'pipelineCopy'
+
+export function copyLedgerId(driverDocId: string): string {
+  return `pipelineCopy.${driverDocId}`
+}
+
+function parseCopyEntries(json: string, id: string): CopyLedger['entries'] {
+  const raw: unknown = JSON.parse(json)
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`${id}.entriesJson is not an object`)
+  const entries: CopyLedger['entries'] = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== 'object' || value === null) throw new Error(`${id}.entriesJson["${key}"] is not an object`)
+    const o = value as Record<string, unknown>
+    if (typeof o.hash !== 'string' || !isCopySource(o.source) || typeof o.at !== 'string') throw new Error(`${id}.entriesJson["${key}"] is malformed`)
+    entries[key] = { hash: o.hash, source: o.source, at: o.at }
+  }
+  return entries
+}
+
+function parseCopyHistory(json: string, id: string): CopyLedger['history'] {
+  const raw: unknown = JSON.parse(json)
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`${id}.historyJson is not an object`)
+  const history: CopyLedger['history'] = {}
+  for (const [key, list] of Object.entries(raw)) {
+    if (!Array.isArray(list)) throw new Error(`${id}.historyJson["${key}"] is not a list`)
+    history[key] = list.map((value, index) => {
+      if (typeof value !== 'object' || value === null) throw new Error(`${id}.historyJson["${key}"][${index}] is not an object`)
+      const o = value as Record<string, unknown>
+      if (typeof o.at !== 'string' || !isCopySource(o.source) || typeof o.runId !== 'string' || typeof o.value !== 'string') {
+        throw new Error(`${id}.historyJson["${key}"][${index}] is malformed`)
+      }
+      return { at: o.at, source: o.source, runId: o.runId, value: o.value }
+    })
+  }
+  return history
+}
+
+export async function readCopyLedger(client: SyncClient, driverDocId: string): Promise<CopyLedger> {
+  const id = copyLedgerId(driverDocId)
+  const doc = await client.fetch<{ entriesJson: string; historyJson: string } | null>(`*[_id == $id][0]{entriesJson, historyJson}`, { id })
+  if (!doc) return emptyCopyLedger()
+  if (typeof doc.entriesJson !== 'string' || typeof doc.historyJson !== 'string') throw new Error(`${id} is malformed`)
+  return { entries: parseCopyEntries(doc.entriesJson, id), history: parseCopyHistory(doc.historyJson, id) }
+}
+
+export async function writeCopyLedger(client: SyncClient, driverDocId: string, ledger: CopyLedger): Promise<void> {
+  await client.createOrReplace({
+    _id: copyLedgerId(driverDocId),
+    _type: COPY_LEDGER_TYPE,
+    entriesJson: JSON.stringify(ledger.entries),
+    historyJson: JSON.stringify(ledger.history),
   })
 }

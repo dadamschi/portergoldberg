@@ -1,16 +1,26 @@
 /**
  * Pure builders for the HubSpot properties the sync writes back, and for the `ai_sync_notes` texts it owns
- * (Sync Error, publish, unit taken down, the "Website out of date" block). The HubSpot writer validates these
- * again before sending.
+ * (Sync Error, publish, unit taken down, the "Copy not applied" and "Website out of date" blocks). The HubSpot
+ * writer validates these again before sending.
+ *
+ * Website Copy properties (decision 2026-12-16) are written ONLY into empty fields: Generate's AI fills and the
+ * one-time adoption of website text. Nothing else ever writes them (check-sync asserts it for incremental plans).
  */
 
 import { HUBSPOT_CLIENT_ID } from '../constants'
 import type { FingerprintChange } from '../ai/fingerprint'
 import { DEVELOPMENT_OBJECT, LISTING_OBJECT } from '../hubspot/object-types'
-import type { WebsiteStatus } from '../hubspot/listing-properties'
+import type { CopyProperty, WebsiteStatus } from '../hubspot/listing-properties'
+import { DEVELOPMENT_COPY_PROPERTIES, LISTING_COPY_PROPERTIES } from '../hubspot/listing-properties'
 import { MAX_NOTES_CHARS } from '../ai/notes'
 
 export type SyncObjectTypeId = typeof DEVELOPMENT_OBJECT.objectTypeId | typeof LISTING_OBJECT.objectTypeId
+
+/** Website Copy properties: written only into empty fields (AI fills, adoption). */
+export const COPY_PROPERTIES = [...new Set<CopyProperty>([
+  ...(Object.keys(DEVELOPMENT_COPY_PROPERTIES) as (keyof typeof DEVELOPMENT_COPY_PROPERTIES)[]),
+  ...(Object.keys(LISTING_COPY_PROPERTIES) as (keyof typeof LISTING_COPY_PROPERTIES)[]),
+])]
 
 /** The only HubSpot properties the sync writes. */
 export const WRITABLE_PROPERTIES = [
@@ -21,9 +31,14 @@ export const WRITABLE_PROPERTIES = [
   'ai_sync_notes',
   'last_synced_at',
   'website_out_of_date',
+  ...COPY_PROPERTIES,
 ] as const
 
 export type WritableProperty = (typeof WRITABLE_PROPERTIES)[number]
+
+export function isCopyProperty(name: string): name is CopyProperty {
+  return (COPY_PROPERTIES as readonly string[]).includes(name)
+}
 
 export type SyncProperties = {
   website_status?: WebsiteStatus
@@ -36,7 +51,7 @@ export type SyncProperties = {
   last_synced_at?: string
   /** HubSpot checkbox (`bool`): the driver's "Website Out of Date". Set on the driver only. */
   website_out_of_date?: 'true' | 'false'
-}
+} & Partial<Record<CopyProperty, string>>
 
 export type RecordUpdate = { objectTypeId: SyncObjectTypeId; id: string; properties: SyncProperties }
 
@@ -156,34 +171,44 @@ function formatValue(value: string | null): string {
   return flat === '' ? '(empty)' : flat
 }
 
-function redoLine(labels: string[]): string {
-  if (labels.length === 0) return NO_AI_REWRITE_LINE
-  const prefix = 'Generate AI Draft will redo: '
+function labelList(prefix: string, labels: string[], suffix: string): string {
   const shown: string[] = []
   for (const label of labels) {
     const next = [...shown, oneLine(label, MAX_VALUE_CHARS)]
     const left = labels.length - next.length
-    const line = `${prefix}${next.join(', ')}${left > 0 ? ` and ${left} more` : ''}.`
-    if (line.length > MAX_REDO_LINE_CHARS && shown.length > 0) return `${prefix}${shown.join(', ')} and ${labels.length - shown.length} more.`
+    const line = `${prefix}${next.join(', ')}${left > 0 ? ` and ${left} more` : ''}${suffix}`
+    if (line.length > MAX_REDO_LINE_CHARS && shown.length > 0) return `${prefix}${shown.join(', ')} and ${labels.length - shown.length} more${suffix}`
     shown.push(next[next.length - 1])
   }
-  return `${prefix}${shown.join(', ')}.`
+  return `${prefix}${shown.join(', ')}${suffix}`
+}
+
+export const STALE_COPY_PREFIX = 'Copy that may mention the old facts (not rewritten automatically): '
+export const STALE_COPY_SUFFIX = '. Edit it here, or clear it and Generate AI Draft for new AI copy.'
+
+/** The block's last lines: what Generate would redo, and which Website Copy may now be stale (never rewritten). */
+function redoLines(change: Pick<FingerprintChange, 'aiRedo' | 'copyMayBeStale'>): string[] {
+  if (change.aiRedo.length === 0 && change.copyMayBeStale.length === 0) return [NO_AI_REWRITE_LINE]
+  const lines: string[] = []
+  if (change.aiRedo.length > 0) lines.push(labelList('Generate AI Draft will redo: ', change.aiRedo, '.'))
+  if (change.copyMayBeStale.length > 0) lines.push(labelList(STALE_COPY_PREFIX, change.copyMayBeStale, STALE_COPY_SUFFIX))
+  return lines
 }
 
 /**
  * The block, e.g.
  *   Website out of date (checked 2026-12-13 21:40 UTC):
  *   - Bedrooms (#2): 2 → 3
- *   Generate AI Draft will redo: Unit #2 description.
+ *   Copy that may mention the old facts (not rewritten automatically): Unit #2 Website Copy. Edit it here, …
  * Values are flattened to one line and shortened (empty shows as "(empty)"). Past
  * MAX_OUT_OF_DATE_BLOCK_CHARS the list ends with "- … and N more changes".
  */
 export function renderOutOfDateBlock(change: FingerprintChange, at: Date): string {
   if (change.changed.length === 0) throw new Error('renderOutOfDateBlock needs at least one change')
   const heading = `${OUT_OF_DATE_PREFIX}${stamp(at)}):`
-  const last = redoLine(change.aiRedo)
+  const last = redoLines(change)
   const lines: string[] = []
-  let used = heading.length + 1 + last.length
+  let used = heading.length + last.reduce((sum, line) => sum + 1 + line.length, 0)
   for (const [index, entry] of change.changed.entries()) {
     const line = `- ${oneLine(entry.label, MAX_VALUE_CHARS)}: ${formatValue(entry.before)} → ${formatValue(entry.after)}`
     const left = change.changed.length - index
@@ -196,32 +221,90 @@ export function renderOutOfDateBlock(change: FingerprintChange, at: Date): strin
     lines.push(line)
     used += line.length + 1
   }
-  return [heading, ...lines, last].join('\n')
+  return [heading, ...lines, ...last].join('\n')
 }
 
-/** Splits the driver's notes into the out-of-date block (null when there is none) and the rest. */
+// ---------------------------------------------------------------------------------------------
+// "Copy not applied" block: Website Copy that does not parse on a record the sync mirrors. The live page keeps its
+// text; the block (on top of the driver's notes, above the out-of-date block) names the field and line to fix.
+// ---------------------------------------------------------------------------------------------
+
+export const COPY_NOT_APPLIED_HEADING = 'Copy not applied'
+const COPY_NOT_APPLIED_PREFIX = `${COPY_NOT_APPLIED_HEADING} (checked `
+const MAX_COPY_BLOCK_CHARS = 1200
+
+/**
+ * e.g.
+ *   Copy not applied (checked 2026-12-16 10:02 UTC): fix these in HubSpot; the website keeps its current text.
+ *   - Unit 2N: Website Finishes line 4: "Quartz" should start with "- " …
+ */
+export function renderCopyNotAppliedBlock(problems: string[], at: Date): string {
+  if (problems.length === 0) throw new Error('renderCopyNotAppliedBlock needs at least one problem')
+  const heading = `${COPY_NOT_APPLIED_PREFIX}${stamp(at)}): fix these in HubSpot; the website keeps its current text.`
+  const lines = [heading]
+  let used = heading.length
+  for (const [index, problem] of problems.entries()) {
+    const line = `- ${oneLine(problem, 300)}`
+    const left = problems.length - index
+    if (used + line.length + 1 > MAX_COPY_BLOCK_CHARS && left > 0) {
+      lines.push(`- … and ${left} more`)
+      break
+    }
+    lines.push(line)
+    used += line.length + 1
+  }
+  return lines.join('\n')
+}
+
+/** The two top blocks of the driver's notes (either may be missing, in either order) and the rest. */
+export type NoteBlocks = { copy: string | null; outOfDate: string | null; rest: string }
+
+export function splitNoteBlocks(notes: string | null): NoteBlocks {
+  let text = notes ?? ''
+  let copy: string | null = null
+  let outOfDate: string | null = null
+  for (let i = 0; i < 2; i++) {
+    const isCopy = copy === null && text.startsWith(COPY_NOT_APPLIED_PREFIX)
+    const isOutOfDate = outOfDate === null && text.startsWith(OUT_OF_DATE_PREFIX)
+    if (!isCopy && !isOutOfDate) break
+    const end = text.indexOf('\n\n')
+    const block = end < 0 ? text : text.slice(0, end)
+    text = end < 0 ? '' : text.slice(end + 2)
+    if (isCopy) copy = block
+    else outOfDate = block
+  }
+  return { copy, outOfDate, rest: text }
+}
+
+/** Splits the driver's notes into the out-of-date block (null when there is none) and the rest (the copy block stays in it). */
 export function splitOutOfDateBlock(notes: string | null): { block: string | null; rest: string } {
-  const text = notes ?? ''
-  if (!text.startsWith(OUT_OF_DATE_PREFIX)) return { block: null, rest: text }
-  const end = text.indexOf('\n\n')
-  return end < 0 ? { block: text, rest: '' } : { block: text.slice(0, end), rest: text.slice(end + 2) }
+  const blocks = splitNoteBlocks(notes)
+  return { block: blocks.outOfDate, rest: blocks.copy === null ? blocks.rest : withNoteBlocks({ copy: blocks.copy, outOfDate: null, rest: blocks.rest }) }
 }
 
-/** The block without its "checked <time>" heading: equal bodies mean there is nothing new to tell the agent. */
+/** A block without its "checked <time>" heading: equal bodies mean there is nothing new to tell the agent. */
 export function outOfDateBlockBody(block: string): string {
   const newline = block.indexOf('\n')
   return newline < 0 ? '' : block.slice(newline + 1)
 }
 
-/** Block on top, then the rest of the notes; the rest is cut (with a marker) only when both pass 4,000 characters. */
+/** Copy block, out-of-date block, then the rest; the rest is cut (with a marker) only when all pass 4,000 characters. */
+export function withNoteBlocks(blocks: NoteBlocks): string {
+  const top = [blocks.copy, blocks.outOfDate].filter((block): block is string => block !== null).join('\n\n')
+  if (top === '') return blocks.rest
+  if (top.length > MAX_NOTES_CHARS) throw new Error(`The notes blocks have ${top.length} characters`)
+  const rest = blocks.rest
+  if (rest === '') return top
+  const room = MAX_NOTES_CHARS - top.length - 2
+  if (rest.length <= room) return `${top}\n\n${rest}`
+  if (room <= REST_CUT_MARKER.length) return top
+  return `${top}\n\n${rest.slice(0, room - REST_CUT_MARKER.length)}${REST_CUT_MARKER}`
+}
+
+/** Out-of-date block on top of `rest` (which may start with a copy block). */
 export function withOutOfDateBlock(block: string | null, rest: string): string {
-  if (block === null) return rest
-  if (block.length > MAX_NOTES_CHARS) throw new Error(`The out-of-date block has ${block.length} characters`)
-  if (rest === '') return block
-  const room = MAX_NOTES_CHARS - block.length - 2
-  if (rest.length <= room) return `${block}\n\n${rest}`
-  if (room <= REST_CUT_MARKER.length) return block
-  return `${block}\n\n${rest.slice(0, room - REST_CUT_MARKER.length)}${REST_CUT_MARKER}`
+  const inner = splitNoteBlocks(rest)
+  return withNoteBlocks({ copy: inner.copy, outOfDate: block, rest: inner.rest })
 }
 
 /**
@@ -234,21 +317,24 @@ export type OutOfDateDesired = { kind: 'flag'; block: string } | { kind: 'clear'
  * The driver properties to write, or null when HubSpot already shows the desired state: every HubSpot write bumps
  * hs_lastmodifieddate, so a repeat check must write nothing. A block on the record with the same body is kept as
  * it is (its "checked" time is not refreshed). `baseNotes`: the notes another write of this run puts on the
- * driver (a take-down note); the block then goes on top of those instead of the current notes.
+ * driver (a take-down note); the blocks then go on top of those instead of the current notes.
+ * `copyBlock`: the "Copy not applied" block this run wants (null: none). While it is there the flag stays set.
  */
 export function planOutOfDateWrite(
   current: { flag: boolean | null; notes: string | null },
   desired: OutOfDateDesired,
+  copyBlock: string | null,
   baseNotes?: string
 ): SyncProperties | null {
-  const currentBlock = splitOutOfDateBlock(current.notes).block
-  const base = splitOutOfDateBlock(baseNotes ?? current.notes)
+  const currentBlocks = splitNoteBlocks(current.notes)
+  const base = splitNoteBlocks(baseNotes ?? current.notes)
+  const sameBody = (have: string | null, want: string) => have !== null && outOfDateBlockBody(have) === outOfDateBlockBody(want)
   let block: string | null
   let flag: boolean | null
   switch (desired.kind) {
     case 'flag':
       flag = true
-      block = currentBlock !== null && outOfDateBlockBody(currentBlock) === outOfDateBlockBody(desired.block) ? currentBlock : desired.block
+      block = sameBody(currentBlocks.outOfDate, desired.block) ? currentBlocks.outOfDate : desired.block
       break
     case 'clear':
       flag = false
@@ -256,14 +342,23 @@ export function planOutOfDateWrite(
       break
     case 'keep':
       flag = null
-      block = currentBlock
+      block = currentBlocks.outOfDate
       break
   }
+  const copy = copyBlock === null ? null : sameBody(currentBlocks.copy, copyBlock) ? currentBlocks.copy : copyBlock
+  if (copy !== null) flag = true
   const properties: SyncProperties = {}
   if (flag !== null && (current.flag === true) !== flag) properties.website_out_of_date = flag ? 'true' : 'false'
-  const notes = withOutOfDateBlock(block, base.rest)
+  const notes = withNoteBlocks({ copy, outOfDate: block, rest: base.rest })
   if (notes !== (baseNotes ?? current.notes ?? '')) properties.ai_sync_notes = notes
   return Object.keys(properties).length > 0 ? properties : null
+}
+
+/** Whether the copy block this run wants differs from the one on the driver (then the check must not be skipped). */
+export function copyBlockChanged(currentNotes: string | null, copyBlock: string | null): boolean {
+  const have = splitNoteBlocks(currentNotes).copy
+  if (have === null || copyBlock === null) return have !== copyBlock
+  return outOfDateBlockBody(have) !== outOfDateBlockBody(copyBlock)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -271,6 +366,9 @@ export function planOutOfDateWrite(
 // ---------------------------------------------------------------------------------------------
 
 export type DraftedRecord = { hubspotId: string; objectTypeId: SyncObjectTypeId; documentId: string }
+
+/** Text Generate writes into EMPTY Website Copy fields (AI fills, adopted website text), per HubSpot record. */
+export type CopyFills = Record<string, Partial<Record<CopyProperty, string>>>
 
 /**
  * Generate AI Draft, data fields: the status flip comes last, separately. The new notes replace the old ones (so
@@ -281,7 +379,8 @@ export function generateFieldUpdates(
   records: DraftedRecord[],
   notesByRecord: Record<string, string>,
   now: Date,
-  driver: { objectTypeId: SyncObjectTypeId; hubspotId: string }
+  driver: { objectTypeId: SyncObjectTypeId; hubspotId: string },
+  copyFills: CopyFills
 ): RecordUpdate[] {
   const isDriver = (record: DraftedRecord) => record.objectTypeId === driver.objectTypeId && record.hubspotId === driver.hubspotId
   if (!records.some(isDriver)) throw new Error(`The drafted records do not include the driver ${driver.objectTypeId}/${driver.hubspotId}`)
@@ -297,6 +396,7 @@ export function generateFieldUpdates(
         ai_sync_notes: notes,
         last_synced_at: now.toISOString(),
         ...(isDriver(record) ? { website_out_of_date: 'false' as const } : {}),
+        ...(copyFills[record.hubspotId] ?? {}),
       },
     }
   })
@@ -326,8 +426,8 @@ export function publishFieldUpdates(input: {
     const url = liveUrl(input.siteUrl, record.path)
     const properties: SyncProperties = { live_website_url: url, last_synced_at: input.now.toISOString() }
     if (record.hubspotId === input.driver.hubspotId) {
-      const { block, rest } = splitOutOfDateBlock(input.driver.currentNotes)
-      if (isSyncErrorNote(rest)) properties.ai_sync_notes = withOutOfDateBlock(block, renderPublishedNote(input.now, input.runId, url))
+      const blocks = splitNoteBlocks(input.driver.currentNotes)
+      if (isSyncErrorNote(blocks.rest)) properties.ai_sync_notes = withNoteBlocks({ ...blocks, rest: renderPublishedNote(input.now, input.runId, url) })
     }
     return { objectTypeId: record.objectTypeId, id: record.hubspotId, properties }
   })

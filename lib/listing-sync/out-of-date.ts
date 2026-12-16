@@ -16,6 +16,7 @@ import {
   compareFingerprints,
   fingerprintBundle,
   FINGERPRINT_VERSION,
+  isPieceKind,
   type BundleFingerprint,
   type FingerprintChange,
   type FingerprintPiece,
@@ -45,14 +46,14 @@ function object(value: unknown, context: string): JsonObject {
 function piece(raw: unknown, context: string): FingerprintPiece {
   const o = object(raw, context)
   if (typeof o.label !== 'string') throw new Error(`${context}.label is not a string`)
-  if (typeof o.ai !== 'boolean') throw new Error(`${context}.ai is not a boolean`)
+  if (!isPieceKind(o.kind)) throw new Error(`${context}.kind is not ai, copy or facts`)
   if (typeof o.hash !== 'string') throw new Error(`${context}.hash is not a string`)
   const inputs: Record<string, string | null> = {}
   for (const [name, value] of Object.entries(object(o.inputs, `${context}.inputs`))) {
     if (value !== null && typeof value !== 'string') throw new Error(`${context}.inputs["${name}"] is not a string or null`)
     inputs[name] = value
   }
-  return { label: o.label, ai: o.ai, inputs, hash: o.hash }
+  return { label: o.label, kind: o.kind, inputs, hash: o.hash }
 }
 
 /** A fingerprint read back from JSON (build step output, stored baseline). Only the current version parses. */

@@ -4,12 +4,18 @@
  * driver (HubSpot `ai_sync_notes` + status) before carrying on. HubSpot is the only notification surface.
  * The run's `ok` is false when any record failed; routes answer non-2xx then, so it shows in the Vercel logs.
  *
- * Draft Ready and Published drivers get the incremental sync (structured fields onto every existing doc) and the
+ * Draft Ready and Published drivers get the incremental sync (structured fields onto every existing doc), the
+ * Website Copy mirror (copy-sync.ts: HubSpot copy onto the drafts, and onto the live docs while Published) and the
  * "Website Out of Date" check (out-of-date.ts). The check never calls the AI and never changes Website Status:
  * a failed check is logged and fails the run, but writes no Sync Error.
  */
 
+import { copyEntryKey, copyFieldDef, normalizeCopyText, rawCopyOf, type CopyFieldKey, type CopyRecordKind, type CopySource } from '../ai/copy-fields'
 import type { BundleFingerprint } from '../ai/fingerprint'
+import { MAX_NOTES_CHARS } from '../ai/notes'
+import type { CopyProperty } from '../hubspot/listing-properties'
+import { propertyPath, unitPath } from '../inventory'
+import { planCopySync, recordCopyValue, trackedCopyEntries, type CopySyncDoc } from './copy-sync'
 import { resolveDocumentId } from '../ai/draft-writer'
 import { PipelineInputError } from '../ai/inputs'
 import { buildDrafts, type BuildInput, type BuildOptions, type BuildResult } from '../ai/property-builder'
@@ -39,8 +45,11 @@ import {
   type SweepState,
 } from './out-of-date'
 import {
+  copyBlockChanged,
   generateFieldUpdates,
   hubspotRecordUrl,
+  isCopyProperty,
+  renderCopyNotAppliedBlock,
   objectTypeIdForRole,
   planOutOfDateWrite,
   publishFieldUpdates,
@@ -50,6 +59,7 @@ import {
   statusUpdates,
   syncErrorUpdate,
   unpublishFieldUpdates,
+  type CopyFills,
   type RecordUpdate,
   type RemovedRecord,
   type SyncObjectTypeId,
@@ -70,11 +80,13 @@ import { driverDocId, driverKey, parseDriverKey, type DriverRef, type HubSpotSou
 import {
   acquireLock,
   readBaseline,
+  readCopyLedger,
   readScanWatermark,
   readState,
   readSweepState,
   releaseLock,
   writeBaseline,
+  writeCopyLedger,
   writeScanWatermark,
   writeState,
   writeSweepState,
@@ -232,9 +244,12 @@ function errorMessage(error: unknown): string {
 
 type Role = 'development' | 'unit' | 'standalone'
 
+/** One Website Copy field of a drafted doc: its final text and where it came from (property-builder CopyOutcome). */
+type CopyField = { key: CopyFieldKey; property: CopyProperty; label: string; source: CopySource; text: string; hash: string }
+
 type BuildSummary = {
   transactionId: string
-  drafted: { hubspotId: string; objectTypeId: SyncObjectTypeId; documentId: string; role: Role; label: string }[]
+  drafted: { hubspotId: string; objectTypeId: SyncObjectTypeId; documentId: string; role: Role; label: string; copy: CopyField[] }[]
   notesByRecord: Record<string, string>
   skipped: string[]
   warnings: number
@@ -296,6 +311,20 @@ function role(o: JsonObject, key: string, context: string): Role {
   return value
 }
 
+const COPY_FIELD_KEYS: readonly CopyFieldKey[] = ['headline', 'buildingDescription', 'finishes', 'description', 'seoTitle', 'seoDescription']
+
+function copyFieldOf(raw: unknown, context: string): CopyField {
+  const d = obj(raw, context)
+  const key = str(d, 'key', context)
+  const property = str(d, 'property', context)
+  const source = str(d, 'source', context)
+  const fieldKey = COPY_FIELD_KEYS.find((candidate) => candidate === key)
+  if (fieldKey === undefined) throw new Error(`${context}.key "${key}" is not a Website Copy field`)
+  if (!isCopyProperty(property)) throw new Error(`${context}.property "${property}" is not a Website Copy property`)
+  if (source !== 'ai' && source !== 'hubspot' && source !== 'adopted') throw new Error(`${context}.source "${source}" is not ai, hubspot or adopted`)
+  return { key: fieldKey, property, label: str(d, 'label', context), source, text: str(d, 'text', context), hash: str(d, 'hash', context) }
+}
+
 function parseBuildSummary(json: string): BuildSummary {
   const o = obj(JSON.parse(json), 'build output')
   if (o.baseline === undefined) {
@@ -313,7 +342,14 @@ function parseBuildSummary(json: string): BuildSummary {
     drafted: arr(o.drafted, 'build output.drafted').map((raw, index) => {
       const c = `build output.drafted[${index}]`
       const d = obj(raw, c)
-      return { hubspotId: str(d, 'hubspotId', c), objectTypeId: objectTypeId(d, 'objectTypeId', c), documentId: str(d, 'documentId', c), role: role(d, 'role', c), label: str(d, 'label', c) }
+      return {
+        hubspotId: str(d, 'hubspotId', c),
+        objectTypeId: objectTypeId(d, 'objectTypeId', c),
+        documentId: str(d, 'documentId', c),
+        role: role(d, 'role', c),
+        label: str(d, 'label', c),
+        copy: arr(d.copy, `${c}.copy`).map((field, fieldIndex) => copyFieldOf(field, `${c}.copy[${fieldIndex}]`)),
+      }
     }),
     notesByRecord,
     skipped: arr(o.skipped, 'build output.skipped').map((value, index) => {
@@ -429,6 +465,38 @@ async function revalidate(ctx: Ctx): Promise<string> {
   return `revalidated (${revalidator.label})`
 }
 
+async function revalidatePaths(ctx: Ctx, paths: string[]): Promise<string> {
+  const revalidator = ctx.deps.revalidator
+  if (paths.length === 0) return 'skipped: no live page changed'
+  if (revalidator === null) return 'skipped: not running inside Next.js'
+  if (ctx.options.dryRun) return `skipped: dry run (${paths.join(', ')})`
+  await revalidator.revalidatePaths(paths)
+  return `revalidated ${paths.join(', ')} (${revalidator.label})`
+}
+
+/** Appends a line to a record's notes, cutting the older text so the notes stay within MAX_NOTES_CHARS. */
+function appendNote(notes: string, line: string): string {
+  const joined = `${notes}\n${line}`
+  if (joined.length <= MAX_NOTES_CHARS) return joined
+  return `${notes.slice(0, Math.max(0, MAX_NOTES_CHARS - line.length - 3))}…\n${line}`
+}
+
+function copyRecordOf(objectTypeId: SyncObjectTypeId): CopyRecordKind {
+  return objectTypeId === DEVELOPMENT_OBJECT.objectTypeId ? 'development' : 'listing'
+}
+
+type CopyWriteSummary = { written: string[]; kept: string[] }
+
+function parseCopyWriteSummary(json: string): CopyWriteSummary {
+  const o = obj(JSON.parse(json), 'hubspot-fields output')
+  const list = (key: string) =>
+    arr(o[key], `hubspot-fields output.${key}`).map((value, index) => {
+      if (typeof value !== 'string') throw new Error(`hubspot-fields output.${key}[${index}] is not a string`)
+      return value
+    })
+  return { written: list('copyWritten'), kept: list('copyKept') }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Keyed transitions
 // ---------------------------------------------------------------------------------------------
@@ -448,7 +516,9 @@ function generateSteps(ctx: Ctx, driver: Driver, key: string): StepRunner {
         const input = await ctx.deps.source.loadInput(driver.bundle)
         // Before the AI: a fingerprint failure costs no model call. Same input object as the build gets.
         const fingerprint = ctx.fingerprints.fingerprintBundle(input)
-        const result = await ctx.build(input, { dataset: ctx.options.dataset, dryRun: ctx.options.dryRun, log: (line) => ctx.log(`    · ${line}`) })
+        // Fields the pipeline tracked before: an empty HubSpot field without an entry adopts the website text.
+        const copyEntries = trackedCopyEntries(await readCopyLedger(ctx.client, driverDocId(driver.ref)))
+        const result = await ctx.build(input, { dataset: ctx.options.dataset, dryRun: ctx.options.dryRun, log: (line) => ctx.log(`    · ${line}`), copyEntries })
         const built: BuildSummary = {
           transactionId: result.transactionId,
           drafted: result.documents.map((doc) => {
@@ -460,6 +530,7 @@ function generateSteps(ctx: Ctx, driver: Driver, key: string): StepRunner {
               documentId: doc.documentId,
               role: doc.role,
               label: doc.unitNumber ? `Unit ${doc.unitNumber}` : driver.name,
+              copy: doc.copy,
             }
           }),
           notesByRecord: result.notesByRecord,
@@ -486,11 +557,69 @@ function generateSteps(ctx: Ctx, driver: Driver, key: string): StepRunner {
       }
       case 'hubspot-fields': {
         const built = summary()
+        // AI and adopted text goes only into fields that are STILL empty: read them again right before the write.
+        const toFill = built.drafted.filter((doc) => doc.copy.some((field) => field.source !== 'hubspot'))
+        const bags = toFill.length > 0 ? await ctx.deps.source.readCopy(toFill.map((doc) => ({ objectTypeId: doc.objectTypeId, id: doc.hubspotId }))) : new Map()
+        const fills: CopyFills = {}
+        const notesByRecord = { ...built.notesByRecord }
+        const written: string[] = []
+        const kept: string[] = []
+        for (const doc of toFill) {
+          const bag = bags.get(driverKey({ objectTypeId: doc.objectTypeId, id: doc.hubspotId }))
+          if (!bag) throw new Error(`No Website Copy re-read for ${doc.objectTypeId}/${doc.hubspotId}`)
+          for (const field of doc.copy) {
+            if (field.source === 'hubspot') continue
+            const entry = copyEntryKey(doc.documentId, field.key)
+            const now = normalizeCopyText(rawCopyOf(copyFieldDef(copyRecordOf(doc.objectTypeId), field.key), bag))
+            if (now === '') {
+              fills[doc.hubspotId] = { ...fills[doc.hubspotId], [field.property]: field.text }
+              written.push(entry)
+            } else if (now === field.text) {
+              written.push(entry) // a resumed run: this text was written before the crash
+            } else {
+              kept.push(entry)
+              const notes = notesByRecord[doc.hubspotId]
+              if (notes === undefined) throw new Error(`No ai_sync_notes for HubSpot record ${doc.hubspotId}`)
+              notesByRecord[doc.hubspotId] = appendNote(
+                notes,
+                `  ! Kept your edit of ${field.label}: it was typed in HubSpot while the AI draft was made. The draft shows it after the next sync.`
+              )
+            }
+          }
+        }
         await ctx.deps.writer.update(
-          generateFieldUpdates(ctx.options.siteUrl, built.drafted, built.notesByRecord, ctx.now(), { objectTypeId: driver.ref.objectTypeId, hubspotId: driver.ref.id }),
+          generateFieldUpdates(ctx.options.siteUrl, built.drafted, notesByRecord, ctx.now(), { objectTypeId: driver.ref.objectTypeId, hubspotId: driver.ref.id }, fills),
           'Generate AI Draft: draft fields'
         )
-        return JSON.stringify({ records: built.drafted.length })
+        if (kept.length > 0) ctx.log(`  kept ${kept.length} Website Copy edit(s) made during the run: ${kept.join(', ')}`)
+        return JSON.stringify({ records: built.drafted.length, copyWritten: written, copyKept: kept })
+      }
+      case 'copy-backup': {
+        const built = summary()
+        const fieldsJson = outputs.get('hubspot-fields')
+        if (fieldsJson === undefined) throw new Error('The hubspot-fields step output is missing')
+        const { written } = parseCopyWriteSummary(fieldsJson)
+        // Print mode sends nothing: AI/adopted text is then not in HubSpot, so it is not recorded as tracked.
+        const sent = ctx.deps.writer.mode === 'write'
+        const docId = driverDocId(driver.ref)
+        let ledger = await readCopyLedger(ctx.client, docId)
+        const before = ledger
+        const at = ctx.now().toISOString()
+        let skipped = 0
+        for (const doc of built.drafted) {
+          for (const field of doc.copy) {
+            const entry = copyEntryKey(doc.documentId, field.key)
+            if (field.source !== 'hubspot' && (!sent || !written.includes(entry))) {
+              skipped++
+              continue
+            }
+            ledger = recordCopyValue(ledger, entry, { text: field.text, source: field.source, at, runId: ctx.runId })
+          }
+        }
+        const changed = ledger !== before
+        if (changed && !ctx.options.dryRun) await writeCopyLedger(ctx.client, docId, ledger)
+        ctx.log(`  ${ctx.options.dryRun ? 'dry-run: not saved: ' : ''}Website Copy backup ${changed ? 'updated' : 'unchanged'}${skipped > 0 ? ` (${skipped} field(s) not in HubSpot, not tracked)` : ''}`)
+        return JSON.stringify({ changed, skipped })
       }
       case 'hubspot-status': {
         const built = summary()
@@ -762,6 +891,94 @@ async function runStructuredSync(ctx: Ctx, driver: Driver): Promise<StructuredRe
   }
 }
 
+type CopySyncOutcome = { written: boolean; detail: string; copyBlock: string | null }
+
+/**
+ * Mirrors the HubSpot Website Copy onto the drafts (and the live docs while the driver is Published), adopts website
+ * text into empty, untracked HubSpot fields, and keeps the ledger. Reads the docs again (after the structured sync
+ * committed) so the revision guards are current. Failures → Sync Error, like the structured sync.
+ */
+async function runCopySync(ctx: Ctx, driver: Driver): Promise<CopySyncOutcome> {
+  const status = driver.record.sync.website_status
+  if (status !== 'published' && status !== 'draft_ready') throw new Error(`The copy mirror runs for Draft Ready / Published drivers, not ${status ?? 'empty'}`)
+  const bundle = driver.bundle
+  const listings: ListingRecord[] = bundle.kind === 'development' ? bundle.units : [bundle.listing]
+  const listingDocs = listings.map((listing) => ({ listing, documentId: resolveDocumentId('listing', listing.id, listing.sync.sanity_id) }))
+  const pairs = await fetchPairs(ctx.client, [...(bundle.kind === 'development' ? [driver.documentId] : []), ...listingDocs.map((doc) => doc.documentId)])
+  const docs: CopySyncDoc[] = []
+  if (bundle.kind === 'development') {
+    docs.push({
+      hubspotId: bundle.development.id,
+      objectTypeId: DEVELOPMENT_OBJECT.objectTypeId,
+      record: 'development',
+      label: driver.name,
+      documentId: driver.documentId,
+      pair: pairOf(pairs, driver.documentId),
+      bag: bundle.development.copy,
+    })
+  }
+  for (const { listing, documentId } of listingDocs) {
+    docs.push({
+      hubspotId: listing.id,
+      objectTypeId: LISTING_OBJECT.objectTypeId,
+      record: 'listing',
+      label: bundle.kind === 'development' ? `Unit ${listing.unit.unit_number ?? listing.id}` : driver.name,
+      documentId,
+      pair: pairOf(pairs, documentId),
+      bag: listing.copy,
+    })
+  }
+  const docId = driverDocId(driver.ref)
+  const ledger = await readCopyLedger(ctx.client, docId)
+  const now = ctx.now()
+  const sent = ctx.deps.writer.mode === 'write'
+  const plan = planCopySync({ driverStatus: status, docs, ledger, now: now.toISOString(), runId: ctx.runId, adoptionWritesSent: sent })
+  const copyBlock = plan.problems.length > 0 ? renderCopyNotAppliedBlock(plan.problems, now) : null
+  for (const problem of plan.problems) ctx.log(`  copy not applied: ${problem}`)
+  const dry = ctx.options.dryRun
+  if (plan.patches.length > 0) {
+    const tx = await commitPatches(ctx.client, plan.patches, dry)
+    ctx.log(`  ${dry ? 'dry-run ' : ''}copy transaction ${tx}: ${plan.patches.map((patch) => `${patch.id} [${patch.changed.join(', ')}]`).join('; ')}`)
+  }
+  // Only the pages showing changed live copy: the building page shows its copy and so does every unit page.
+  const paths = new Set<string>()
+  const developmentSlug = bundle.kind === 'development' ? (pairOf(pairs, driver.documentId).published?.slug ?? null) : null
+  for (const changed of plan.liveChanged) {
+    if (bundle.kind === 'standalone') {
+      if (changed.slug) paths.add(propertyPath(changed.slug))
+      continue
+    }
+    if (developmentSlug === null) continue
+    if (changed.record === 'development') {
+      paths.add(propertyPath(developmentSlug))
+      for (const { documentId } of listingDocs) {
+        const unitSlug = pairOf(pairs, documentId).published?.slug
+        if (unitSlug) paths.add(unitPath(developmentSlug, unitSlug))
+      }
+    } else if (changed.slug) {
+      paths.add(unitPath(developmentSlug, changed.slug))
+    }
+  }
+  if (plan.liveChanged.length > 0) ctx.log(`  revalidate: ${await revalidatePaths(ctx, [...paths])}`)
+
+  const updates = new Map<string, RecordUpdate>()
+  for (const adoption of plan.adoptions) updates.set(adoption.id, { ...adoption, properties: { ...adoption.properties } })
+  for (const id of plan.changedRecords) {
+    const objectTypeId = bundle.kind === 'development' && id === bundle.development.id ? DEVELOPMENT_OBJECT.objectTypeId : LISTING_OBJECT.objectTypeId
+    const existing = updates.get(id)
+    if (existing) existing.properties.last_synced_at = now.toISOString()
+    else updates.set(id, { objectTypeId, id, properties: { last_synced_at: now.toISOString() } })
+  }
+  if (updates.size > 0) await ctx.deps.writer.update([...updates.values()], 'Website Copy')
+  if (plan.ledgerChanged && !dry) await writeCopyLedger(ctx.client, docId, plan.ledger)
+  const adopted = plan.adoptions.reduce((sum, update) => sum + Object.keys(update.properties).length, 0)
+  return {
+    written: plan.patches.length > 0 || updates.size > 0,
+    detail: `copy: patched ${plan.patches.length} doc(s), adopted ${adopted} field(s), ${plan.problems.length} problem(s)`,
+    copyBlock,
+  }
+}
+
 type OutOfDateOutcome = { written: boolean; detail: string; failed: boolean }
 
 /**
@@ -769,7 +986,11 @@ type OutOfDateOutcome = { written: boolean; detail: string; failed: boolean }
  * in line, writing nothing when HubSpot already shows the result. Never calls the AI, never changes Website
  * Status; a failure is returned (and fails the run), not turned into a Sync Error.
  */
-async function runOutOfDateCheck(ctx: Ctx, driver: Driver, options: { full: boolean; driverNotes: string | undefined }): Promise<OutOfDateOutcome> {
+async function runOutOfDateCheck(
+  ctx: Ctx,
+  driver: Driver,
+  options: { full: boolean; driverNotes: string | undefined; copyBlock: string | null }
+): Promise<OutOfDateOutcome> {
   const docId = driverDocId(driver.ref)
   const key = driverKey(driver.ref)
   const dry = ctx.options.dryRun
@@ -792,7 +1013,7 @@ async function runOutOfDateCheck(ctx: Ctx, driver: Driver, options: { full: bool
   let baseline: Baseline | null = null
   try {
     baseline = await readBaseline(ctx.client, docId)
-    if (options.driverNotes === undefined && canSkipRecheck(baseline, recordsModified, options.full)) {
+    if (options.driverNotes === undefined && !copyBlockChanged(current.notes, options.copyBlock) && canSkipRecheck(baseline, recordsModified, options.full)) {
       return { written: false, failed: false, detail: `no record changed since the last check (${baseline?.lastCheck?.result} at ${baseline?.lastCheck?.at})` }
     }
     const input = await ctx.deps.source.loadInput(driver.bundle)
@@ -801,8 +1022,8 @@ async function runOutOfDateCheck(ctx: Ctx, driver: Driver, options: { full: bool
     if (decision.kind === 'adopt') {
       const flagged = current.flag === true
       ctx.log(`  out-of-date: baseline adopted, not flagged (${decision.because})${flagged ? '; the existing flag stays until Generate AI Draft' : ''}`)
-      // Only a take-down note that replaced the notes this run needs the carried block put back on top.
-      const written = flagged && options.driverNotes !== undefined ? await write(planOutOfDateWrite(current, { kind: 'keep' }, options.driverNotes)) : false
+      // Blocks already on the driver stay; a take-down note that replaced the notes gets them back on top.
+      const written = await write(planOutOfDateWrite(current, { kind: 'keep' }, options.copyBlock, options.driverNotes))
       if (!dry) {
         await writeBaseline(
           ctx.client,
@@ -814,12 +1035,12 @@ async function runOutOfDateCheck(ctx: Ctx, driver: Driver, options: { full: bool
     }
     const { change } = decision
     const desired = desiredState(change, decision.baseline.flagCarried, at)
-    const written = await write(planOutOfDateWrite(current, desired, options.driverNotes))
+    const written = await write(planOutOfDateWrite(current, desired, options.copyBlock, options.driverNotes))
     const result: CheckResult = change.changed.length > 0 ? 'out-of-date' : 'up-to-date'
     if (!dry) await writeBaseline(ctx.client, docId, { ...decision.baseline, lastCheck: lastCheck(result, change.changed.length, null) })
     const summary =
       result === 'out-of-date'
-        ? `out of date: ${change.changed.map((entry) => entry.label).join(', ')}; AI would redo: ${change.aiRedo.join(', ') || 'nothing'}`
+        ? `out of date: ${change.changed.map((entry) => entry.label).join(', ')}; AI would redo: ${change.aiRedo.join(', ') || 'nothing'}; copy may be stale: ${change.copyMayBeStale.join(', ') || 'none'}`
         : decision.baseline.flagCarried
           ? 'no change since the adopted baseline (a carried flag stays until Generate AI Draft)'
           : 'up to date'
@@ -921,13 +1142,15 @@ async function processDriver(ctx: Ctx, ref: DriverRef, options: { full: boolean 
     if (transition === 'incremental') {
       step = 'incremental'
       const structured = await runStructuredSync(ctx, driver)
+      step = 'copy'
+      const copy = await runCopySync(ctx, driver)
       step = 'out-of-date'
-      const check = await runOutOfDateCheck(ctx, driver, { full: options.full, driverNotes: structured.driverNotes })
+      const check = await runOutOfDateCheck(ctx, driver, { full: options.full, driverNotes: structured.driverNotes, copyBlock: copy.copyBlock })
       return {
         ...report,
-        outcome: check.failed ? 'failed' : structured.written || check.written ? 'completed' : 'no-change',
-        detail: `${structured.detail}; out-of-date: ${check.detail}`,
-        stepsRun: ['incremental', 'out-of-date'],
+        outcome: check.failed ? 'failed' : structured.written || copy.written || check.written ? 'completed' : 'no-change',
+        detail: `${structured.detail}; ${copy.detail}; out-of-date: ${check.detail}`,
+        stepsRun: ['incremental', 'copy', 'out-of-date'],
         outOfDate: check.detail,
       }
     }

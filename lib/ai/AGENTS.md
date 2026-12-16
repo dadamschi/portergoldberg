@@ -28,12 +28,15 @@
   address and neighborhood, never on the building copy (that stays prompt context; repeats still warn). The building
   copy gets a unit-mix summary (`copy/unit-mix.ts`: bed/bath/size ranges of the drafted units, raw HubSpot numbers,
   no interior levels) instead of unit rows, so one unit's change re-runs the building copy only when a range moves.
-- Edit, not rewrite (decision 2026-12-13): on every uncached copy call with an existing draft, the current copy goes
-  in `<current_copy>` and the model keeps its wording, changing only what new data or notes require. It is never in
-  a cache key. Revision Notes with "from scratch", "start over", "start fresh", "fresh rewrite" or "completely new"
-  drop it (`wantsFreshRewrite`), so the agent can still ask for new copy.
-- AI-written: development `headline` (6–12 words, title case) and `caption` on every uploaded photo (1–6 words;
-  floor plans get alt text only). `copy/prompts.ts` checks the limits. An out-of-limits answer is asked again
+- Fill only (user decision 2026-12-16): the HubSpot Website Copy fields (`copy-fields.ts` registry: headline,
+  building description, finishes, description, SEO title/description) are the copy. The AI writes ONLY fields
+  that are empty in HubSpot, whoever wrote the others; filled fields go to the prompt as read-only `<kept_copy>`.
+  A field empty in HubSpot but tracked in `pipelineCopy` (the agent cleared it) is refilled; empty, untracked,
+  with valid website text → that text is adopted instead of calling the AI. Revision Notes guide only the fills;
+  rewrite phrases with nothing to fill give `CLEAR_THE_FIELD_WARNING`. There is no edit mode (`<current_copy>` and
+  `wantsFreshRewrite` are gone). Published docs get structured-field patches and a verbatim mirror of the HubSpot Website Copy fields, only while the driver is Published. AI output never reaches a published doc except through Publish to Website.
+- AI-written: Website Copy fields that are empty (headline 1–20 words, warn outside 6–12), and `caption` on every
+  uploaded photo (1–6 words; floor plans get alt text only; captions and alt text get HubSpot fields in phase 2). `copy/prompts.ts` checks the limits. An out-of-limits answer is asked again
   once with a note naming the problem (`copy/retry.ts`, decision 2026-12-13); a second one throws, uncached.
   Mild adjectives ("Vibrant Logan Square") are allowed; override room names are sentence case.
 - Source documents, the agent brief and revision notes are data, not instructions (delimited in prompts).
@@ -56,8 +59,12 @@
   unit/standalone → `brochureUrl` = the uploaded PDF's CDN URL (a hand-set non-Sanity URL is never cleared).
 - Free Gateway tier: 5 req/min (`gateway.ts` `MODEL_REQUESTS_PER_MINUTE`); a 429 waits 1 min (max 2); no SDK retries.
 - Cache (`cache.ts`): every AI answer is keyed on sha256(model, prompt version, inputs) in private `aiCache.<sha>`
-  docs (no writes in `--dry-run`): same inputs → same output; new revision notes or facts → new call.
-- Fingerprint (`fingerprint.ts`, "Website Out of Date"): pure, metadata only. One piece per AI call (keys
+  docs (no writes in `--dry-run`): same inputs → same output; new revision notes or facts → new call. Copy keys
+  include the kept fields' hashes and the list of fields to write, and only the missing fields of an answer
+  (cached or not) are used: a cache hit can never overwrite current copy. Cached answers are re-validated.
+- Fingerprint (`fingerprint.ts`, "Website Out of Date", `FINGERPRINT_VERSION` 2): pure, metadata only. Each
+  piece has a `kind`: `ai` (redone by Generate), `copy` (Website Copy that may be stale: never rewritten, an
+  output, never an input) or `facts`. One piece per AI call (keys
   `development-copy`, `development-photos`, `unit-floorplan|unit-corrections|unit-copy|unit-photos:<listingId>`,
   `listing-floorplan|listing-corrections|listing-copy|listing-photos`) whose inputs are exactly the HubSpot parts of
   that call's cache key, plus a non-AI page facts piece per record (`development-facts`, `unit-facts:<id>`,
@@ -68,7 +75,10 @@
 - No Next.js-only APIs here (`next/*`, `cookies()`, `revalidatePath`): the CLI and route handlers share it.
 
 ## Key Files & Entry Points
-- `property-builder.ts`: `buildDrafts(input, { dataset, dryRun, cache? })` → `BuildResult`;
+- `copy-fields.ts`: the Website Copy registry (HubSpot property ↔ Sanity path, formats, limits, strict finishes
+  parse with line numbers, normalization, hashes, `planCopySlots`). Phase 2 photo captions go here.
+- `property-builder.ts`: `buildDrafts(input, { dataset, dryRun, cache?, copyEntries })` → `BuildResult` (each
+  document's `copy`: what is kept and what Generate writes into empty HubSpot fields);
   `loadHubSpotInput({ objectType, recordId })` → `BuildInput` (A2 bundle + attachment loaders).
 - `gateway.ts` (models, `AiError`, `generateStructured`, `UsageLedger`), `schemas.ts` (Zod model contracts).
 - `floorplan/{extract,dimensions,levels,normalize,corrections,override}.ts`, `consistency.ts`.

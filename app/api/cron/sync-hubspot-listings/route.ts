@@ -18,7 +18,13 @@ export async function POST(request: Request) {
   }
   const report = await runSyncFromRoute(
     { kind: 'scan' },
-    { label: "revalidatePath('/', 'layout')", revalidateSite: () => revalidatePath('/', 'layout') }
+    {
+      label: 'revalidatePath',
+      revalidateSite: () => revalidatePath('/', 'layout'),
+      revalidatePaths: (paths) => {
+        for (const path of paths) revalidatePath(path)
+      },
+    }
   )
   return NextResponse.json(report, { status: report.ok ? 200 : 500 })
 }

@@ -169,7 +169,7 @@ Developments, their units and standalone SFH/condo listings have pages at `/inve
 
 ### HubSpot Listing Sync
 
-A Vercel Schedule (`sync-hubspot-listings`, every 2 minutes, `vercel.json`) runs the HubSpot `website_status` state machine: Generate AI Draft → Draft Ready → Publish to Website → Published (price/status/MLS sync) → Unpublish, with Sync Error on failure. HubSpot is its only notification surface (`website_status` + `ai_sync_notes`); failed runs answer non-2xx so they show in the Vercel logs. Logic is in `lib/listing-sync/`; read `lib/listing-sync/AGENTS.md` first. CLI: `npx tsx scripts/pipeline/sync.ts` (staging only; HubSpot writes need `--allow-records`).
+A Vercel Schedule (`sync-hubspot-listings`, every 2 minutes, `vercel.json`) runs the HubSpot `website_status` state machine: Generate AI Draft → Draft Ready → Publish to Website → Published (price/status/MLS sync) → Unpublish, with Sync Error on failure. The HubSpot Website Copy fields are the source of truth for page copy: the AI only fills empty ones, and edits are mirrored to Sanity (live on the next run while Published). HubSpot is its only notification surface (`website_status` + `ai_sync_notes`); failed runs answer non-2xx so they show in the Vercel logs. Logic is in `lib/listing-sync/`; read `lib/listing-sync/AGENTS.md` first. CLI: `npx tsx scripts/pipeline/sync.ts` (staging only; HubSpot writes need `--allow-records`).
 
 ### Key Schema Fields
 

@@ -25,6 +25,9 @@ import { AiError } from '../../lib/ai/gateway'
 import { loadHubSpotInput, PipelineInputError, type BuildInput } from '../../lib/ai/inputs'
 import { buildDrafts, type BuildResult } from '../../lib/ai/property-builder'
 import { createPipelineClient } from '../../lib/ai/sanity-client'
+import { trackedCopyEntries } from '../../lib/listing-sync/copy-sync'
+import { driverDocId } from '../../lib/listing-sync/source'
+import { readCopyLedger } from '../../lib/listing-sync/state'
 import { loadFixture } from './fixture'
 
 config({ path: '.env.local', quiet: true })
@@ -166,11 +169,15 @@ async function main(): Promise<void> {
   const sanityCache = createSanityAiCache(client, { dryRun: args.dryRun })
   const cache: AiCache = args.cacheDir ? createLayeredAiCache([createFileAiCache(args.cacheDir), sanityCache]) : sanityCache
 
+  // The sync's Website Copy ledger for this driver: untracked empty HubSpot fields adopt the website text.
+  const driver = bundle.kind === 'development' ? bundle.development : bundle.listing
+  const copyEntries = trackedCopyEntries(await readCopyLedger(client, driverDocId({ objectTypeId: driver.objectTypeId, id: driver.id })))
   const result = await buildDrafts(input, {
     dataset: args.dataset,
     dryRun: args.dryRun,
     cache,
     log: (line) => console.log(`  · ${line}`),
+    copyEntries,
   })
   printResult(result)
   if (args.report) {

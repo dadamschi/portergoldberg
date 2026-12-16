@@ -5,11 +5,12 @@
  */
 
 import { ClientError, type Action, type PatchOperations } from '@sanity/client'
-import { FINGERPRINT_VERSION, type BundleFingerprint, type FingerprintChange, type FingerprintPiece } from '../../lib/ai/fingerprint'
+import type { CopyBag } from '../../lib/ai/copy-fields'
+import { FINGERPRINT_VERSION, type BundleFingerprint, type FingerprintChange, type FingerprintPiece, type PieceKind } from '../../lib/ai/fingerprint'
 import type { BuildInput } from '../../lib/ai/inputs'
-import type { BuildResult, DocumentOutcome } from '../../lib/ai/property-builder'
+import type { BuildOptions, BuildResult, CopyOutcome, DocumentOutcome } from '../../lib/ai/property-builder'
 import type { ListingBundle } from '../../lib/hubspot/bundle'
-import type { WebsiteStatus } from '../../lib/hubspot/listing-properties'
+import type { DevelopmentCopyProperties, ListingCopyProperties, WebsiteStatus } from '../../lib/hubspot/listing-properties'
 import type { DevelopmentRecord, ListingRecord, WebsiteStatusChange } from '../../lib/hubspot/records'
 import { createHubSpotWriter, type HubSpotWriter } from '../../lib/listing-sync/hubspot-writer'
 import type { FingerprintFns } from '../../lib/listing-sync/out-of-date'
@@ -52,7 +53,21 @@ export class FakeSanity implements SyncClient {
     if (query.startsWith('*[_id in $ids]')) {
       const ids = params.ids
       if (!Array.isArray(ids)) throw new Error('fake Sanity: $ids must be a list')
-      return ids.flatMap((id) => this.docs.get(id) ?? []) as R
+      const docs = ids.flatMap((id) => this.docs.get(id) ?? [])
+      if (!query.includes('"seoTitle": seo.title')) return docs as R
+      // The sync's doc projection renames seo.title / seo.description and reads missing copy fields as null.
+      return docs.map((doc) => {
+        const seo = typeof doc.seo === 'object' && doc.seo !== null ? (doc.seo as { title?: string; description?: string }) : null
+        return {
+          ...doc,
+          headline: doc.headline ?? null,
+          architectureNarrative: doc.architectureNarrative ?? null,
+          finishPackages: doc.finishPackages ?? null,
+          description: doc.description ?? null,
+          seoTitle: seo?.title ?? null,
+          seoDescription: seo?.description ?? null,
+        }
+      }) as R
     }
     if (query.startsWith('*[_type == "listing" && parentDevelopment._ref == $developmentId')) {
       const parent = params.developmentId
@@ -143,8 +158,23 @@ export const DEV_DOC = `development-hs-${DEV_ID}`
 export const UNIT_A = '910000011'
 export const UNIT_B = '910000012'
 
+export function emptyDevelopmentCopy(): DevelopmentCopyProperties {
+  return { web_headline: null, web_building_description: null, web_finishes: null, web_seo_title: null, web_seo_description: null }
+}
+
+export function emptyListingCopy(): ListingCopyProperties {
+  return { web_description: null, web_seo_title: null, web_seo_description: null }
+}
+
 export function developmentRecord(
-  overrides: { id?: string; website_status?: WebsiteStatus | null; notes?: string | null; flag?: boolean | null; description?: string } = {}
+  overrides: {
+    id?: string
+    website_status?: WebsiteStatus | null
+    notes?: string | null
+    flag?: boolean | null
+    description?: string
+    copy?: Partial<DevelopmentCopyProperties>
+  } = {}
 ): DevelopmentRecord {
   const id = overrides.id ?? DEV_ID
   return {
@@ -176,13 +206,20 @@ export function developmentRecord(
       finish_highlights: null,
       brochure: null,
     },
+    copy: { ...emptyDevelopmentCopy(), ...overrides.copy },
   }
 }
 
 export function unitRecord(
   id: string,
   unitNumber: string,
-  overrides: { website_status?: WebsiteStatus | null; listing_status?: ListingRecord['unit']['listing_status']; hs_price?: number | null; bedrooms?: number } = {}
+  overrides: {
+    website_status?: WebsiteStatus | null
+    listing_status?: ListingRecord['unit']['listing_status']
+    hs_price?: number | null
+    bedrooms?: number
+    copy?: Partial<ListingCopyProperties>
+  } = {}
 ): ListingRecord {
   return {
     kind: 'listing',
@@ -207,6 +244,7 @@ export function unitRecord(
       outdoor_space: null, listing_status: overrides.listing_status === undefined ? 'active' : overrides.listing_status, exposure: null, unit_floor: null,
       floor_plan: null, brochure: null, rooms_override: null,
     },
+    copy: { ...emptyListingCopy(), ...overrides.copy },
   }
 }
 
@@ -232,6 +270,11 @@ export function sanityDoc(id: string, fields: Record<string, unknown>): Record<s
     mlsNumber: null,
     unitsAvailable: isDevelopment ? 2 : null,
     parentDevelopment: isDevelopment ? null : { _type: 'reference', _ref: DEV_DOC },
+    headline: null,
+    architectureNarrative: null,
+    finishPackages: null,
+    seo: null,
+    description: null,
     ...fields,
   }
 }
@@ -247,6 +290,9 @@ export class FakeHubSpot {
   statusChangedAt = '2026-12-13T20:00:00.000Z'
   loadInputCalls = 0
   listCheckDriversCalls = 0
+  readCopyCalls = 0
+  /** Test hook: runs right before Generate re-reads the Website Copy (an agent typing during the run). */
+  beforeReadCopy: (() => void) | null = null
   private clock = Date.parse('2026-12-13T12:00:00.000Z')
 
   add(bundle: ListingBundle): void {
@@ -289,7 +335,8 @@ export class FakeHubSpot {
                 target.sync[property] = value === '' ? null : value
                 break
               default:
-                throw new Error(`fake HubSpot: unexpected property ${property}`)
+                if (!(property in target.copy)) throw new Error(`fake HubSpot: unexpected property ${property}`)
+                Object.assign(target.copy, { [property]: value })
             }
           }
         })
@@ -327,6 +374,17 @@ export class FakeHubSpot {
         const record = bundle.kind === 'development' ? bundle.development : bundle.listing
         return { value: record.sync.website_status, changedAt: this.statusChangedAt }
       },
+      readCopy: async (records) => {
+        this.readCopyCalls++
+        this.beforeReadCopy?.()
+        const bags = new Map<string, CopyBag>()
+        for (const ref of records) {
+          const record = this.records().find((candidate) => candidate.objectTypeId === ref.objectTypeId && candidate.id === ref.id)
+          if (!record) throw new Error(`fake HubSpot: no record ${driverKey(ref)}`)
+          bags.set(driverKey(ref), structuredClone(record.copy))
+        }
+        return bags
+      },
     }
   }
 }
@@ -351,16 +409,17 @@ export function fakeFingerprints(): FingerprintFns & { setIncomparable(value: bo
   let incomparable = false
   const fingerprintBundle = (input: BuildInput): BundleFingerprint => {
     const pieces: Record<string, FingerprintPiece> = {}
-    const add = (key: string, label: string, ai: boolean, inputs: Record<string, string | null>) => {
-      pieces[key] = { label, ai, inputs, hash: JSON.stringify(Object.entries(inputs).sort()) }
+    const add = (key: string, label: string, kind: PieceKind, inputs: Record<string, string | null>) => {
+      pieces[key] = { label, kind, inputs, hash: JSON.stringify(Object.entries(inputs).sort()) }
     }
     const bundle = input.bundle
     if (bundle.kind !== 'development') throw new Error('fake fingerprint: development bundles only')
-    add('development-copy', 'Building description', true, { Description: bundle.development.native.hs_description })
+    add('development-copy', 'Building Website Copy', 'copy', { Description: bundle.development.native.hs_description })
     for (const unit of bundle.units) {
       const number = unit.unit.unit_number ?? unit.id
-      add(`unit-copy:${unit.id}`, `Unit #${number} description`, true, { [`Bedrooms (#${number})`]: text(unit.native.hs_bedrooms) })
-      add(`unit-facts:${unit.id}`, `Unit #${number} page facts`, false, { [`Monthly HOA (#${number})`]: text(unit.unit.hoa_monthly) })
+      add(`unit-floorplan:${unit.id}`, `Unit #${number} floor plan reading`, 'ai', { [`Unit Floor (#${number})`]: unit.unit.unit_floor })
+      add(`unit-copy:${unit.id}`, `Unit #${number} Website Copy`, 'copy', { [`Bedrooms (#${number})`]: text(unit.native.hs_bedrooms) })
+      add(`unit-facts:${unit.id}`, `Unit #${number} page facts`, 'facts', { [`Monthly HOA (#${number})`]: text(unit.unit.hoa_monthly) })
     }
     return { version: FINGERPRINT_VERSION, pieces }
   }
@@ -374,23 +433,34 @@ export function fakeFingerprints(): FingerprintFns & { setIncomparable(value: bo
       .filter((name) => (before.get(name) ?? null) !== (after.get(name) ?? null))
       .map((name) => ({ label: name, before: before.get(name) ?? null, after: after.get(name) ?? null }))
     const keys = [...new Set([...Object.keys(current.pieces), ...Object.keys(stored.pieces)])]
-    const aiRedo = keys
-      .filter((key) => {
-        const a = stored.pieces[key]
-        const b = current.pieces[key]
-        return (a?.ai || b?.ai) && a?.hash !== b?.hash
-      })
-      .map((key) => (current.pieces[key] ?? stored.pieces[key]).label)
-    return { changed, aiRedo }
+    const changedOf = (kind: PieceKind) =>
+      keys
+        .filter((key) => {
+          const a = stored.pieces[key]
+          const b = current.pieces[key]
+          return (a?.kind === kind || b?.kind === kind) && a?.hash !== b?.hash
+        })
+        .map((key) => (current.pieces[key] ?? stored.pieces[key]).label)
+    return { changed, aiRedo: changedOf('ai'), copyMayBeStale: changedOf('copy') }
   }
   return { fingerprintBundle, compareFingerprints, setIncomparable: (value) => (incomparable = value) }
 }
 
 export const AI_NOTES = 'AI draft 2026-12-13 20:00 UTC · draft saved · dataset staging · 3 AI calls, 0 reused\n\n1658 N. Burling (TEST)\n  Building copy written.'
 
-/** Records the input it was given; returns drafts for the development and every unit (no Sanity writes). */
-export function fakeBuild(): { build: (input: BuildInput) => Promise<BuildResult>; inputs: BuildInput[] } {
+/**
+ * Records the input (and options) it was given; returns drafts for the development and every unit (no Sanity
+ * writes). `copy` sets the Website Copy outcome per HubSpot record id (default: none).
+ */
+export function fakeBuild(): {
+  build: (input: BuildInput, options: BuildOptions) => Promise<BuildResult>
+  inputs: BuildInput[]
+  options: BuildOptions[]
+  copy: Map<string, CopyOutcome[]>
+} {
   const inputs: BuildInput[] = []
+  const optionsSeen: BuildOptions[] = []
+  const copy = new Map<string, CopyOutcome[]>()
   const outcome = (fields: Pick<DocumentOutcome, 'hubspotId' | 'hubspotObjectTypeId' | 'role' | 'type' | 'documentId' | 'unitNumber' | 'statusType'>): DocumentOutcome => ({
     ...fields,
     draftId: `drafts.${fields.documentId}`,
@@ -402,9 +472,11 @@ export function fakeBuild(): { build: (input: BuildInput) => Promise<BuildResult
     correctionsApplied: [],
     revisionNotesSha: null,
     pendingFields: [],
+    copy: copy.get(fields.hubspotId) ?? [],
   })
-  const build = async (input: BuildInput): Promise<BuildResult> => {
+  const build = async (input: BuildInput, options: BuildOptions): Promise<BuildResult> => {
     inputs.push(input)
+    optionsSeen.push(options)
     const bundle = input.bundle
     if (bundle.kind !== 'development') throw new Error('fake build: development bundles only')
     const documents = [
@@ -426,7 +498,7 @@ export function fakeBuild(): { build: (input: BuildInput) => Promise<BuildResult
       cache: { label: 'fake', skippedWrites: 0 },
     }
   }
-  return { build, inputs }
+  return { build, inputs, options: optionsSeen, copy }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -439,11 +511,13 @@ export type Harness = {
   fingerprints: ReturnType<typeof fakeFingerprints>
   build: ReturnType<typeof fakeBuild>
   revalidations: number
+  /** Page paths revalidated one by one (the Website Copy mirror). */
+  revalidatedPaths: string[]
   logs: string[]
 }
 
 export function harness(): Harness {
-  return { sanity: new FakeSanity(), hubspot: new FakeHubSpot(), fingerprints: fakeFingerprints(), build: fakeBuild(), revalidations: 0, logs: [] }
+  return { sanity: new FakeSanity(), hubspot: new FakeHubSpot(), fingerprints: fakeFingerprints(), build: fakeBuild(), revalidations: 0, revalidatedPaths: [], logs: [] }
 }
 
 export type RunResult = { report: RunReport; writer: HubSpotWriter }
@@ -453,25 +527,38 @@ export async function runOnce(
   h: Harness,
   target: RunTarget,
   at: string,
-  extra: Partial<Pick<RunOptions, 'sweep' | 'sweepBatch' | 'simulateCrashAfter' | 'lockStaleAfterMs'>> = {}
+  extra: Partial<Pick<RunOptions, 'sweep' | 'sweepBatch' | 'simulateCrashAfter' | 'lockStaleAfterMs'>> & { writerMode?: 'print' | 'write' } = {}
 ): Promise<RunResult> {
-  const writer = createHubSpotWriter({ mode: 'print', allow: null, log: () => undefined })
+  const { writerMode, ...runExtra } = extra
+  // Write mode: a fake HubSpot endpoint that confirms every id (the writes are applied after the run, as in print mode).
+  const writer =
+    writerMode === 'write'
+      ? createHubSpotWriter({ mode: 'write', allow: { kind: 'all' }, log: () => undefined, fetchImpl: fakeHubSpotFetch })
+      : createHubSpotWriter({ mode: 'print', allow: null, log: () => undefined })
+  if (writerMode === 'write') process.env.HUBSPOT_API_KEY ??= 'fake-hubspot-key'
   const clock = Date.parse(at)
   if (Number.isNaN(clock)) throw new Error(`runOnce: "${at}" is not a date`)
   const report = await runListingSync(
-    { target, dataset: 'staging', dryRun: false, siteUrl: 'http://localhost:3000', maxDurationMs: 800_000, now: () => new Date(clock), runId: `run-${at}`, ...extra },
+    { target, dataset: 'staging', dryRun: false, siteUrl: 'http://localhost:3000', maxDurationMs: 800_000, now: () => new Date(clock), runId: `run-${at}`, ...runExtra },
     {
       source: h.hubspot.source(),
       writer,
-      revalidator: { label: 'fake', revalidateSite: () => void h.revalidations++ },
+      revalidator: { label: 'fake', revalidateSite: () => void h.revalidations++, revalidatePaths: (paths) => void h.revalidatedPaths.push(...paths) },
       log: (line) => h.logs.push(line),
       client: h.sanity,
-      build: (input) => h.build.build(input),
+      build: (input, options) => h.build.build(input, options),
       fingerprints: h.fingerprints,
     }
   )
   h.hubspot.applyWrites(writer)
   return { report, writer }
+}
+
+const fakeHubSpotFetch: typeof fetch = async (_url, init) => {
+  const body: unknown = JSON.parse(String(init?.body ?? '{}'))
+  const inputs = typeof body === 'object' && body !== null && 'inputs' in body && Array.isArray(body.inputs) ? body.inputs : []
+  const results = inputs.map((input: unknown) => ({ id: typeof input === 'object' && input !== null && 'id' in input ? input.id : null }))
+  return new Response(JSON.stringify({ status: 'COMPLETE', results }), { status: 200 })
 }
 
 /** Every property written to one record in a run, in order. */

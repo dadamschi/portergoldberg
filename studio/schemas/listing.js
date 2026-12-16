@@ -1,7 +1,7 @@
 import { defineType, defineField, defineArrayMember } from "sanity";
 import { hubspotIdField } from "../lib/hubspot-id";
 import { photoMember } from "../lib/photos";
-import { synced, aiWritten, syncedIfLinked } from "../lib/sync-notes";
+import { synced, aiWritten, hubspotCopy, syncedIfLinked } from "../lib/sync-notes";
 
 const LISTING_TYPES = [
   { title: "Single-Family Home", value: "sfh" },
@@ -386,7 +386,7 @@ export const listing = defineType({
       type: "text",
       rows: 8,
       fieldset: "page",
-      description: aiWritten("Development units only describe the unit. Building copy lives on the development."),
+      description: hubspotCopy("Website Description", "Development units only describe the unit. Building copy lives on the development."),
     }),
     defineField({
       name: "photos",
@@ -402,7 +402,7 @@ export const listing = defineType({
       title: "SEO",
       type: "seo",
       fieldset: "page",
-      description: aiWritten(),
+      description: hubspotCopy("Website SEO Title / Website SEO Description"),
     }),
     hubspotIdField("listing", "Listing", { fieldset: "hubspot" }),
   ],

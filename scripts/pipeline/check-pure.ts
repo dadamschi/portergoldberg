@@ -4,10 +4,28 @@
  */
 
 import assert from 'node:assert/strict'
-import { cacheKey } from '../../lib/ai/cache'
-import { developmentPromptText, type DevelopmentFacts } from '../../lib/ai/copy/development'
+import { cacheKey, type AiCache } from '../../lib/ai/cache'
+import { cleanFinishPackages, developmentPromptText, type DevelopmentFacts } from '../../lib/ai/copy/development'
 import { listingPromptText, type ListingFacts } from '../../lib/ai/copy/listing'
-import { unitCopyCacheInputs, unitPromptText, type DevelopmentContext, type UnitFacts } from '../../lib/ai/copy/unit'
+import { generateUnitCopy, unitCopyCacheInputs, unitPromptText, type DevelopmentContext, type UnitFacts, type UnitFill } from '../../lib/ai/copy/unit'
+import {
+  asksForRewrite,
+  CLEAR_THE_FIELD_WARNING,
+  COPY_FIELDS,
+  copyEntryKey,
+  copyFieldDef,
+  copySlotsLine,
+  finishPackagesValue,
+  formatCopyValue,
+  formatFinishes,
+  normalizeCopyText,
+  parseCopyField,
+  parseFinishes,
+  planCopySlots,
+  sameCopyValue,
+  sanityCopyFields,
+  type SanityCopy,
+} from '../../lib/ai/copy-fields'
 import { unitMixHubSpotRanges, unitMixOf, unitMixPromptLines } from '../../lib/ai/copy/unit-mix'
 import {
   compareFingerprints,
@@ -40,10 +58,9 @@ import {
   headlineProblems,
   normalizeBrand,
   repeatedPhrases,
-  wantsFreshRewrite,
   wordCount,
 } from '../../lib/ai/copy/prompts'
-import { AiError } from '../../lib/ai/gateway'
+import { AiError, UsageLedger } from '../../lib/ai/gateway'
 import type { UserContent } from 'ai'
 import {
   assertAllowlisted,
@@ -610,10 +627,14 @@ function touchFile(input: BuildInput, fileId: string, updatedAt = '2026-12-14T09
   input.attachments[index] = { ...input.attachments[index], updatedAt }
 }
 
+function redoOf(change: FingerprintChange): Pick<FingerprintChange, 'aiRedo' | 'copyMayBeStale'> {
+  return { aiRedo: change.aiRedo, copyMayBeStale: change.copyMayBeStale }
+}
+
 function diff(base: BuildInput, next: BuildInput): FingerprintChange {
   const result = compareFingerprints(fingerprintBundle(base), fingerprintBundle(next))
   if (result === 'incomparable') throw new Error('unexpected incomparable')
-  if (result.aiRedo.length > 0) assert.ok(result.changed.length > 0, 'an AI redo always comes with a change')
+  if (result.aiRedo.length > 0 || result.copyMayBeStale.length > 0) assert.ok(result.changed.length > 0, 'a redo or stale copy always comes with a change')
   return result
 }
 
@@ -641,8 +662,13 @@ async function fingerprintChecks(): Promise<void> {
       `unit-floorplan:${UNIT_2S}`,
       `unit-photos:${UNIT_1N}`,
     ])
-    assert.equal(fp.pieces[`unit-copy:${UNIT_2N}`].label, 'Unit #2N description')
-    assert.equal(fp.pieces[`unit-facts:${UNIT_2N}`].ai, false)
+    assert.equal(fp.pieces[`unit-copy:${UNIT_2N}`].label, 'Unit #2N Website Copy')
+    assert.equal(fp.pieces[`unit-copy:${UNIT_2N}`].kind, 'copy')
+    assert.equal(fp.pieces[`unit-facts:${UNIT_2N}`].kind, 'facts')
+    assert.equal(fp.pieces[`unit-floorplan:${UNIT_2N}`].kind, 'ai')
+    for (const piece of Object.values(fp.pieces)) {
+      for (const name of Object.keys(piece.inputs)) assert.doesNotMatch(name, /^Website (Headline|Building Description|Finishes|Description|SEO)/, 'Website Copy fields are outputs, never inputs')
+    }
     assert.equal(fp.pieces['development-copy'].inputs['Bedroom range (building)'], '3')
     assert.equal(fp.pieces['development-copy'].inputs['Bathroom range (building)'], '2.1 to 3.1')
     assert.equal(fp.pieces['development-copy'].inputs['Square footage range (building)'], '1,900 to 3,050')
@@ -668,7 +694,7 @@ async function fingerprintChecks(): Promise<void> {
       input.attachments.reverse()
     })
     assert.deepEqual(fingerprintBundle(shuffled), fp, 'unit and attachment order do not matter')
-    assert.deepEqual(compareFingerprints(fp, fingerprintBundle(base)), { changed: [], aiRedo: [] })
+    assert.deepEqual(compareFingerprints(fp, fingerprintBundle(base)), { changed: [], aiRedo: [], copyMayBeStale: [] })
     // Stored JSON with every key order reversed still parses (the hash sorts names) and compares equal.
     const reversed: unknown = JSON.parse(
       JSON.stringify(fp, (_key, value: unknown) =>
@@ -677,7 +703,7 @@ async function fingerprintChecks(): Promise<void> {
     )
     const parsed = parseBundleFingerprint(reversed)
     if (parsed === 'incomparable') throw new Error('unexpected incomparable')
-    assert.deepEqual(compareFingerprints(parsed, fp), { changed: [], aiRedo: [] })
+    assert.deepEqual(compareFingerprints(parsed, fp), { changed: [], aiRedo: [], copyMayBeStale: [] })
     assert.equal(parseBundleFingerprint({ version: FINGERPRINT_VERSION + 1, pieces: {} }), 'incomparable')
     const tampered = parseBundleFingerprint(JSON.parse(JSON.stringify(fp)))
     if (tampered === 'incomparable') throw new Error('unexpected incomparable')
@@ -696,7 +722,7 @@ async function fingerprintChecks(): Promise<void> {
         { label: 'Bedroom range (building)', before: '3', after: '2 to 3' },
         { label: 'Bedrooms (#2N)', before: '3', after: '2' },
       ],
-      aiRedo: ['Building description', 'Unit #2N description'],
+      aiRedo: [], copyMayBeStale: ['Building Website Copy', 'Unit #2N Website Copy'],
     })
     // Inside an unchanged range (2 to 3 before and after): the building copy stays.
     const mixed = edited(base, (input) => {
@@ -706,7 +732,7 @@ async function fingerprintChecks(): Promise<void> {
     const back = edited(mixed, (input) => {
       unitOf(input, UNIT_2N).native.hs_bedrooms = 3
     })
-    assert.deepEqual(diff(mixed, back), { changed: [{ label: 'Bedrooms (#2N)', before: '2', after: '3' }], aiRedo: ['Unit #2N description'] })
+    assert.deepEqual(diff(mixed, back), { changed: [{ label: 'Bedrooms (#2N)', before: '2', after: '3' }], aiRedo: [], copyMayBeStale: ['Unit #2N Website Copy'] })
   })
 
   await checkAsync('fingerprint: square footage inside the summary range does not redo the building copy', async () => {
@@ -715,7 +741,7 @@ async function fingerprintChecks(): Promise<void> {
     })
     assert.deepEqual(diff(base, inside), {
       changed: [{ label: 'Square Footage (#1S)', before: '3,000', after: '3,010' }],
-      aiRedo: ['Unit #1S description'],
+      aiRedo: [], copyMayBeStale: ['Unit #1S Website Copy'],
     })
     // The building copy key holds the same summary.
     const mixOf = (input: BuildInput) =>
@@ -731,7 +757,7 @@ async function fingerprintChecks(): Promise<void> {
       unitOf(input, UNIT_2N).native.hs_square_footage = 1910
       unitOf(input, UNIT_2S).native.hs_square_footage = 1910
     })
-    assert.deepEqual(diff(base, smallest).aiRedo, ['Building description', 'Unit #2N description', 'Unit #2S description'])
+    assert.deepEqual(redoOf(diff(base, smallest)), { aiRedo: [], copyMayBeStale: ['Building Website Copy', 'Unit #2N Website Copy', 'Unit #2S Website Copy'] })
   })
 
   await checkAsync('fingerprint: page-facts-only changes need no AI', async () => {
@@ -750,12 +776,12 @@ async function fingerprintChecks(): Promise<void> {
         { label: 'Brochure (#1N)', before: brochure('2026-12-13 12:00:00'), after: brochure('2026-12-14 09:30:00') },
         { label: 'Annual Taxes (#2S)', before: null, after: '15,250' },
       ],
-      aiRedo: [],
+      aiRedo: [], copyMayBeStale: [],
     })
     // A floor plan on a Rooms Override unit is only uploaded: page facts, no reading.
     const overrideDiff = diff(base, edited(base, (input) => touchFile(input, '9100000121')))
     assert.deepEqual(overrideDiff.changed.map((change) => change.label), ['Floor Plan (#1S)'])
-    assert.deepEqual(overrideDiff.aiRedo, [])
+    assert.deepEqual(redoOf(overrideDiff), { aiRedo: [], copyMayBeStale: [] })
   })
 
   await checkAsync('fingerprint: price, MLS Number, Website Listing Status and sync-written fields are no change', async () => {
@@ -773,7 +799,7 @@ async function fingerprintChecks(): Promise<void> {
       developmentOf(input).sync.website_status = 'draft_ready'
       developmentOf(input).sync.last_synced_at = '2026-12-14T09:30:00.000Z'
     })
-    assert.deepEqual(diff(base, synced), { changed: [], aiRedo: [] })
+    assert.deepEqual(diff(base, synced), { changed: [], aiRedo: [], copyMayBeStale: [] })
   })
 
   await checkAsync('fingerprint: a unit joining or leaving the draft is one entry', async () => {
@@ -782,7 +808,7 @@ async function fingerprintChecks(): Promise<void> {
     })
     assert.deepEqual(diff(base, offMarket), {
       changed: [{ label: 'Unit #2N', before: 'on the website draft', after: 'removed from the website draft' }],
-      aiRedo: [],
+      aiRedo: [], copyMayBeStale: [],
     })
     const internal = edited(base, (input) => {
       unitOf(input, UNIT_2N).sync.website_status = 'internal_only'
@@ -790,7 +816,7 @@ async function fingerprintChecks(): Promise<void> {
     assert.deepEqual(diff(base, internal), diff(base, offMarket))
     assert.deepEqual(diff(offMarket, base), {
       changed: [{ label: 'Unit #2N', before: null, after: 'added to the website draft' }],
-      aiRedo: ['Unit #2N floor plan reading', 'Unit #2N description'],
+      aiRedo: ['Unit #2N floor plan reading'], copyMayBeStale: ['Unit #2N Website Copy'],
     })
     // A new unit Listing associated with the Project: the unit count changes the building copy too.
     const withNewUnit =
@@ -808,11 +834,11 @@ async function fingerprintChecks(): Promise<void> {
         { label: 'Number of units (building)', before: '4', after: '5' },
         { label: 'Unit #3N', before: null, after: 'added to the website draft' },
       ],
-      aiRedo: ['Building description', 'Unit #3N description'],
+      aiRedo: [], copyMayBeStale: ['Building Website Copy', 'Unit #3N Website Copy'],
     })
     assert.deepEqual(diff(base, edited(base, withNewUnit('packaging_prep'))), {
       changed: [{ label: 'Number of units (building)', before: '4', after: '5' }],
-      aiRedo: ['Building description'],
+      aiRedo: [], copyMayBeStale: ['Building Website Copy'],
     })
   })
 
@@ -822,31 +848,31 @@ async function fingerprintChecks(): Promise<void> {
     })
     assert.deepEqual(diff(base, tone), {
       changed: [{ label: 'Revision Notes (#1N)', before: null, after: 'Emphasize the garage roof deck.' }],
-      aiRedo: ['Unit #1N description'],
+      aiRedo: [], copyMayBeStale: ['Unit #1N Website Copy'],
     })
     const sizes = edited(base, (input) => {
       unitOf(input, UNIT_1N).sync.revision_notes = "Kitchen is 12' x 14'."
     })
-    assert.deepEqual(diff(base, sizes).aiRedo, ['Unit #1N room size corrections', 'Unit #1N description'])
+    assert.deepEqual(redoOf(diff(base, sizes)), { aiRedo: ['Unit #1N room size corrections'], copyMayBeStale: ['Unit #1N Website Copy'] })
     const building = edited(base, (input) => {
       developmentOf(input).sync.revision_notes = 'Lead with the elevator.'
     })
-    assert.deepEqual(diff(base, building).aiRedo, ['Building description'])
+    assert.deepEqual(redoOf(diff(base, building)), { aiRedo: [], copyMayBeStale: ['Building Website Copy'] })
     const blank = edited(base, (input) => {
       unitOf(input, UNIT_1N).sync.revision_notes = '   '
     })
-    assert.deepEqual(diff(base, blank), { changed: [], aiRedo: [] }, 'blank notes are no notes')
+    assert.deepEqual(diff(base, blank), { changed: [], aiRedo: [], copyMayBeStale: [] }, 'blank notes are no notes')
   })
 
   await checkAsync('fingerprint: a new floor plan file redoes that reading and the copy that depends on it; an amenity redoes only the building', async () => {
     const plan = (day: string) => `"1658-N-Burling-Unit-2N-Floor-Plan.jpg" (file 9100000131), updated ${day} UTC`
     assert.deepEqual(diff(base, edited(base, (input) => touchFile(input, '9100000131'))), {
       changed: [{ label: 'Floor Plan (#2N)', before: plan('2026-12-13 12:00:00'), after: plan('2026-12-14 09:30:00') }],
-      aiRedo: ['Unit #2N floor plan reading', 'Unit #2N description'],
+      aiRedo: ['Unit #2N floor plan reading'], copyMayBeStale: ['Unit #2N Website Copy'],
     })
     const sized = diff(base, edited(base, (input) => touchFile(input, '9100000141', '2026-12-14T09:30:00.123Z')))
     assert.equal(sized.changed[0].after, '"1658-N-Burling-Unit-2S-Floor-Plan.jpg" (file 9100000141), updated 2026-12-14 09:30:00.123 UTC')
-    assert.deepEqual(sized.aiRedo, ['Unit #2S floor plan reading', 'Unit #2S room size corrections', 'Unit #2S description'])
+    assert.deepEqual(redoOf(sized), { aiRedo: ['Unit #2S floor plan reading', 'Unit #2S room size corrections'], copyMayBeStale: ['Unit #2S Website Copy'] })
     const photo = edited(base, (input) => {
       input.attachments.push({ ...input.attachments[0], fileId: '9100000132', name: 'Unit-2N-kitchen', recordIds: [UNIT_2N] })
     })
@@ -854,17 +880,17 @@ async function fingerprintChecks(): Promise<void> {
       changed: [
         { label: 'Photo "Unit-2N-kitchen.jpg" (#2N)', before: null, after: '"Unit-2N-kitchen.jpg" (file 9100000132), updated 2026-12-13 12:00:00 UTC' },
       ],
-      aiRedo: ['Unit #2N photo captions'],
+      aiRedo: ['Unit #2N photo captions'], copyMayBeStale: [],
     })
     const amenity = edited(base, (input) => {
       developmentOf(input).building.shared_amenities += '\nBike room'
     })
-    assert.deepEqual(diff(base, amenity).aiRedo, ['Building description'], 'no unit copy is redone')
+    assert.deepEqual(redoOf(diff(base, amenity)), { aiRedo: [], copyMayBeStale: ['Building Website Copy'] }, 'no unit copy is redone')
     const bullets = edited(base, (input) => {
       const building = developmentOf(input).building
       building.shared_amenities = `- ${(building.shared_amenities ?? '').split('\n').join('\n\n- ')}\n`
     })
-    assert.deepEqual(diff(base, bullets), { changed: [], aiRedo: [] }, 'bullets and blank lines are read away, as Generate does')
+    assert.deepEqual(diff(base, bullets), { changed: [], aiRedo: [], copyMayBeStale: [] }, 'bullets and blank lines are read away, as Generate does')
   })
 
   await checkAsync('fingerprint: changes come in a stable order (building, then units by number); a renumbered unit is one change', async () => {
@@ -879,21 +905,13 @@ async function fingerprintChecks(): Promise<void> {
       result.changed.map((change) => change.label),
       ['Neighborhood (building)', 'Bedroom range (building)', 'Exposure (#1N)', 'Parking (#1N)', 'Bedrooms (#2S)']
     )
-    assert.deepEqual(result.aiRedo, [
-      'Building description',
-      'Building photo captions',
-      'Unit #1N description',
-      'Unit #1N photo captions',
-      'Unit #1S description',
-      'Unit #2N description',
-      'Unit #2S description',
-    ])
+    assert.deepEqual(redoOf(result), { aiRedo: ['Building photo captions', 'Unit #1N photo captions'], copyMayBeStale: ['Building Website Copy', 'Unit #1N Website Copy', 'Unit #1S Website Copy', 'Unit #2N Website Copy', 'Unit #2S Website Copy'] })
     const renumbered = edited(base, (input) => {
       unitOf(input, UNIT_2N).unit.unit_number = '2NW'
     })
     assert.deepEqual(diff(base, renumbered), {
       changed: [{ label: 'Unit Number (#2NW)', before: '2N', after: '2NW' }],
-      aiRedo: ['Unit #2NW floor plan reading', 'Unit #2NW description'],
+      aiRedo: ['Unit #2NW floor plan reading'], copyMayBeStale: ['Unit #2NW Website Copy'],
     })
   })
 
@@ -914,80 +932,57 @@ async function fingerprintChecks(): Promise<void> {
     const built = edited(standalone, (input) => {
       if (input.bundle.kind === 'standalone') input.bundle.listing.native.hs_year_built = 1930
     })
-    assert.deepEqual(diff(standalone, built), { changed: [{ label: 'Year Built', before: '1929', after: '1930' }], aiRedo: ['Listing description'] })
+    assert.deepEqual(diff(standalone, built), { changed: [{ label: 'Year Built', before: '1929', after: '1930' }], aiRedo: [], copyMayBeStale: ['Listing Website Copy'] })
     const priced = edited(standalone, (input) => {
       if (input.bundle.kind === 'standalone') input.bundle.listing.native.hs_price = 999000
     })
-    assert.deepEqual(diff(standalone, priced), { changed: [], aiRedo: [] })
+    assert.deepEqual(diff(standalone, priced), { changed: [], aiRedo: [], copyMayBeStale: [] })
   })
 }
 
-check('unit copy cache key ignores the building copy; the prompt still shows it', () => {
-  const facts: UnitFacts = {
-    unitNumber: '2N',
-    beds: '3',
-    baths: '2.5',
-    sqft: '1,900 ft²',
-    floor: '2',
-    exposure: 'East and West',
-    outdoorSpace: null,
-    parking: null,
-    interiorLevels: ['2nd Floor'],
-    rooms: [{ name: 'Kitchen', level: '2nd Floor', dimensionsRaw: '10′ × 16′' }],
-  }
-  const building: DevelopmentContext = {
+const UNIT_FACTS: UnitFacts = {
+  unitNumber: '2N',
+  beds: '3',
+  baths: '2.5',
+  sqft: '1,900 ft²',
+  floor: '2',
+  exposure: 'East and West',
+  outdoorSpace: null,
+  parking: null,
+  interiorLevels: ['2nd Floor'],
+  rooms: [{ name: 'Kitchen', level: '2nd Floor', dimensionsRaw: '10′ × 16′' }],
+}
+const BUILDING: DevelopmentContext = {
+  address: '1658 N. Burling',
+  neighborhood: 'Lincoln Park',
+  architectureNarrative: 'A boutique building with an elevator.',
+  sharedAmenities: ['Elevator'],
+  finishPackageTitles: ['Kitchen'],
+}
+const ALL_UNIT_FIELDS: UnitFill = { kept: [], missing: ['description', 'seoTitle', 'seoDescription'] }
+
+check('fill-only prompts: kept Website Copy is read-only context; only empty fields are asked for; no edit mode', () => {
+  const fill: UnitFill = { kept: [{ name: 'description', text: 'Approved unit text.' }], missing: ['seoTitle', 'seoDescription'] }
+  const text = unitPromptText(UNIT_FACTS, BUILDING, 'Emphasize the light.', fill)
+  assert.match(text, /<revision_notes>[\s\S]*<kept_copy>\ndescription:\nApproved unit text\.\n<\/kept_copy>[\s\S]*<fields_to_write>\nseoTitle\nseoDescription\n<\/fields_to_write>/)
+  assert.doesNotMatch(text, /current_copy/)
+  assert.ok(text.includes('A boutique building with an elevator.'), 'the building copy stays as do-not-repeat context')
+  assert.doesNotMatch(unitPromptText(UNIT_FACTS, BUILDING, null, ALL_UNIT_FIELDS), /<kept_copy>|<revision_notes>/)
+  assert.throws(() => unitPromptText(UNIT_FACTS, BUILDING, null, { kept: [], missing: [] }), /no fields to write/)
+  const developmentFacts: DevelopmentFacts = {
     address: '1658 N. Burling',
     neighborhood: 'Lincoln Park',
-    architectureNarrative: 'A boutique building with an elevator.',
-    sharedAmenities: ['Elevator'],
-    finishPackageTitles: ['Kitchen'],
-  }
-  const key = (context: DevelopmentContext, notes: string | null = null) =>
-    cacheKey({ kind: 'unit-copy', model: 'm', promptVersion: 'v', inputs: unitCopyCacheInputs(facts, context, notes) })
-  const rewritten = { ...building, architectureNarrative: 'A different narrative.', sharedAmenities: ['Elevator', 'Bike room'], finishPackageTitles: [] }
-  assert.equal(key(rewritten), key(building), 'a new building narrative, amenity or finish package keeps the unit key')
-  assert.notEqual(key({ ...building, address: '1660 N. Burling' }), key(building))
-  assert.notEqual(key({ ...building, neighborhood: 'Old Town' }), key(building))
-  assert.notEqual(key(building, 'Emphasize the light.'), key(building))
-  assert.ok(unitPromptText(facts, building, null, null).includes('A boutique building with an elevator.'), 'the prompt keeps the do-not-repeat context')
-})
-
-check('edit instead of rewrite: current copy on every uncached call, dropped only for a fresh start', () => {
-  for (const fresh of ['Rewrite from scratch.', 'Please start over', 'Start fresh with the roof deck', 'A fresh rewrite, please', 'Completely new copy']) {
-    assert.equal(wantsFreshRewrite(fresh), true, fresh)
-  }
-  for (const edit of [null, 'Rewrite the second paragraph', 'Emphasize the fresh air on the roof deck', 'Kitchen is 12 x 14']) {
-    assert.equal(wantsFreshRewrite(edit), false, String(edit))
-  }
-  const facts: UnitFacts = {
-    unitNumber: '2N',
-    beds: '3',
-    baths: null,
-    sqft: null,
-    floor: null,
-    exposure: null,
-    outdoorSpace: null,
-    parking: null,
-    interiorLevels: [],
-    rooms: [],
-  }
-  const building: DevelopmentContext = {
-    address: '1658 N. Burling',
-    neighborhood: null,
-    architectureNarrative: 'Narrative.',
+    city: 'Chicago',
+    projectType: 'new construction',
+    totalUnits: 4,
+    estimatedDelivery: null,
     sharedAmenities: [],
-    finishPackageTitles: [],
+    finishHighlights: [],
+    brief: null,
+    unitMix: unitMixOf([{ beds: 3, baths: 2.1, sqft: 1900 }]),
   }
-  const current = { description: 'Approved unit text.', seoTitle: 'Unit 2N', seoDescription: null }
-  assert.match(unitPromptText(facts, building, null, current), /<current_copy>\n[\s\S]*Approved unit text\./, 'no notes: still an edit')
-  assert.match(unitPromptText(facts, building, 'Rewrite the second paragraph', current), /<revision_notes>[\s\S]*<current_copy>/)
-  assert.doesNotMatch(unitPromptText(facts, building, 'Rewrite from scratch', current), /<current_copy>/)
-  assert.doesNotMatch(unitPromptText(facts, building, null, null), /<current_copy>/)
-  assert.doesNotMatch(
-    unitPromptText(facts, building, null, { description: '  ', seoTitle: null, seoDescription: null }),
-    /<current_copy>/,
-    'an empty draft is no copy to edit'
-  )
+  const developmentText = developmentPromptText(developmentFacts, null, { kept: [{ name: 'headline', text: 'Approved Headline' }], missing: ['seoTitle'] })
+  assert.match(developmentText, /<kept_copy>\nheadline:\nApproved Headline\n<\/kept_copy>\n\n<fields_to_write>\nseoTitle\n<\/fields_to_write>$/)
   const listingFacts: ListingFacts = {
     propertyType: 'Condo',
     address: '1500 N. Lake Shore Dr',
@@ -1005,22 +1000,142 @@ check('edit instead of rewrite: current copy on every uncached call, dropped onl
     interiorLevels: [],
     rooms: [],
   }
-  assert.match(listingPromptText(listingFacts, null, { description: 'Approved listing text.', seoTitle: null, seoDescription: null }), /<current_copy>/)
-  const developmentFacts: DevelopmentFacts = {
-    address: '1658 N. Burling',
-    neighborhood: 'Lincoln Park',
-    city: 'Chicago',
-    projectType: 'new construction',
-    totalUnits: 4,
-    estimatedDelivery: null,
-    sharedAmenities: [],
-    finishHighlights: [],
-    brief: null,
-    unitMix: unitMixOf([{ beds: 3, baths: 2.1, sqft: 1900 }]),
+  assert.match(listingPromptText(listingFacts, null, { kept: [], missing: ['description'] }), /<fields_to_write>\ndescription\n<\/fields_to_write>$/)
+})
+
+check('fill-only cache key: kept-copy hashes and the fields to write are in it; the building copy is not', () => {
+  const key = (context: DevelopmentContext, fill: UnitFill, notes: string | null = null) =>
+    cacheKey({ kind: 'unit-copy', model: 'm', promptVersion: 'v', inputs: unitCopyCacheInputs(UNIT_FACTS, context, notes, fill) })
+  const base = key(BUILDING, ALL_UNIT_FIELDS)
+  const rewritten = { ...BUILDING, architectureNarrative: 'A different narrative.', sharedAmenities: ['Elevator', 'Bike room'], finishPackageTitles: [] }
+  assert.equal(key(rewritten, ALL_UNIT_FIELDS), base, 'a new building narrative, amenity or finish package keeps the unit key')
+  assert.notEqual(key({ ...BUILDING, address: '1660 N. Burling' }, ALL_UNIT_FIELDS), base)
+  assert.notEqual(key(BUILDING, ALL_UNIT_FIELDS, 'Emphasize the light.'), base)
+  const keptA: UnitFill = { kept: [{ name: 'description', text: 'Text A.' }], missing: ['seoTitle', 'seoDescription'] }
+  const keptB: UnitFill = { kept: [{ name: 'description', text: 'Text B.' }], missing: ['seoTitle', 'seoDescription'] }
+  assert.notEqual(key(BUILDING, keptA), key(BUILDING, keptB), 'an answer cached for other kept copy is never reused')
+  assert.notEqual(key(BUILDING, keptA), base, 'an answer cached for other empty fields is never reused')
+  assert.equal(key(BUILDING, keptA), key(BUILDING, { kept: [{ name: 'description', text: 'Text A.\r\n' }], missing: ['seoDescription', 'seoTitle'] }), 'normalized text, sorted fields')
+})
+
+/** An AI cache that answers every key with `value` (a cache hit; no model call). */
+function cacheAnswering(value: unknown): AiCache {
+  return { label: 'fixed', skippedWrites: 0, get: async () => ({ kind: 'x', model: 'm', promptVersion: 'v', purpose: 'p', value }), set: async () => undefined }
+}
+
+async function fillChecks(): Promise<void> {
+  await checkAsync('cache hit cannot overwrite: a cached full answer only fills the missing fields; a cached answer out of limits throws', async () => {
+    const cached = { description: 'New AI paragraph.', seoTitle: 'New AI title', seoDescription: 'New AI description.' }
+    const result = await generateUnitCopy({
+      facts: UNIT_FACTS,
+      development: BUILDING,
+      revisionNotes: null,
+      fill: { kept: [{ name: 'description', text: 'Kept agent text.' }, { name: 'seoTitle', text: 'Kept title' }], missing: ['seoDescription'] },
+      cache: cacheAnswering(cached),
+      ledger: new UsageLedger(),
+      purpose: 'unit-copy:test',
+    })
+    assert.deepEqual(result.fills, { seoDescription: 'New AI description.' }, 'kept fields never come back from the AI')
+    await assert.rejects(
+      generateUnitCopy({ facts: UNIT_FACTS, development: BUILDING, revisionNotes: null, fill: ALL_UNIT_FIELDS, cache: cacheAnswering({ ...cached, seoTitle: 'x'.repeat(71) }), ledger: new UsageLedger(), purpose: 'unit-copy:test' }),
+      /Website SEO Title is 71 characters/
+    )
+    await assert.rejects(
+      generateUnitCopy({ facts: UNIT_FACTS, development: BUILDING, revisionNotes: null, fill: ALL_UNIT_FIELDS, cache: cacheAnswering({ ...cached, description: '  ' }), ledger: new UsageLedger(), purpose: 'unit-copy:test' }),
+      /Website Description is empty/
+    )
+  })
+}
+
+check('Generate never overwrites: filled HubSpot copy is kept, website text is adopted once, a cleared tracked field is refilled', () => {
+  const bag = { web_description: 'Agent text.\r\n\r\n\r\nSecond paragraph.  ', web_seo_title: null, web_seo_description: null }
+  const website: SanityCopy = { headline: null, architectureNarrative: null, finishPackages: null, seoTitle: 'Website title', seoDescription: null, description: 'Old website text.' }
+  const plan = (tracked: string[], current: SanityCopy | null) =>
+    planCopySlots({ record: 'listing', where: 'Unit Listing 1', bag, documentId: 'listing-hs-1', current, trackedEntries: new Set(tracked), canFill: () => null })
+  const first = plan([], website)
+  assert.deepEqual(first.problems, [])
+  assert.deepEqual(
+    first.slots.map((slot) => [slot.def.key, slot.state, slot.state === 'kept' ? slot.source : null]),
+    [['description', 'kept', 'hubspot'], ['seoTitle', 'kept', 'adopted'], ['seoDescription', 'missing', null]]
+  )
+  const kept = first.slots[0]
+  assert.ok(kept.state === 'kept' && kept.value.kind === 'text' && kept.value.text === 'Agent text.\n\nSecond paragraph.', 'HubSpot text, normalized')
+  const tracked = plan([copyEntryKey('listing-hs-1', 'seoTitle')], website)
+  assert.equal(tracked.slots[1].state, 'missing', 'a field the pipeline tracked and the agent cleared is refilled by the AI')
+  assert.equal(plan([], null).slots[1].state, 'missing', 'nothing on the website to adopt')
+  const invalid = planCopySlots({
+    record: 'development',
+    where: 'Project 9',
+    bag: { web_headline: 'Headline', web_building_description: null, web_finishes: 'Kitchen\nQuartz counters', web_seo_title: null, web_seo_description: null },
+    documentId: 'development-hs-9',
+    current: null,
+    trackedEntries: new Set(),
+    canFill: (key) => (key === 'finishes' ? 'no finish data' : null),
+  })
+  assert.deepEqual(invalid.problems, [
+    'Project 9: Website Finishes line 2: "Quartz counters" should start with "- " (a finish under "Kitchen"), or leave a blank line before a new heading',
+    'Project 9: Website Finishes line 1: the heading "Kitchen" has no "- " items under it',
+  ])
+  const noFinishData = planCopySlots({ record: 'development', where: 'Project 9', bag: { web_headline: null, web_building_description: null, web_finishes: null, web_seo_title: null, web_seo_description: null }, documentId: 'development-hs-9', current: null, trackedEntries: new Set(), canFill: (key) => (key === 'finishes' ? 'no finish data' : null) })
+  assert.deepEqual(noFinishData.slots.map((slot) => slot.state), ['missing', 'missing', 'skipped', 'missing', 'missing'])
+  assert.match(copySlotsLine(first.slots, new Set(['seoDescription'])), /^Website Copy: kept Website Description; AI wrote the empty Website SEO Description; copied the website text into the empty Website SEO Title\.$/)
+})
+
+check('finishes: strict parse with line numbers; format round-trips; duplicate headings and stray lines refused', () => {
+  const raw = 'Kitchen\n- Quartz counters\n-   Wolf range\n\n\nPrimary Bath\n- Heated floors\n'
+  const parsed = parseFinishes(raw)
+  assert.ok(parsed.ok)
+  if (!parsed.ok) return
+  assert.deepEqual(parsed.groups, [{ title: 'Kitchen', items: ['Quartz counters', 'Wolf range'] }, { title: 'Primary Bath', items: ['Heated floors'] }])
+  assert.equal(formatFinishes(parsed.groups), 'Kitchen\n- Quartz counters\n- Wolf range\n\nPrimary Bath\n- Heated floors')
+  assert.deepEqual(parseFinishes(formatFinishes(parsed.groups)), parsed)
+  const bad = parseFinishes('- Orphan\nKitchen\n- Quartz\nWolf range\n\nkitchen\n- Again\n\nBath\n-')
+  assert.ok(!bad.ok)
+  if (bad.ok) return
+  assert.deepEqual(bad.problems, [
+    'line 1: "- Orphan" is an item, but a group starts with a heading line (e.g. "Kitchen"), then "- " items',
+    'line 4: "Wolf range" should start with "- " (a finish under "Kitchen"), or leave a blank line before a new heading',
+    'line 6: the heading "kitchen" is also on line 2; use each heading once',
+    'line 10: the "- " line is empty',
+    'line 9: the heading "Bath" has no "- " items under it',
+  ])
+  assert.deepEqual(cleanFinishPackages([{ title: '- Kitchen', items: ['- Quartz', ''] }, { title: 'kitchen', items: ['Wolf'] }, { title: 'Empty', items: [] }]), [{ title: 'Kitchen', items: ['Quartz', 'Wolf'] }])
+})
+
+check('normalization: CRLF, trailing spaces, 3+ newlines; normalized values round-trip through parse and format', () => {
+  assert.equal(normalizeCopyText('\r\n\nLine one  \r\nLine two\t\r\n\r\n\r\n\r\nLine three \n\n'), 'Line one\nLine two\n\nLine three')
+  assert.equal(normalizeCopyText(null), '')
+  for (const def of COPY_FIELDS) {
+    const raw = def.format === 'finishes' ? 'Kitchen \r\n- Quartz  \r\n' : def.format === 'line' ? '  Six words make a fine headline  ' : 'One.  \r\n\r\n\r\nTwo.'
+    const parsed = parseCopyField(def, raw)
+    assert.ok(parsed !== null && parsed.ok, def.property)
+    if (parsed === null || !parsed.ok) continue
+    const text = formatCopyValue(def, parsed.value)
+    assert.equal(text, normalizeCopyText(text), `${def.property}: formatted text is normalized`)
+    const again = parseCopyField(def, text)
+    assert.ok(again !== null && again.ok && sameCopyValue(def, again.value, parsed.value), `${def.property}: round-trip`)
   }
-  const developmentCurrent = { headline: 'Approved Headline', architectureNarrative: null, finishPackages: [], seoTitle: null, seoDescription: null }
-  assert.match(developmentPromptText(developmentFacts, null, developmentCurrent), /<current_copy>[\s\S]*Approved Headline/)
-  assert.doesNotMatch(developmentPromptText(developmentFacts, 'Start over', developmentCurrent), /<current_copy>/)
+  assert.equal(parseCopyField(COPY_FIELDS[0], '   \r\n  '), null, 'whitespace only is empty')
+  const headline = parseCopyField(copyFieldDef('development', 'headline'), 'Short')
+  assert.ok(headline !== null && headline.ok && headline.warnings.length === 1, 'outside 6–12 words: accepted with a warning')
+  const long = parseCopyField(copyFieldDef('listing', 'seoTitle'), 'x'.repeat(71))
+  assert.ok(long !== null && !long.ok)
+})
+
+check('Revision Notes that ask for new copy get the clear-the-field warning; nothing is rewritten', () => {
+  for (const notes of ['Rewrite from scratch.', 'Please start over', 'Start fresh with the roof deck', 'Rewrite the second paragraph', 'Completely new copy']) {
+    assert.equal(asksForRewrite(notes), true, notes)
+  }
+  for (const notes of [null, 'Emphasize the fresh air on the roof deck', 'Kitchen is 12 x 14']) assert.equal(asksForRewrite(notes), false, String(notes))
+  assert.match(CLEAR_THE_FIELD_WARNING, /clear the field to get new AI copy/)
+})
+
+check('Sanity copy fields: only given fields change; seo keeps the other key; finish keys are deterministic', () => {
+  const current: SanityCopy = { headline: 'Old', architectureNarrative: null, finishPackages: null, seoTitle: 'Old title', seoDescription: 'Old description', description: null }
+  assert.deepEqual(sanityCopyFields('development', { seoTitle: { kind: 'text', text: 'New title' } }, current), { seo: { _type: 'seo', title: 'New title', description: 'Old description' } })
+  const fields = sanityCopyFields('development', { finishes: { kind: 'finishes', groups: [{ title: 'Kitchen', items: ['Quartz'] }] } }, current)
+  assert.deepEqual(fields, { finishPackages: [{ _key: finishPackagesValue([{ title: 'Kitchen', items: [] }])[0]._key, _type: 'finishPackage', title: 'Kitchen', items: ['Quartz'] }] })
+  assert.deepEqual(sanityCopyFields('listing', {}, current), {}, 'nothing given: nothing set (an empty HubSpot field never clears)')
 })
 
 check('unit mix: ranges of HubSpot values; the prompt shows website values and no unit rows', () => {
@@ -1052,7 +1167,7 @@ check('unit mix: ranges of HubSpot values; the prompt shows website values and n
       unitMix: mix,
     },
     null,
-    null
+    { kept: [], missing: ['headline'] }
   )
   assert.match(text, /<residences>\nbedrooms: 3\nbathrooms: 2\.5 to 3\/2\ninterior sizes: 1,900 to 3,050 ft²\n<\/residences>/)
   assert.doesNotMatch(text, /unit:/)
@@ -1130,6 +1245,7 @@ async function listingTypeChecks(): Promise<void> {
 }
 
 asyncChecks()
+  .then(fillChecks)
   .then(fingerprintChecks)
   .then(listingTypeChecks)
   .then(() => console.log(`\n${passed} checks passed`))

@@ -2,13 +2,17 @@
  * A HubSpotSource backed by a local bundle fixture (scripts/pipeline/fixtures/*.json), for full state-machine
  * runs against staging without HubSpot records. Overrides stand in for an agent's edits in HubSpot:
  * `status` sets the driver's website_status, `changedAt` its change time (the idempotency key), and `sets`
- * change single properties (`910000011.hs_price=1995000`, `910000013.listing_status=off_market`).
+ * change single properties (`910000011.hs_price=1995000`, `910000013.listing_status=off_market`,
+ * `910000011.web_seo_title=Unit 1N at 1658 N. Burling`; Website Copy values cannot contain line breaks here).
  */
 
+import type { CopyBag } from '../../lib/ai/copy-fields'
 import type { BuildInput } from '../../lib/ai/inputs'
 import type { ListingBundle } from '../../lib/hubspot/bundle'
 import {
   BUILDING_PROPERTIES,
+  DEVELOPMENT_COPY_PROPERTIES,
+  LISTING_COPY_PROPERTIES,
   NATIVE_DEVELOPMENT_PROPERTIES,
   NATIVE_LISTING_PROPERTIES,
   SHARED_SYNC_PROPERTIES,
@@ -66,11 +70,13 @@ function applySet(record: ListingRecord | DevelopmentRecord, set: PropertySet): 
           [record.native, NATIVE_LISTING_PROPERTIES],
           [record.sync, SHARED_SYNC_PROPERTIES],
           [record.unit, UNIT_PROPERTIES],
+          [record.copy, LISTING_COPY_PROPERTIES],
         ]
       : [
           [record.native, NATIVE_DEVELOPMENT_PROPERTIES],
           [record.sync, SHARED_SYNC_PROPERTIES],
           [record.building, BUILDING_PROPERTIES],
+          [record.copy, DEVELOPMENT_COPY_PROPERTIES],
         ]
   for (const [values, specs] of groups) {
     const spec = specs[set.property]
@@ -138,6 +144,15 @@ export function createFixtureSource(fixture: Fixture, overrides: FixtureOverride
     async statusChange(ref) {
       assertDriver(ref)
       return { value: driverRecord.sync.website_status, changedAt }
+    },
+    async readCopy(refs) {
+      const bags = new Map<string, CopyBag>()
+      for (const ref of refs) {
+        const record = records.find((candidate) => candidate.objectTypeId === ref.objectTypeId && candidate.id === ref.id)
+        if (!record) throw new Error(`Record ${driverKey(ref)} is not in the fixture`)
+        bags.set(driverKey(ref), record.copy)
+      }
+      return bags
     },
   }
 }

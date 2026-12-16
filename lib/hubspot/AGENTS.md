@@ -32,8 +32,11 @@
   Built-ins in `BUILT_IN_PROPERTIES_REUSED` are read, never duplicated; Project `hs_name` is the building name AND
   street address (`building_address` archived); `hs_pipeline*` stay with agents; `jameson_brochure_link` is not read.
 - Listing `rooms_override` (textarea) is read raw; `lib/ai/floorplan/override.ts` parses it to replace the AI rooms.
+- Website Copy properties (group `website_copy`; `DEVELOPMENT_COPY_PROPERTIES`, `LISTING_COPY_PROPERTIES`) are read
+  raw into each record's `copy` bag; a copy property missing from the portal throws. `fetchDevelopmentCopy` /
+  `fetchListingCopy` re-read them (search by `hs_object_id IN`). Formats and limits live in `lib/ai/copy-fields.ts`.
 - No Next.js-only APIs (`next/*`, `cookies()`, `revalidatePath`). Downstream, for reference: AI writes only to
-  `drafts.<id>`; published sync patches structured fields only (price, status, MLS).
+  `drafts.<id>`. Published docs get structured-field patches and a verbatim mirror of the HubSpot Website Copy fields, only while the driver is Published. AI output never reaches a published doc except through Publish to Website.
 
 ## Key Files & Entry Points
 - `http.ts` — `hubspotGet`, `hubspotSearch`, `HubSpotApiError` (status, category, correlationId, scope hint).
