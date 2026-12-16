@@ -215,6 +215,31 @@ Newsletters use date-based layout rendering:
    - Remove date check logic (lines 228-233)
    - Replace conditional rendering with: `<StackedLayout sections={newsletter.imageSections} />`
 
+## Importing a property brochure
+
+A development's page (`/inventory/<slug>`) and its unit pages can be filled from the developer's brochure PDF.
+The tool copies the PDF's text into fixed Sanity fields (it never writes new copy), checks every copied string
+against the PDF, and writes **drafts only**.
+
+```bash
+npx tsx tools/import-brochure.ts \
+  --brochure "1658 N Burling Brochure.pdf" \
+  --renderings "1658 N Burling Renderings.pdf" \
+  --slug 1658-n-burling            # [--dataset staging|production] [--dry-run] [--fresh]
+```
+
+- **Needs:** poppler (`brew install poppler`), `SANITY_API_WRITE_TOKEN` in `.env.local`, and AI Gateway access
+  (`AI_GATEWAY_API_KEY`, or a fresh `VERCEL_OIDC_TOKEN` from `vercel env pull`).
+- **Per-property config:** `tools/properties/<slug>.json` holds the unit status, the Halcyon flag and copy
+  corrections (e.g. "Halcyon Development" → "Halcyon Development Group"). Create it before the first import.
+- **Dataset:** staging by default. Production also needs `--confirm-production`.
+- **Re-runs:** a new revision is the same command. It prints every changed field; the same PDF changes nothing
+  (the model answer is cached per PDF; `--fresh` asks again). `--dry-run` shows the changes without writing.
+- **Review and publish:** open `/client/preview/development-brochure-<slug>` (internal-tools login), then
+  publish the development and its units in Studio.
+- **Not in a brochure, left empty:** price, square footage, MLS number, HOA and taxes. The page shows the
+  brochure's own pricing note instead.
+
 ## API Routes
 
 | Route | Method | Purpose |
