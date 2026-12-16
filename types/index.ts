@@ -386,20 +386,21 @@ export type PressItem = {
 // HALCYON PAGE TYPES
 // =============================================================================
 
+/** Shape returned by HALCYON_PAGE_QUERY. Every field may be empty in Sanity; the page validates. */
 export type HalcyonPageData = {
-  title: string
-  heroLogo?: SanityImage
-  heroHeadline?: string
-  aboutHeadline?: string
-  aboutImage?: SanityImage
-  aboutContent?: PortableTextBlock[]
-  quote?: {
-    text?: string
-    attribution?: string
-  }
-  aerialImage?: SanityImage
-  videoUrl?: string
-  partnerWebsite?: string
+  title: string | null
+  heroLogo: SanityImage | null
+  heroHeadline: string | null
+  aboutHeadline: string | null
+  aboutImage: SanityImage | null
+  aboutContent: PortableTextBlock[] | null
+  quote: {
+    text: string | null
+    attribution: string | null
+  } | null
+  aerialImage: SanityImage | null
+  videoUrl: string | null
+  partnerWebsite: string | null
 }
 
 // =============================================================================

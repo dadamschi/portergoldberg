@@ -1,20 +1,86 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
+import { cache } from 'react'
+import type { PortableTextBlock } from '@portabletext/types'
 import { client } from '@/lib/client'
-import { HALCYON_LISTINGS_QUERY } from '@/lib/queries'
+import { HALCYON_LISTINGS_QUERY, HALCYON_PAGE_QUERY } from '@/lib/queries'
 import { addUtmParams } from '@/lib/utils/utm'
-import type { Listing } from '@/types'
+import type { HalcyonPageData, Listing } from '@/types'
 import { ListingCard } from '@/components/ListingCard'
 import { ContentTemplate } from '@/components'
-
-export const metadata: Metadata = {
-  title: 'Halcyon Development',
-  description: 'As the exclusive representatives for Halcyon Development, Samantha and Lauren partner with one of Chicago\'s most respected and visionary builders.',
-}
+import { PortableTextClient } from '@/components/PortableTextClient'
 
 type HalcyonData = {
   available: Listing[]
   sold: Listing[]
+}
+
+type SizedImage = {
+  url: string
+  width: number
+  height: number
+}
+
+type HalcyonPage = {
+  title: string
+  heroLogo: SizedImage
+  heroHeadline: string
+  aboutHeadline: string
+  aboutImage: SizedImage
+  aboutImageAlt: string
+  aboutContent: PortableTextBlock[]
+  quoteText: string
+  quoteAttribution: string
+  aerialImage: SizedImage
+  videoUrl: string
+  partnerWebsite: string
+}
+
+function requireText(value: string | null | undefined, field: string): string {
+  if (!value || !value.trim()) {
+    throw new Error(`Halcyon page (Sanity doc "halcyonPage"): "${field}" is empty`)
+  }
+  return value
+}
+
+function requireImage(image: HalcyonPageData['heroLogo'], field: string): SizedImage {
+  const dimensions = image?.asset?.metadata?.dimensions
+  if (!image?.asset?.url || !dimensions) {
+    throw new Error(`Halcyon page (Sanity doc "halcyonPage"): image "${field}" is missing`)
+  }
+  return { url: image.asset.url, width: dimensions.width, height: dimensions.height }
+}
+
+const getHalcyonPage = cache(async (): Promise<HalcyonPage> => {
+  const data = await client.fetch<HalcyonPageData | null>(HALCYON_PAGE_QUERY)
+  if (!data) {
+    throw new Error('Halcyon page: Sanity doc "halcyonPage" not found')
+  }
+  if (!data.aboutContent || data.aboutContent.length === 0) {
+    throw new Error('Halcyon page (Sanity doc "halcyonPage"): "aboutContent" is empty')
+  }
+  return {
+    title: requireText(data.title, 'title'),
+    heroLogo: requireImage(data.heroLogo, 'heroLogo'),
+    heroHeadline: requireText(data.heroHeadline, 'heroHeadline'),
+    aboutHeadline: requireText(data.aboutHeadline, 'aboutHeadline'),
+    aboutImage: requireImage(data.aboutImage, 'aboutImage'),
+    aboutImageAlt: requireText(data.aboutImage?.alt, 'aboutImage.alt'),
+    aboutContent: data.aboutContent,
+    quoteText: requireText(data.quote?.text, 'quote.text'),
+    quoteAttribution: requireText(data.quote?.attribution, 'quote.attribution'),
+    aerialImage: requireImage(data.aerialImage, 'aerialImage'),
+    videoUrl: requireText(data.videoUrl, 'videoUrl'),
+    partnerWebsite: requireText(data.partnerWebsite, 'partnerWebsite'),
+  }
+})
+
+export async function generateMetadata(): Promise<Metadata> {
+  const page = await getHalcyonPage()
+  return {
+    title: page.title,
+    description: page.heroHeadline,
+  }
 }
 
 async function getHalcyonListings(): Promise<HalcyonData> {
@@ -23,78 +89,61 @@ async function getHalcyonListings(): Promise<HalcyonData> {
 }
 
 export default async function HalcyonDevelopmentPage() {
-  const { available, sold } = await getHalcyonListings()
+  const [page, { available, sold }] = await Promise.all([getHalcyonPage(), getHalcyonListings()])
 
-  const title = 'Halcyon Development'
   const heroData = {
-    heroHeadline: 'As the exclusive representatives for Halcyon Development, Samantha and Lauren partner with one of Chicago\'s most respected and visionary builders.',
+    heroHeadline: page.heroHeadline,
     heroImage: {
-      src: '/halcyon-header-WHITE.png',
-      alt: 'Halcyon Development',
-      width: 361,
-      height: 54
-    }
+      src: page.heroLogo.url,
+      alt: page.title,
+      width: page.heroLogo.width,
+      height: page.heroLogo.height,
+      priority: true,
+      // next/image does not optimise SVGs (dangerouslyAllowSVG stays off), so serve them as-is
+      unoptimized: new URL(page.heroLogo.url).pathname.endsWith('.svg'),
+    },
   }
+
+  const partnerHost = new URL(page.partnerWebsite).hostname.replace(/^www\./, '')
 
   return (
     <ContentTemplate
-      title={title}
+      title={page.title}
+      heroClassName="pg-halcyon-hero"
       heroData={heroData}
     >
-      <h1 className="pg-visually-hidden">Halcyon Development</h1>
+      <h1 className="pg-visually-hidden">Halcyon Development Group</h1>
 
       {/* About Section */}
       <section className="pg-halcyon-about">
         <div className="pg-halcyon-about-inner">
           <div className="pg-halcyon-about-image">
             <Image
-              src="/Halcyon-Group-Shot.jpeg"
-              alt="About The Developer: Halcyon Development"
+              src={page.aboutImage.url}
+              alt={page.aboutImageAlt}
               title="Halcyon Group Shot"
-              width={900}
-              height={1280}
+              width={page.aboutImage.width}
+              height={page.aboutImage.height}
               sizes="(max-width: 480px) 480px, 853px"
               priority
               className="pg-halcyon-group-photo"
             />
           </div>
           <div className="pg-halcyon-about-text">
-            <h2>Introducing Halcyon Development</h2>
+            <h2>{page.aboutHeadline}</h2>
 
-            <p>
-              Inspired by his experience traveling and living in Europe for six years, Chris DeLeeuw founded Halcyon Development and Design Group in Chicago in 2001. His brother, Paul, joined Halcyon in 2009. After two decades working in Europe himself, Paul carries a unique perspective on materials, construction, and building applications.
-            </p>
-
-            <p>For Chris and Paul, the definition of Halcyon translates to a complete and compelling living experience:</p>
+            <PortableTextClient value={page.aboutContent} />
 
             <blockquote className="pg-halcyon-quote">
-              <p>
-                Building a lifestyle, that&apos;s the way we see it. Our business is about creating quality homes for people who enjoy living in a real community, close to where they work and play, in a unique space with an evolved modern design.
-              </p>
-              <cite>— Chris DeLeeuw</cite>
+              <p>{page.quoteText}</p>
+              <cite>— {page.quoteAttribution}</cite>
             </blockquote>
 
             <p>
-              Halcyon is a contemporary residential development company with a true enthusiasm for sophisticated urban life. Halcyon designs are distinguished by their creation of unique interactions between space, structure, light, form, and alternative materials. Halcyon homes feature breathtaking open floor plans with an unparalleled, tranquil use of both natural and energy efficient lighting.
-            </p>
-
-            <p>
-              Chris and Paul are purposefully engaged in each step of every building from the ground up. Their partnership allows them to combine distinctive designs and finishes with a quality control that is possible only through their hands-on dedication to perfection in every detail. To date, Halcyon has completed over 110 developments in and around the Chicago neighborhoods of Bucktown, Wicker Park, Lakeview, Lincoln Park, and Logan Square. From single-family homes to condominiums, Halcyon&apos;s impression on the local landscape is apparent and growing at a substantial pace.
-            </p>
-
-            <p>
-              Halcyon is the recipient of the ALA Award of Merit in the years 2011, 2014, 2016, &amp; 2018, <em>&quot;In recognition of superior achievement and professional design excellence.&quot;</em>
-            </p>
-
-            <p>
-              Halcyon is a member of the United States Green Building Council (USGBC). With building standards inspired by the Leadership in Energy and Environmental Design (LEED) which is an internationally recognized certification system administered by the Green Building Certification Institute (GBCI).
-            </p>
-
-            <p>
-              To learn more about Halcyon Development, please visit 
+              To learn more about {page.title}, please visit
               <br />
-              <a href={addUtmParams('https://halcyon-development.com/', { campaign: 'halcyon-partnership' })} target="_blank" rel="noopener noreferrer">
-                halcyon-development.com
+              <a href={addUtmParams(page.partnerWebsite, { campaign: 'halcyon-partnership' })} target="_blank" rel="noopener noreferrer">
+                {partnerHost}
               </a>
             </p>
           </div>
@@ -105,16 +154,16 @@ export default async function HalcyonDevelopmentPage() {
       <section className="pg-halcyon-media-row">
         <div className="pg-halcyon-media-image">
           <Image
-            src="/halcyon-birdseye.png"
-            alt="Halcyon Development Aerial View"
-            width={2560}
-            height={1708}
+            src={page.aerialImage.url}
+            alt={`${page.title} aerial view`}
+            width={page.aerialImage.width}
+            height={page.aerialImage.height}
             className="pg-halcyon-aerial"
           />
         </div>
         <div className="pg-halcyon-media-video">
           <iframe
-            src="https://player.vimeo.com/video/1104110146?dnt=1"
+            src={page.videoUrl}
             title="HALCYON 'Give shape to hopes and dreams'"
             frameBorder="0"
             allow="autoplay; fullscreen; picture-in-picture"

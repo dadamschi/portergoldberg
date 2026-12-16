@@ -3562,6 +3562,16 @@ body {
   background: #000;
 }
 
+/* Halcyon Development Group logo (SVG from Sanity) is roughly square, viewBox 6709x5716 */
+.pg-halcyon-hero .pg-hero-logo {
+  display: block;
+  width: auto;
+  height: auto;
+  max-height: 180px;
+  max-width: 90%;
+  margin: 0 auto;
+}
+
 .pg-halcyon-logo {
   margin-bottom: 24px;
 }
@@ -4026,8 +4036,8 @@ body {
 }
 
 @media (max-width: 768px) {
-  .pg-halcyon-hero {
-    padding: 80px 20px;
+  .pg-halcyon-hero .pg-hero-logo {
+    max-height: 120px;
   }
 
   .pg-halcyon-headline {
