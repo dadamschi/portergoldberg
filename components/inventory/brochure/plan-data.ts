@@ -6,7 +6,7 @@ import {
   residenceType,
   sanityImageUrl,
 } from '@/lib/inventory'
-import type { ListingStatusType, PublicRoom, RoomLevel, SanityFile, SanityImage } from '@/types'
+import type { ListingStatusType, PublicRoom, ResidenceTypeValue, RoomLevel, SanityFile, SanityImage } from '@/types'
 
 /** Window event the residence buttons send to open a unit in the floor plan viewer (detail: unit id). */
 export const SELECT_UNIT_EVENT = 'pg-bro:select-unit'
@@ -25,7 +25,8 @@ export type PlanUnit = {
   /** The unit's own page, when it has one and isn't the current page. */
   href: string | null
   levels: {
-    level: RoomLevel
+    /** Null for rooms whose level the source does not give: no level heading. */
+    level: RoomLevel | null
     rooms: { key: string; name: string; dims: string; features: string | null }[]
   }[]
   plan: { src: string; zoomSrc: string; alt: string; width: number | null; height: number | null } | null
@@ -39,6 +40,7 @@ type PlanSource = {
   beds?: string | null
   baths?: string | null
   levels?: RoomLevel[] | null
+  residenceType?: ResidenceTypeValue | null
   rooms?: PublicRoom[] | null
   floorplanImage?: SanityImage | null
   floorplanFile?: SanityFile | null
@@ -48,8 +50,11 @@ const LEVEL_WORDS = ['', 'one level', 'two levels', 'three levels', 'four levels
 
 /** "Duplex Residence · 3 bed · 3.5 bath · two levels" (parts without data are left out). */
 export function unitSubline(unit: PlanSource): string {
-  const levels = unit.levels ?? unit.rooms?.map((room) => room.level) ?? null
-  const type = unit.unitNumber ? residenceType({ unitNumber: unit.unitNumber, levels }) : null
+  const levels =
+    unit.levels ?? unit.rooms?.map((room) => room.level).filter((level): level is RoomLevel => Boolean(level)) ?? null
+  const type = unit.unitNumber
+    ? residenceType({ unitNumber: unit.unitNumber, levels, residenceType: unit.residenceType })
+    : null
   const levelCount = interiorLevels(levels).length
   return [
     type ? `${type} Residence` : null,

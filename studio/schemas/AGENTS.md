@@ -37,6 +37,9 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
 - `rooms[]` items are `room` objects: `name`, `level` (`Lower Level | Main Level | 2nd Floor |
   3rd Floor | Roof Deck`), `dimensionsRaw`, optional `widthFeet` / `lengthFeet` / `approxSqft` /
   `features`, and `confidence` (`high | medium | low`). Option values are stored exactly as listed.
+- The brochure import (`tools/import-brochure.ts`) owns the development's Brochure group fields and the
+  unit `residenceType`; their descriptions use `imported()` from `../lib/sync-notes.js`. `room.level` is
+  optional because a brochure room table may not say which floor a room is on.
 - AI and sync code write to `drafts.<id>` only. Published docs get structured-field patches only
   (price, status, units available, MLS number), never marketing copy.
 - TypeScript consumers: no `any`, fail loudly, no `.catch(() => null)`.

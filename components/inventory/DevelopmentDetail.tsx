@@ -13,6 +13,7 @@ import {
   heroAddressParts,
   interiorLevels,
   joinAnd,
+  listedAgents,
   placeLine,
   propertyPath,
   residenceType,
@@ -90,7 +91,9 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
   const sharedBeds = sharedValue(units.map((unit) => unit.beds))
   const beds = bedroomsSummary(units.map((unit) => unit.beds))
   const parking = sharedValue(units.map((unit) => unit.parking))
-  const delivery = development.estimatedDeliveryDate ? formatDeliveryDate(development.estimatedDeliveryDate) : null
+  const delivery =
+    development.deliveryLabel ||
+    (development.estimatedDeliveryDate ? formatDeliveryDate(development.estimatedDeliveryDate) : null)
   const groups = groupByResidenceType(units)
   const types = groups.map((group) => group.type).filter((type): type is ResidenceType => type !== null)
   const place = placeLine(development.neighborhood, development.city)
@@ -101,15 +104,19 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
       : development.name
   const heroPlace = naming.nameIsAddress ? place : [development.address, place].filter(Boolean).join(' | ')
 
-  const facts: HeroFact[] = []
-  if (summary.total > 0) facts.push({ value: String(summary.total), label: summary.total === 1 ? 'residence' : 'residences' })
-  if (beds) facts.push(beds)
-  if (parking) facts.push({ value: 'Parking', label: parking })
-  if (delivery) facts.push({ value: delivery, label: 'expected delivery' })
+  // The brochure's own facts and At a Glance rows win over the computed ones (tools/import-brochure.ts).
+  const facts: HeroFact[] = (development.heroFacts ?? []).map(({ value, label }) => ({ value, label }))
+  if (facts.length === 0 && summary.total > 0) facts.push({ value: String(summary.total), label: summary.total === 1 ? 'residence' : 'residences' })
+  if (!development.heroFacts?.length) {
+    if (beds) facts.push(beds)
+    if (parking) facts.push({ value: 'Parking', label: parking })
+    if (delivery) facts.push({ value: delivery, label: 'expected delivery' })
+  }
 
-  const glance: [string, string][] = []
+  const glance: [string, string][] = (development.atAGlance ?? []).map(({ label, value }) => [label, value])
+  const computedGlance = glance.length === 0
   const addGlance = (label: string, value: string | null | undefined) => {
-    if (value) glance.push([label, value])
+    if (computedGlance && value) glance.push([label, value])
   }
   addGlance('Residences', summary.total > 0 ? String(summary.total) : null)
   addGlance('Availability', summary.total > 0 ? availabilityLabel(summary) : null)
@@ -221,7 +228,8 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
             <p className="pg-bro-lede">
               {[
                 sharedBeds ? `Every home has ${sharedBeds} bedroom${sharedBeds === '1' ? '' : 's'}.` : null,
-                summary.total > 0 ? `${availabilityLabel(summary)}.` : null,
+                // The brochure's pricing note ("... availability on request") replaces the computed count.
+                development.pricingNote || (summary.total > 0 ? `${availabilityLabel(summary)}.` : null),
                 planUnits.length > 0 ? 'Choose a unit to open its floor plan.' : null,
               ]
                 .filter(Boolean)
@@ -232,10 +240,11 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
                 {groups.map((group) => {
                   const bullets = typeBullets(group)
                   const plural = group.units.length > 1 ? 's' : ''
+                  const info = development.residenceTypes?.find((item) => item.type === group.type)
                   return (
                     <div key={group.type ?? 'other'} className="pg-bro-type">
                       <h3>{group.type ? `${group.type} Residence${plural}` : `Residence${plural}`}</h3>
-                      <div className="pg-bro-type-units">{groupLine(group)}</div>
+                      <div className="pg-bro-type-units">{info?.summary || groupLine(group)}</div>
                       {bullets.length > 0 && (
                         <ul>
                           {bullets.map((bullet) => (
@@ -243,6 +252,7 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
                           ))}
                         </ul>
                       )}
+                      {info?.note && <p className="pg-bro-type-note">{info.note}</p>}
                     </div>
                   )
                 })}
@@ -275,7 +285,19 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
         <section className="pg-bro-band" id="gallery">
           <div className="pg-bro-wrap">
             <h2>Gallery</h2>
-            <p className="pg-bro-lede">{sentence(`Photos and renderings of ${title}`)} Final selections may vary by residence.</p>
+            <p className="pg-bro-lede">
+              {development.galleryNote || `${sentence(`Photos and renderings of ${title}`)} Final selections may vary by residence.`}
+            </p>
+            {(development.interiorHighlights?.length ?? 0) > 0 && (
+              <div className="pg-bro-highlights">
+                {development.interiorHighlights?.map((item) => (
+                  <div key={item._key}>
+                    <h3>{item.title}</h3>
+                    <p>{item.text}</p>
+                  </div>
+                ))}
+              </div>
+            )}
             <PhotoMosaic photos={photos} label={`${title} photos`} />
           </div>
         </section>
@@ -303,15 +325,30 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
       )}
 
       {development.address && (
-        <LocationBand address={development.address} neighborhood={development.neighborhood} city={development.city} />
+        <LocationBand
+          address={development.address}
+          neighborhood={development.neighborhood}
+          city={development.city}
+          heading={development.neighborhoodHeading}
+          intro={development.neighborhoodIntro}
+          map={development.neighborhoodMap}
+          mapCredit={development.mapCredit}
+          legend={development.mapLegend}
+        />
       )}
 
       {development.developer && (
-        <DeveloperBand developer={development.developer} halcyon={development.isHalcyonProject ? extras.halcyonPage : false} />
+        <DeveloperBand
+          developer={development.developer}
+          halcyon={development.isHalcyonProject ? extras.halcyonPage : false}
+          about={toParagraphs(development.developerAbout)}
+          stats={development.developerStats ?? []}
+        />
       )}
 
       <ContactBand
-        agents={extras.agents}
+        agents={listedAgents(extras.agents, development.listingAgentIds)}
+        disclaimer={development.disclaimer}
         brochureHref={brochureHref}
         inquiryMessage={`I'm interested in ${title}.`}
         inquiryAddress={development.address ?? title}

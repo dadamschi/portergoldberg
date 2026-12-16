@@ -2,7 +2,22 @@ import { defineType, defineField, defineArrayMember } from "sanity";
 import { StackIcon } from "@sanity/icons";
 import { hubspotIdField } from "../lib/hubspot-id";
 import { photoMember } from "../lib/photos";
-import { synced, aiWritten } from "../lib/sync-notes";
+import { synced, aiWritten, imported } from "../lib/sync-notes";
+import { RESIDENCE_TYPES } from "./listing";
+
+/** A value with its label, e.g. 8 · boutique residences. */
+function labeledValue(name, title) {
+  return defineArrayMember({
+    name,
+    title,
+    type: "object",
+    fields: [
+      defineField({ name: "value", type: "string", validation: (rule) => rule.required() }),
+      defineField({ name: "label", type: "string", validation: (rule) => rule.required() }),
+    ],
+    preview: { select: { title: "value", subtitle: "label" } },
+  });
+}
 
 const PROJECT_TYPES = [
   { title: "New Construction", value: "newConstruction" },
@@ -26,6 +41,7 @@ export const development = defineType({
     { name: "building", title: "Building", default: true },
     { name: "copy", title: "Copy" },
     { name: "media", title: "Media" },
+    { name: "brochure", title: "Brochure" },
     { name: "seo", title: "SEO" },
     { name: "hubspot", title: "HubSpot" },
   ],
@@ -213,6 +229,213 @@ export const development = defineType({
       type: "seo",
       group: "seo",
       description: aiWritten("Building-level framing. Units add their own SEO on top of this."),
+    }),
+    // === Brochure import (tools/import-brochure.ts) ===
+    // Copied word for word from the developer's brochure PDF. All optional; the page falls back to the
+    // fields above when these are empty.
+    defineField({
+      name: "deliveryLabel",
+      title: "Delivery (as printed)",
+      type: "string",
+      group: "brochure",
+      description: imported("e.g. Spring 2027. Shown instead of the estimated delivery date."),
+    }),
+    defineField({
+      name: "heroFacts",
+      title: "Hero Facts",
+      type: "array",
+      group: "brochure",
+      description: imported("The facts row under the cover photo, e.g. 8 · boutique residences."),
+      of: [labeledValue("heroFact", "Hero Fact")],
+      validation: (rule) => rule.max(6),
+    }),
+    defineField({
+      name: "atAGlance",
+      title: "At a Glance",
+      type: "array",
+      group: "brochure",
+      description: imported("Label and value rows of the At a Glance box."),
+      of: [labeledValue("glanceRow", "At a Glance Row")],
+    }),
+    defineField({
+      name: "pricingNote",
+      title: "Pricing Note",
+      type: "string",
+      group: "brochure",
+      description: imported("e.g. Pricing, square footage and availability on request."),
+    }),
+    defineField({
+      name: "residenceTypes",
+      title: "Residence Types",
+      type: "array",
+      group: "brochure",
+      description: imported("One box per residence type. Units are matched by their Residence Type field."),
+      of: [
+        defineArrayMember({
+          name: "residenceTypeInfo",
+          title: "Residence Type",
+          type: "object",
+          fields: [
+            defineField({
+              name: "type",
+              type: "string",
+              options: { list: RESIDENCE_TYPES, layout: "radio", direction: "horizontal" },
+              validation: (rule) => rule.required(),
+            }),
+            defineField({
+              name: "summary",
+              type: "string",
+              description: "e.g. Units 1N & 1S · 3 bedrooms · 3.5 baths · two levels with private entrances",
+            }),
+            defineField({
+              name: "note",
+              type: "text",
+              rows: 2,
+              description: "e.g. Both duplexes include a 26′ × 9′ front terrace and a 35′ × 18′ garage roof deck.",
+            }),
+          ],
+          preview: { select: { title: "type", subtitle: "summary" } },
+        }),
+      ],
+    }),
+    defineField({
+      name: "interiorHighlights",
+      title: "Interior Highlights",
+      type: "array",
+      group: "brochure",
+      description: imported("Short blurbs shown above the gallery, e.g. Kitchens, Living, Baths."),
+      of: [
+        defineArrayMember({
+          name: "interiorHighlight",
+          title: "Interior Highlight",
+          type: "object",
+          fields: [
+            defineField({ name: "title", type: "string", validation: (rule) => rule.required() }),
+            defineField({ name: "text", type: "text", rows: 2, validation: (rule) => rule.required() }),
+          ],
+          preview: { select: { title: "title", subtitle: "text" } },
+        }),
+      ],
+    }),
+    defineField({
+      name: "galleryNote",
+      title: "Gallery Note",
+      type: "string",
+      group: "brochure",
+      description: imported("e.g. Renderings are artist’s impressions."),
+    }),
+    defineField({
+      name: "neighborhoodHeading",
+      title: "Neighborhood Heading",
+      type: "string",
+      group: "brochure",
+      description: imported("e.g. Lincoln Park, At Your Door"),
+    }),
+    defineField({
+      name: "neighborhoodIntro",
+      title: "Neighborhood Intro",
+      type: "text",
+      rows: 3,
+      group: "brochure",
+      description: imported(),
+    }),
+    defineField({
+      name: "neighborhoodMap",
+      title: "Neighborhood Map",
+      type: "image",
+      group: "brochure",
+      description: imported("Numbered map; the legend below lists the numbers."),
+      fields: [defineField({ name: "alt", title: "Alt Text", type: "string" })],
+    }),
+    defineField({
+      name: "mapCredit",
+      title: "Map Credit",
+      type: "string",
+      group: "brochure",
+      description: imported("e.g. Map data © OpenStreetMap contributors"),
+    }),
+    defineField({
+      name: "mapLegend",
+      title: "Map Legend",
+      type: "array",
+      group: "brochure",
+      description: imported("Legend groups (Dining, Schools...) with the numbered places on the map."),
+      of: [
+        defineArrayMember({
+          name: "mapLegendGroup",
+          title: "Legend Group",
+          type: "object",
+          fields: [
+            defineField({ name: "title", type: "string", validation: (rule) => rule.required() }),
+            defineField({
+              name: "places",
+              type: "array",
+              of: [
+                defineArrayMember({
+                  name: "mapPlace",
+                  title: "Place",
+                  type: "object",
+                  fields: [
+                    defineField({ name: "number", type: "number", validation: (rule) => rule.required().integer().positive() }),
+                    defineField({ name: "name", type: "string", validation: (rule) => rule.required() }),
+                  ],
+                  preview: {
+                    select: { number: "number", name: "name" },
+                    prepare: ({ number, name }) => ({ title: `${number}. ${name}` }),
+                  },
+                }),
+              ],
+            }),
+          ],
+          preview: { select: { title: "title" } },
+        }),
+      ],
+    }),
+    defineField({
+      name: "developerAbout",
+      title: "About the Developer",
+      type: "text",
+      rows: 6,
+      group: "brochure",
+      description: imported("Paragraphs are separated by a blank line. Shown instead of the Halcyon page intro."),
+    }),
+    defineField({
+      name: "developerStats",
+      title: "Developer Stats",
+      type: "array",
+      group: "brochure",
+      description: imported("e.g. 110+ · developments completed"),
+      of: [labeledValue("developerStat", "Developer Stat")],
+      validation: (rule) => rule.max(6),
+    }),
+    defineField({
+      name: "listingAgents",
+      title: "Listing Agents",
+      type: "array",
+      group: "brochure",
+      description: imported("The agents the brochure lists. Empty shows every agent."),
+      of: [defineArrayMember({ type: "reference", to: [{ type: "agent" }] })],
+    }),
+    defineField({
+      name: "disclaimer",
+      type: "text",
+      rows: 4,
+      group: "brochure",
+      description: imported("Legal text at the end of the page. Empty shows the standard disclaimer."),
+    }),
+    defineField({
+      name: "brochureImport",
+      title: "Last Brochure Import",
+      type: "object",
+      group: "brochure",
+      readOnly: true,
+      description: "Written by tools/import-brochure.ts.",
+      fields: [
+        defineField({ name: "fileName", type: "string" }),
+        defineField({ name: "sha256", title: "SHA-256", type: "string" }),
+        defineField({ name: "model", type: "string" }),
+        defineField({ name: "importedAt", type: "datetime" }),
+      ],
     }),
     hubspotIdField("development", "Project", { group: "hubspot" }),
   ],

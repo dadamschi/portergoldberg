@@ -17,3 +17,8 @@ export const aiWritten = (hint) => withHint(AI_WRITTEN, hint);
 
 /** Pre-pipeline listing field that the sync also owns once a listing is linked to HubSpot. */
 export const syncedIfLinked = (hint) => withHint(SYNCED_IF_LINKED, hint);
+
+const IMPORTED = "Imported from the brochure PDF (tools/import-brochure.ts). The next import overwrites Studio edits.";
+
+/** Field the brochure import writes, copied word for word from the PDF. */
+export const imported = (hint) => withHint(IMPORTED, hint);

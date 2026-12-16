@@ -24,7 +24,8 @@ export const room = defineType({
         list: ROOM_LEVELS.map((value) => ({ title: value, value })),
         layout: "dropdown",
       },
-      validation: (rule) => rule.required(),
+      // Optional: a brochure room table may not say which floor a room is on (tools/import-brochure.ts).
+      description: "Empty when the source does not say which level the room is on.",
     }),
     defineField({
       name: "dimensionsRaw",

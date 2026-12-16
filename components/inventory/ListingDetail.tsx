@@ -10,6 +10,7 @@ import {
   formatPrice,
   heroAddressParts,
   listingFactRows,
+  listedAgents,
   placeLine,
   propertyPath,
   residenceType,
@@ -154,6 +155,7 @@ export function ListingDetail(props: ListingDetailProps) {
           <div>
             <h2>{props.kind === 'unit' ? 'About This Residence' : 'About This Home'}</h2>
             <GlanceBox title="PROPERTY DETAILS" rows={listingFactRows(listing)} />
+            {!listing.price && building?.pricingNote && <p className="pg-bro-note">{building.pricingNote}</p>}
           </div>
           {paragraphs.length > 0 && <Narrative paragraphs={paragraphs} />}
         </div>
@@ -201,14 +203,18 @@ export function ListingDetail(props: ListingDetailProps) {
         <section className="pg-bro-band pg-bro-navy" id="residences">
           <div className="pg-bro-wrap">
             <h2>All Residences</h2>
-            <p className="pg-bro-lede">{availabilityLabel(summarizeUnits(props.unit.parentDevelopment.units))}.</p>
+            <p className="pg-bro-lede">
+              {props.unit.parentDevelopment.pricingNote ||
+                `${availabilityLabel(summarizeUnits(props.unit.parentDevelopment.units))}.`}
+            </p>
             <UnitButtons units={siblings} mode="links" />
           </div>
         </section>
       )}
 
       <ContactBand
-        agents={props.extras.agents}
+        agents={listedAgents(props.extras.agents, building?.listingAgentIds)}
+        disclaimer={building?.disclaimer}
         brochureHref={brochureHref}
         inquiryMessage={`I'm interested in ${inquiryName}.`}
         inquiryAddress={inquiryAddress}

@@ -34,12 +34,14 @@ export function PlanPanel({ unit, tabs, tabId }: PlanPanelProps) {
             <table className="pg-bro-dims">
               <caption className="sr-only">{unit.title} rooms and dimensions by level</caption>
               {unit.levels.map((group) => (
-                <tbody key={group.level}>
-                  <tr className="pg-bro-dims-level">
-                    <th scope="colgroup" colSpan={2}>
-                      {group.level}
-                    </th>
-                  </tr>
+                <tbody key={group.level ?? 'rooms'}>
+                  {group.level && (
+                    <tr className="pg-bro-dims-level">
+                      <th scope="colgroup" colSpan={2}>
+                        {group.level}
+                      </th>
+                    </tr>
+                  )}
                   {group.rooms.map((room) => (
                     <tr key={room.key}>
                       <th scope="row">

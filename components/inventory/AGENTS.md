@@ -42,8 +42,14 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
 - A development's intro heading is its AI `headline` only; without one the intro has no heading (no computed text).
 - `PROPERTY_EXTRAS_QUERY.halcyonCraft` holds at most `HALCYON_CRAFT_MAX_ITEMS` (15): developments first, then
   standalone listings by `halcyonOrder`; the current development (`$excludeId`) and all units never appear.
-- Residence type is derived in `residenceType()` (PH in the unit number, else interior levels from
-  rooms: 2+ Duplex, 1 Simplex). Change it there only.
+- Residence type comes from `residenceType()`: the unit's `residenceType` field (brochure import) when set,
+  else PH in the unit number, else interior levels from rooms (2+ Duplex, 1 Simplex). Change it there only.
+- Brochure-import fields on `development` (`heroFacts`, `atAGlance`, `deliveryLabel`, `pricingNote`,
+  `residenceTypes`, `interiorHighlights`, `galleryNote`, neighborhood map + `mapLegend`, `developerAbout`,
+  `developerStats`, `listingAgents`, `disclaimer`) are verbatim brochure copy written by
+  `tools/import-brochure.ts`. When set they replace the computed text; when empty the page renders as before.
+- A room's `level` is optional (a brochure table may not give it): rooms without one render first, with no
+  level heading.
 - Adding or renaming a route here means updating `app/sitemap.ts`, `public/llms.txt` and the
   breadcrumbs (`BreadcrumbJsonLd`) in the same change.
 

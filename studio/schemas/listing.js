@@ -3,6 +3,9 @@ import { hubspotIdField } from "../lib/hubspot-id";
 import { photoMember } from "../lib/photos";
 import { synced, aiWritten, syncedIfLinked } from "../lib/sync-notes";
 
+/** Residence types of development units. Values are stored exactly as listed. */
+export const RESIDENCE_TYPES = ["Duplex", "Simplex", "Penthouse"];
+
 const LISTING_TYPES = [
   { title: "Single-Family Home", value: "sfh" },
   { title: "Condo", value: "condo" },
@@ -291,6 +294,16 @@ export const listing = defineType({
             ? "A development unit needs a unit number"
             : true
         ),
+    }),
+    defineField({
+      name: "residenceType",
+      title: "Residence Type",
+      type: "string",
+      fieldset: "classification",
+      description:
+        "Development units only. Set by the brochure import (tools/import-brochure.ts). Empty: the page derives it from the rooms.",
+      options: { list: RESIDENCE_TYPES, layout: "radio", direction: "horizontal" },
+      hidden: ({ document, value }) => !value && document?.listingType !== "developmentUnit",
     }),
     defineField({
       name: "mlsNumber",

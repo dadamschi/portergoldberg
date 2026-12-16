@@ -46,7 +46,8 @@ const developmentUnitsFragment = /* groq */ `
     baths,
     sqft,
     floor,
-    "levels": array::unique(rooms[].level)
+    "levels": array::unique(rooms[defined(level)].level),
+    residenceType
   }
 `
 
@@ -71,7 +72,8 @@ const developmentPageUnitsFragment = /* groq */ `
     baths,
     sqft,
     floor,
-    "levels": array::unique(rooms[].level),
+    "levels": array::unique(rooms[defined(level)].level),
+    residenceType,
     parking,
     outdoorSpace,
     exposure,
@@ -116,7 +118,23 @@ const developmentFields = /* groq */ `
   "photos": photos[] { ${galleryFragment} },
   "brochureFile": brochureFile { ${fileFragment} },
   brochureUrl,
-  seo { title, description }
+  seo { title, description },
+  deliveryLabel,
+  heroFacts[] { _key, value, label },
+  atAGlance[] { _key, value, label },
+  pricingNote,
+  residenceTypes[] { _key, type, summary, note },
+  interiorHighlights[] { _key, title, text },
+  galleryNote,
+  neighborhoodHeading,
+  neighborhoodIntro,
+  "neighborhoodMap": neighborhoodMap { ${imageFragment} },
+  mapCredit,
+  mapLegend[] { _key, title, places[] { _key, number, name } },
+  developerAbout,
+  developerStats[] { _key, value, label },
+  "listingAgentIds": listingAgents[]._ref,
+  disclaimer
 `
 
 /** Unit or standalone listing fields. Never includes building copy. */
@@ -138,6 +156,7 @@ const listingPageProjection = /* groq */ `
   hubspotId,
   listingType,
   unitNumber,
+  residenceType,
   mlsNumber,
   hoaMonthly,
   annualTaxes,

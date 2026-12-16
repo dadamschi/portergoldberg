@@ -43,6 +43,8 @@ export type Listing = {
   /** Project as `parentDevelopment->{...}`. Shared building data lives here, not on the unit. */
   parentDevelopment?: Development
   unitNumber?: string
+  /** Development units: set by the brochure import. Unset: derived from the rooms (`residenceType()`). */
+  residenceType?: ResidenceTypeValue
   mlsNumber?: string
   hoaMonthly?: number
   annualTaxes?: number
@@ -63,13 +65,17 @@ export type Listing = {
 // Stored exactly as these strings (studio/schemas/room.js).
 export type RoomLevel = 'Lower Level' | 'Main Level' | '2nd Floor' | '3rd Floor' | 'Roof Deck'
 
+/** studio/schemas/listing.js RESIDENCE_TYPES. */
+export type ResidenceTypeValue = 'Duplex' | 'Simplex' | 'Penthouse'
+
 export type RoomConfidence = 'high' | 'medium' | 'low'
 
 export type Room = {
   _key: string
   _type: 'room'
   name: string
-  level: RoomLevel
+  /** Unset when the source does not say which level the room is on (brochure import). */
+  level?: RoomLevel
   /** As printed on the floor plan, e.g. 14'2" x 11'8" */
   dimensionsRaw: string
   widthFeet?: number
@@ -115,6 +121,40 @@ export type Development = {
   brochureFile?: SanityFile
   brochureUrl?: string
   seo?: SeoFields
+  // Brochure import fields (tools/import-brochure.ts): copied word for word from the brochure PDF.
+  /** As printed, e.g. "Spring 2027". Shown instead of `estimatedDeliveryDate`. */
+  deliveryLabel?: string
+  heroFacts?: LabeledValue[]
+  atAGlance?: LabeledValue[]
+  pricingNote?: string
+  residenceTypes?: ResidenceTypeInfo[]
+  interiorHighlights?: { _key: string; title: string; text: string }[]
+  galleryNote?: string
+  neighborhoodHeading?: string
+  neighborhoodIntro?: string
+  neighborhoodMap?: SanityImage
+  mapCredit?: string
+  mapLegend?: MapLegendGroup[]
+  developerAbout?: string
+  developerStats?: LabeledValue[]
+  /** Agent ids the brochure lists (`listingAgents[]._ref`). Empty: every agent. */
+  listingAgentIds?: string[]
+  disclaimer?: string
+}
+
+export type LabeledValue = { _key: string; value: string; label: string }
+
+export type ResidenceTypeInfo = {
+  _key: string
+  type: ResidenceTypeValue
+  summary?: string
+  note?: string
+}
+
+export type MapLegendGroup = {
+  _key: string
+  title: string
+  places: { _key: string; number: number; name: string }[]
 }
 
 export type SeoFields = {
@@ -145,6 +185,7 @@ export type UnitSummary = {
   floor?: string
   /** Levels its rooms cover, as `array::unique(rooms[].level)`. Null when it has no rooms. */
   levels?: RoomLevel[] | null
+  residenceType?: ResidenceTypeValue | null
 }
 
 /** A unit as the development page lists it: availability plus its floor plan and rooms. */

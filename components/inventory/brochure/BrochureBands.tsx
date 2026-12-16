@@ -1,26 +1,78 @@
 import Image from 'next/image'
 import Link from 'next/link'
-import { googleMapsUrl, phoneLink } from '@/lib/inventory'
-import type { PropertyAgent, PropertyExtras } from '@/types'
+import { ImageLightbox } from '@/components/ImageLightbox'
+import { googleMapsUrl, phoneLink, sanityImageUrl } from '@/lib/inventory'
+import type { LabeledValue, MapLegendGroup, PropertyAgent, PropertyExtras, SanityImage } from '@/types'
 import { InquireButton } from '../InquireButton'
 
-/** Location: address and a Google Maps link. There is no map or points-of-interest data yet. */
+/**
+ * Location: address, the brochure's neighborhood intro, its numbered map with the legend (when imported)
+ * and a Google Maps link.
+ */
 export function LocationBand({
   address,
   neighborhood,
   city,
+  heading,
+  intro,
+  map,
+  mapCredit,
+  legend,
 }: {
   address: string
   neighborhood?: string | null
   city?: string | null
+  heading?: string | null
+  intro?: string | null
+  map?: SanityImage | null
+  mapCredit?: string | null
+  legend?: MapLegendGroup[] | null
 }) {
   const fullAddress = [address, city, 'IL'].filter(Boolean).join(', ')
+  const mapDimensions = map?.asset?.metadata?.dimensions
+  if (map?.asset && !mapDimensions) throw new Error(`Map image ${map.asset._id} has no dimensions`)
+  const groups = (legend ?? []).filter((group) => group.places.length > 0)
   return (
     <section className="pg-bro-band pg-bro-navy" id="location">
       <div className="pg-bro-wrap">
         <p className="pg-bro-kick">LOCATION</p>
-        <h2>{neighborhood ? `${neighborhood}, At Your Door` : 'Location'}</h2>
-        <p className="pg-bro-lede">{fullAddress}</p>
+        <h2>{heading || (neighborhood ? `${neighborhood}, At Your Door` : 'Location')}</h2>
+        <p className="pg-bro-lede">{intro ? `${fullAddress}. ${intro}` : fullAddress}</p>
+        {map?.asset && mapDimensions && (
+          <figure className="pg-bro-map">
+            <ImageLightbox src={sanityImageUrl(map.asset.url, 2400)} alt={map.alt || `Map of ${neighborhood ?? address}`}>
+              <Image
+                src={map.asset.url}
+                alt={map.alt || `Map of ${neighborhood ?? address}`}
+                width={mapDimensions.width}
+                height={mapDimensions.height}
+                sizes="(max-width: 1240px) 100vw, 1240px"
+              />
+              <span className="pg-bro-plan-zoom">Enlarge</span>
+            </ImageLightbox>
+            {mapCredit && <figcaption>{mapCredit}</figcaption>}
+          </figure>
+        )}
+        {groups.length > 0 && (
+          <div className="pg-bro-legend">
+            {groups.map((group) => (
+              <div key={group._key}>
+                <h3>{group.title}</h3>
+                <ol>
+                  {group.places.map((place) => (
+                    <li key={place._key}>
+                      <span className="pg-bro-legend-num" aria-hidden="true">
+                        {place.number}
+                      </span>
+                      <span className="sr-only">Map number {place.number}: </span>
+                      {place.name}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        )}
         <p className="pg-bro-maplink-row">
           <a className="pg-bro-maplink" href={googleMapsUrl(address, city)} target="_blank" rel="noopener noreferrer">
             Open in Google Maps
@@ -31,15 +83,22 @@ export function LocationBand({
   )
 }
 
-/** Developer: the name; for Halcyon also the halcyonPage intro and quote, and a link to its page. */
+/**
+ * Developer: the name; the brochure's about copy and stats when imported, else for Halcyon the halcyonPage
+ * intro; for Halcyon also the halcyonPage quote and a link to its page.
+ */
 export function DeveloperBand({
   developer,
   halcyon,
+  about,
+  stats,
 }: {
   developer: string
   halcyon: PropertyExtras['halcyonPage'] | false
+  about: string[]
+  stats: LabeledValue[]
 }) {
-  const intro = halcyon ? (halcyon.intro ?? []).filter(Boolean) : []
+  const intro = about.length > 0 ? about : halcyon ? (halcyon.intro ?? []).filter(Boolean) : []
   const quote = halcyon && halcyon.quote?.text ? halcyon.quote : null
   return (
     <section className="pg-bro-band" id="developer">
@@ -52,6 +111,16 @@ export function DeveloperBand({
               {paragraph}
             </p>
           ))}
+          {stats.length > 0 && (
+            <dl className="pg-bro-stats">
+              {stats.map((stat) => (
+                <div key={stat._key}>
+                  <dt>{stat.value}</dt>
+                  <dd>{stat.label}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {halcyon !== false && (
             <Link href="/halcyon-development" className="pg-bro-textlink">
               See all Halcyon developments →
@@ -67,6 +136,12 @@ export function DeveloperBand({
     </section>
   )
 }
+
+const STANDARD_DISCLAIMER =
+  'All specifications, features, designs, prices and materials are subject to change without notice. Room ' +
+  'dimensions are approximate and vary by residence. Depicted floor plans and building images may be ' +
+  'artist’s impressions. Although information, including measurements, has been obtained from sources ' +
+  'deemed reliable, accuracy is not guaranteed.'
 
 function AgentCard({ agent }: { agent: PropertyAgent }) {
   const phone = phoneLink(agent.phone)
@@ -94,17 +169,19 @@ function AgentCard({ agent }: { agent: PropertyAgent }) {
   )
 }
 
-/** Contact: agents, brochure, inquire, legal note. */
+/** Contact: agents, brochure, inquire, legal note (the brochure's disclaimer when imported). */
 export function ContactBand({
   agents,
   brochureHref,
   inquiryMessage,
   inquiryAddress,
+  disclaimer,
 }: {
   agents: PropertyAgent[]
   brochureHref: string | null
   inquiryMessage: string
   inquiryAddress: string
+  disclaimer?: string | null
 }) {
   return (
     <section className="pg-bro-band pg-bro-navy pg-bro-contact" id="contact">
@@ -139,10 +216,7 @@ export function ContactBand({
           <span>Jameson | Sotheby’s International Realty</span>
         </div>
         <p className="pg-bro-legal">
-          All specifications, features, designs, prices and materials are subject to change without notice. Room
-          dimensions are approximate and vary by residence. Depicted floor plans and building images may be
-          artist’s impressions. Although information, including measurements, has been obtained from sources
-          deemed reliable, accuracy is not guaranteed.
+          {disclaimer || STANDARD_DISCLAIMER}
         </p>
       </div>
     </section>

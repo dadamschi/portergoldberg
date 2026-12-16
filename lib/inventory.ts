@@ -7,7 +7,9 @@ import type {
   DevelopmentProjectType,
   ListingStatusType,
   ListingType,
+  PropertyAgent,
   PublicRoom,
+  ResidenceTypeValue,
   RoomLevel,
   SanityImage,
   SeoFields,
@@ -241,19 +243,27 @@ export const ROOM_LEVEL_ORDER: readonly RoomLevel[] = [
   'Roof Deck',
 ]
 
-export type RoomGroup = { level: RoomLevel; rooms: PublicRoom[] }
+/** `level` is null for rooms whose source does not say which level they are on (brochure import). */
+export type RoomGroup = { level: RoomLevel | null; rooms: PublicRoom[] }
 
-/** Groups rooms by level in `ROOM_LEVEL_ORDER`, keeping the floor plan order within a level. */
+/**
+ * Groups rooms by level in `ROOM_LEVEL_ORDER`, keeping the floor plan order within a level. Rooms without
+ * a level come first, as one group with a null level.
+ */
 export function groupRoomsByLevel(rooms: PublicRoom[]): RoomGroup[] {
   for (const room of rooms) {
-    if (!ROOM_LEVEL_ORDER.includes(room.level)) {
+    if (room.level !== undefined && room.level !== null && !ROOM_LEVEL_ORDER.includes(room.level)) {
       throw new Error(`Room "${room.name}" (${room._key}) has unknown level "${room.level}"`)
     }
   }
-  return ROOM_LEVEL_ORDER.map((level) => ({
-    level,
-    rooms: rooms.filter((room) => room.level === level),
-  })).filter((group) => group.rooms.length > 0)
+  const unleveled: RoomGroup = { level: null, rooms: rooms.filter((room) => !room.level) }
+  return [
+    unleveled,
+    ...ROOM_LEVEL_ORDER.map((level) => ({
+      level,
+      rooms: rooms.filter((room) => room.level === level),
+    })),
+  ].filter((group) => group.rooms.length > 0)
 }
 
 // =============================================================================
@@ -334,7 +344,7 @@ export type ResidenceType = 'Duplex' | 'Simplex' | 'Penthouse'
 
 const RESIDENCE_TYPE_ORDER: readonly ResidenceType[] = ['Duplex', 'Simplex', 'Penthouse']
 
-type TypedUnit = { unitNumber: string; levels?: RoomLevel[] | null }
+type TypedUnit = { unitNumber: string; levels?: RoomLevel[] | null; residenceType?: ResidenceTypeValue | null }
 
 /** Interior levels a unit spans (Roof Deck is outdoor space, never a level), in floor order. */
 export function interiorLevels(levels: RoomLevel[] | null | undefined): RoomLevel[] {
@@ -342,11 +352,12 @@ export function interiorLevels(levels: RoomLevel[] | null | undefined): RoomLeve
 }
 
 /**
- * Residence type, derived because no field stores it yet: "PH" in the unit number is a Penthouse,
- * otherwise 2+ interior levels (from the floor plan rooms) is a Duplex and 1 is a Simplex.
- * Null when the unit has no rooms yet, so it can't be classified.
+ * Residence type: the unit's `residenceType` field when set (brochure import), else derived: "PH" in the
+ * unit number is a Penthouse, otherwise 2+ interior levels (from the floor plan rooms) is a Duplex and 1 is
+ * a Simplex. Null when the unit has neither, so it can't be classified.
  */
 export function residenceType(unit: TypedUnit): ResidenceType | null {
+  if (unit.residenceType) return unit.residenceType
   if (/ph/i.test(unit.unitNumber)) return 'Penthouse'
   const levels = interiorLevels(unit.levels).length
   if (levels >= 2) return 'Duplex'
@@ -404,6 +415,19 @@ export function placeLine(neighborhood: string | null | undefined, city: string 
 export function googleMapsUrl(address: string, city: string | null | undefined): string {
   const query = [address, city, BUSINESS_INFO.state].filter(Boolean).join(', ')
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+}
+
+/**
+ * The agents a property lists, in the listed order. No ids (the field is unset) means every agent.
+ * Throws when a listed agent is missing, e.g. an unpublished or deleted agent doc.
+ */
+export function listedAgents(agents: PropertyAgent[], ids: string[] | null | undefined): PropertyAgent[] {
+  if (!ids || ids.length === 0) return agents
+  return ids.map((id) => {
+    const agent = agents.find((candidate) => candidate._id === id)
+    if (!agent) throw new Error(`Listing agent ${id} is not among the agents (${agents.map((a) => a._id).join(', ')})`)
+    return agent
+  })
 }
 
 /** `tel:` link and display form ("773-988-7898") for a US phone number. Throws on anything else. */
