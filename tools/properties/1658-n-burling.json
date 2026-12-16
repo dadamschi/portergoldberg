@@ -1,0 +1,13 @@
+{
+  "slug": "1658-n-burling",
+  "unitStatus": "coming",
+  "isHalcyonProject": true,
+  "corrections": [
+    {
+      "from": "Halcyon Development",
+      "to": "Halcyon Development Group",
+      "skipWhenFollowedBy": [" Group", " and Design Group"],
+      "reason": "Renamed everywhere (user decision 2026-12-16). The company history keeps its full name, Halcyon Development and Design Group."
+    }
+  ]
+}
