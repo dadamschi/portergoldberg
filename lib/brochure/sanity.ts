@@ -441,6 +441,8 @@ export async function writePlan(
   transaction.createOrReplace(options.settings)
   if (!docsUnchanged) {
     docs.forEach(({ planned, owned, createOnly }, index) => {
+      // Unchanged docs get no draft, so the review only lists what this import changed.
+      if (changes[index].status === 'unchanged') return
       const doc = merge(existing[index], planned, owned, createOnly)
       if (planned._type === 'development') doc.brochureImport = options.importInfo
       transaction.createOrReplace(doc)
