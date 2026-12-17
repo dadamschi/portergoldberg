@@ -9,6 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Vault path**: Check using `mcp__obsidian-vault__vault_list` with path `portergoldberg`
 - **Always check Obsidian first** for any documentation before creating new files
 - **Never create `.md` files in the repo** for documentation (README.md is the exception)
+- **Scoped `AGENTS.md` files are permitted in-repo** strictly to guide coding agents on subsystem contracts, invariants and verification commands (general docs still go to Obsidian)
 - **All documentation updates** must be made in the Obsidian vault using `mcp__obsidian-vault__vault_write`
 
 **Documentation locations:**
