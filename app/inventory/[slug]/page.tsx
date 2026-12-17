@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { client } from '@/lib/client'
 import { getRequestClient, isDraftModeEnabled } from '@/lib/sanity/fetch-client'
+import { getPropertyExtras } from '@/lib/sanity/property-extras'
 import { INVENTORY_PAGE_PARAMS_QUERY, INVENTORY_PAGE_QUERY } from '@/lib/queries'
 import { developmentNaming, propertyMetadata, propertyPath, toParagraphs } from '@/lib/inventory'
 import { DevelopmentDetail } from '@/components/inventory/DevelopmentDetail'
@@ -71,8 +72,9 @@ export default async function InventoryPropertyPage({ params }: Props) {
   const property = await getProperty(slug)
   if (!property) notFound()
 
+  const extras = await getPropertyExtras(propertyPath(slug), property._id)
   if (property._type === 'development') {
-    return <DevelopmentDetail development={property} />
+    return <DevelopmentDetail development={property} extras={extras} />
   }
-  return <ListingDetail kind="standalone" listing={property} />
+  return <ListingDetail kind="standalone" listing={property} extras={extras} />
 }

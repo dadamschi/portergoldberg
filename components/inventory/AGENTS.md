@@ -28,14 +28,19 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
   Available = units with `statusType` in `active | coming` (`AVAILABLE_STATUSES`). M = published units.
 - Draft content only through `getRequestClient()` (`lib/sanity/fetch-client.ts`): draft mode on AND
   a valid internal-tools session, else redirect to login. Pages must not use `client` directly.
-- Draft mode pages are `noindex` (`previewRobots()`), show `DraftModeBanner`, and are never cached.
+- Draft mode pages are `noindex` (`propertyMetadata({ draft })`), show `DraftModeBanner`, never cached.
 - The preview route calls `requireClientToolsSession()` even though middleware gates `/client/*`,
   and redirects only to a path computed from the doc, never to a URL from the request.
 - Rooms are grouped by level in `ROOM_LEVEL_ORDER` (Lower Level, Main Level, 2nd Floor, 3rd Floor,
   Roof Deck last). `confidence` is internal: never render it.
 - A standalone page needs a slug AND `listingType` sfh|condo (`standaloneListingPath`). Pre-pipeline
   listings have no type (three carry slugs from the parked editor) and render exactly as before.
-- Styles: `pg-property-*` / `pg-dev-*` classes in `styles/globals.css`, CSS variables, 768px breakpoint.
+- Design: the brochure layout (1658 N. Burling property site). All page styles are `pg-bro-*` under
+  the `.pg-bro` wrapper in `styles/globals.css` (never leak outside it); fonts are self-hosted via
+  `lib/property-fonts.ts` (`next/font/local`, no Google Fonts at build). Render a section only when its
+  data exists, and link it in the section nav only then.
+- Residence type is derived in `residenceType()` (PH in the unit number, else interior levels from
+  rooms: 2+ Duplex, 1 Simplex). Change it there only.
 - Adding or renaming a route here means updating `app/sitemap.ts`, `public/llms.txt` and the
   breadcrumbs (`BreadcrumbJsonLd`) in the same change.
 
@@ -44,13 +49,14 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
 - Pages: `app/inventory/[slug]/page.tsx`, `app/inventory/[slug]/[unit]/page.tsx`.
 - Preview: `app/client/preview/[id]/route.ts`, `app/client/preview/exit/route.ts`,
   `lib/sanity/fetch-client.ts` (`getRequestClient`, `isDraftModeEnabled`), banner in `app/layout.tsx`.
-- Helpers: `lib/inventory.ts` (`developmentPath`, `unitPath`, `listingPath`, `summarizeUnits`,
-  `groupRoomsByLevel`, `formatPrice`, `STATUS_LABEL`).
-- Components: `DevelopmentHeader`, `DevelopmentCard`, `UnitAvailabilityTable`, `RoomsTable`,
-  `FloorplanViewer`, `ListingHeader`, `ListingFacts`, `ListingGallery` (client lightbox),
-  `ListingJsonLd`, `PropertyBreadcrumbs`, `InquireButton` (client), `DraftModeBanner`.
-- Queries: `INVENTORY_PAGE_QUERY`, `UNIT_PAGE_QUERY`, `INVENTORY_PAGE_PARAMS_QUERY`,
-  `UNIT_PAGE_PARAMS_QUERY`, `PREVIEW_TARGET_QUERY`, `SITEMAP_PROPERTIES_QUERY`.
+- Helpers (pure): `lib/inventory.ts` (paths, `summarizeUnits`, `groupRoomsByLevel`, `residenceType`,
+  `bedroomsSummary`, `sharedValue`, `heroAddressParts`, `mosaicLayout`, `listingFactRows`).
+- Pages: `DevelopmentDetail`, `ListingDetail` (unit + standalone). Pieces in `brochure/`: `BrochureParts`
+  (nav, hero, glance box, features), `BrochureBands` (location, developer, contact), `PlanPanel` +
+  `FloorPlanTabs` + `plan-data.ts`, `UnitButtons`, `PhotoMosaic`, `CraftCarousel` (client where needed).
+- Also: `DevelopmentCard` (grids), `ListingJsonLd`, `PropertyBreadcrumbs`, `InquireButton`, `DraftModeBanner`.
+- Queries: `INVENTORY_PAGE_QUERY`, `UNIT_PAGE_QUERY`, `PROPERTY_EXTRAS_QUERY` (agents, Halcyon work,
+  halcyonPage blurb; `lib/sanity/property-extras.ts`), params, `PREVIEW_TARGET_QUERY`, `SITEMAP_QUERY`.
 
 ## Verification Checklist
 

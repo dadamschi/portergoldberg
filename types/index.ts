@@ -141,6 +141,18 @@ export type UnitSummary = {
   baths?: string
   sqft?: string
   floor?: string
+  /** Levels its rooms cover, as `array::unique(rooms[].level)`. Null when it has no rooms. */
+  levels?: RoomLevel[] | null
+}
+
+/** A unit as the development page lists it: availability plus its floor plan and rooms. */
+export type DevelopmentPageUnit = UnitSummary & {
+  parking?: string
+  outdoorSpace?: string
+  exposure?: string
+  floorplanImage?: SanityImage
+  floorplanFile?: SanityFile
+  rooms?: PublicRoom[]
 }
 
 /** A development card on /inventory and /halcyon-development. */
@@ -162,7 +174,7 @@ export type DevelopmentPageData = Omit<Development, 'slug'> & {
   _type: 'development'
   _updatedAt: string
   slug: string
-  units: UnitSummary[]
+  units: DevelopmentPageUnit[]
 }
 
 /** A standalone SFH or condo page (a listing with no parentDevelopment). */
@@ -186,6 +198,44 @@ export type UnitPageData = Omit<Listing, 'slug' | 'parentDevelopment' | 'unitNum
     slug: string
     units: UnitSummary[]
   }
+}
+
+/** An agent on the property pages' contact band. */
+export type PropertyAgent = {
+  _id: string
+  name: string
+  phone: string
+  email: string
+  photo?: SanityImage
+}
+
+/** PROPERTY_EXTRAS_QUERY: agents, plus other Halcyon work and the halcyonPage blurb. */
+export type PropertyExtras = {
+  agents: PropertyAgent[]
+  halcyonDevelopments: {
+    _id: string
+    name: string
+    address?: string
+    neighborhood?: string
+    city?: string
+    slug: string
+    image: SanityImage
+    units: Pick<UnitSummary, 'statusType' | 'price' | 'beds'>[]
+  }[]
+  halcyonListings: {
+    _id: string
+    address: string
+    neighborhood?: string
+    statusType: ListingStatusType
+    listingType?: ListingType | null
+    slug?: string | null
+    image: SanityImage
+  }[]
+  halcyonPage: {
+    /** First two plain paragraphs of the Halcyon page's about copy. */
+    intro?: string[] | null
+    quote?: { text?: string; attribution?: string } | null
+  } | null
 }
 
 /** What the preview route needs to compute a page path (read in the drafts perspective). */

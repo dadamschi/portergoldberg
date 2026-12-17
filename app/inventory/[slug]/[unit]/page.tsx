@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { client } from '@/lib/client'
 import { getRequestClient, isDraftModeEnabled } from '@/lib/sanity/fetch-client'
+import { getPropertyExtras } from '@/lib/sanity/property-extras'
 import { UNIT_PAGE_PARAMS_QUERY, UNIT_PAGE_QUERY } from '@/lib/queries'
 import { developmentNaming, propertyMetadata, toParagraphs, unitPath } from '@/lib/inventory'
 import { ListingDetail } from '@/components/inventory/ListingDetail'
@@ -60,5 +61,6 @@ export default async function UnitPage({ params }: Props) {
   const { slug, unit } = await params
   const doc = await getUnit(slug, unit)
   if (!doc) notFound()
-  return <ListingDetail kind="unit" unit={doc} />
+  const extras = await getPropertyExtras(unitPath(slug, unit), doc.parentDevelopment._id)
+  return <ListingDetail kind="unit" unit={doc} extras={extras} />
 }
