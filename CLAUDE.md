@@ -275,12 +275,13 @@ RESEND_API_KEY=              # Resend API key (required for both systems)
 
 ## Internal Tools Password
 
-Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), everything under `/internal/*`, and the internal APIs (`/api/email-templates*`, `/api/send-test-email`, `/api/send-bulk-email`, `/api/hubspot/*`, `/api/search-contacts`, `/api/search-deals`, `/api/newsletters/*`, `/api/review-links/*`) need the shared password.
+Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pages included), everything under `/internal/*`, and the internal APIs (`/api/email-templates*`, `/api/send-test-email`, `/api/send-bulk-email`, `/api/hubspot/*`, `/api/search-contacts`, `/api/search-deals`, `/api/newsletters/*`, `/api/review-links/*`, `/api/property-import/*`) need the shared password.
 
 - **Gate**: `middleware.ts` uses `lib/auth/client-tools.ts`. Pages without a session redirect to `/client/login?next=...`; internal APIs return 401 JSON.
 - **Session**: HMAC-SHA256 signed cookie `pg_client_tools` (`<expiryMs>.<hmac>`, 30 days, httpOnly, secure, sameSite=lax). Log out via the button in `components/ClientToolsNav.tsx`.
 - **Defense in depth**: internal API routes call `clientToolsUnauthorizedResponse()` and any server action used only by the tools must call `requireClientToolsSession()` (`lib/auth/require-session.ts`), because server actions can be invoked from any URL.
 - **Adding a tool**: new pages under `/client` or `/internal` are covered automatically. A new internal API route must be added to `PROTECTED_API_PREFIXES` and call `clientToolsUnauthorizedResponse()`.
+- **Property import** (`/client/property-import`, README "Importing a property brochure"): its server actions (`app/client/property-import/actions.ts`) call `requireClientToolsSession()`; its routes under `/api/property-import/*` call `clientToolsUnauthorizedResponse()`. Uploads go to the private Blob store with `PORTERGOLDBERG_BLOB_READ_WRITE_TOKEN` passed explicitly (`lib/brochure/blob.ts`). Settings docs use private dotted ids (`propertyImport.<slug>`).
 - **Env**: `CLIENT_TOOLS_PASSWORD`, `CLIENT_TOOLS_SESSION_SECRET` (required; protected routes throw if missing).
 - **Public on purpose**: `/api/subscribe`, `/api/unsubscribe`, `/api/vendor-list`, `/api/submit-testimonial`, `/api/error-notify`, `/api/revalidate` (own secret), `/api/generate-review-link` (HubSpot workflow webhook; requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET` and returns 503 if the secret is unset). The Review Links tool uses the session-gated `/api/review-links/generate` instead; both share `lib/review-links.ts`.
 
@@ -301,6 +302,8 @@ Everything under `/client/*` except `/client/login` (the `/client/[slug]` CMS pa
 | `/api/hubspot/lists` | GET | Fetch all HubSpot contact lists |
 | `/api/hubspot/lists/[id]/contacts` | GET | Fetch contacts from specific HubSpot list |
 | `/api/review-links/generate` | POST | Review Links tool: create a review link and save it to HubSpot contacts (session required) |
+| `/api/property-import/upload` | POST | Property import tool: client-upload tokens for brochure PDFs into the private Blob store (PDF only, 50 MB, session required) |
+| `/api/property-import/import` | POST | Property import tool: runs the brochure import (`lib/brochure/import.ts`) and streams NDJSON progress (session required) |
 | `/api/generate-review-link` | POST | HubSpot workflow webhook for review links (requires `Authorization: Bearer $HUBSPOT_WEBHOOK_SECRET`) |
 
 ## SEO & Schema Markup
