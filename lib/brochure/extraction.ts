@@ -20,7 +20,7 @@ export const RESIDENCE_TYPE_VALUES = ['Duplex', 'Simplex', 'Penthouse'] as const
 
 export const extractionSchema = z.object({
   building: z.object({
-    address: text.describe('Street address as the body copy prints it, e.g. "1658 N. Burling"'),
+    address: text.describe('Street address as the body copy (a sentence) prints it, e.g. "1658 N. Burling". Never the all-caps page footer or cover title'),
     neighborhood: text,
     city: text.describe('City only, without the state or zip, e.g. "Chicago"'),
     developer: text.describe('Developer company name as printed, e.g. "Halcyon Development"'),

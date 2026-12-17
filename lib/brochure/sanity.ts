@@ -31,6 +31,11 @@ export function sanityClient(dataset: Dataset): SanityClient {
   return createClient({ projectId, dataset, token, apiVersion: '2024-01-01', useCdn: false, perspective: 'raw' })
 }
 
+/** The website's own dataset (NEXT_PUBLIC_SANITY_DATASET): what the internal tool imports into. */
+export function siteDataset(): Dataset {
+  return parseDataset(process.env.NEXT_PUBLIC_SANITY_DATASET)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Ids, keys, assets
 // ---------------------------------------------------------------------------------------------
@@ -325,9 +330,13 @@ export function stable(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined'
 }
 
-function short(value: unknown): string {
+export function short(value: unknown): string {
   const text = value === undefined ? '(empty)' : typeof value === 'string' ? JSON.stringify(value) : stable(value)
   return text.length > 90 ? `${text.slice(0, 87)}...` : text
+}
+
+function isReference(value: unknown): value is { _ref: string } {
+  return typeof value === 'object' && value !== null && '_ref' in value && typeof value._ref === 'string'
 }
 
 export type DocChange = { id: string; label: string; status: 'new' | 'changed' | 'unchanged'; fields: string[] }
@@ -392,6 +401,13 @@ export async function writePlan(
   }
 
   const existing = await Promise.all(docs.map(({ planned }) => existingDoc(client, planned._id)))
+  // A unit's development reference is weak until both are published, and publishing strengthens it. Keep
+  // whatever form is stored when it points at the same development, so publishing is not a change.
+  docs.forEach(({ planned }, index) => {
+    const stored = existing[index]?.parentDevelopment
+    const next = planned.parentDevelopment
+    if (isReference(stored) && isReference(next) && stored._ref === next._ref) planned.parentDevelopment = stored
+  })
   const changes = docs.map(({ planned, owned, label }, index) => diff(existing[index], planned, owned, label))
 
   const devPublishedId = plan.development._id.slice('drafts.'.length)

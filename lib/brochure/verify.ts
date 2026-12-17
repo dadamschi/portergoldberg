@@ -102,6 +102,10 @@ export function structureProblems(data: BrochureExtraction, images: PdfImage[]):
   }
 
   if (/[,\d]/.test(data.building.city)) problems.push(`City "${data.building.city}" should be the city name only`)
+  const address = data.building.address
+  if (/[a-z]/i.test(address) && address === address.toUpperCase()) {
+    problems.push(`Address "${address}" is in capitals (a page footer); it should be written as the body copy prints it`)
+  }
   const numbers = data.units.map((unit) => unit.unitNumber)
   if (numbers.length === 0) problems.push('No units were found')
   if (new Set(numbers).size !== numbers.length) problems.push(`Duplicate unit numbers: ${numbers.join(', ')}`)
