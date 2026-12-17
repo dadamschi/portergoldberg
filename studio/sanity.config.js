@@ -46,11 +46,16 @@ export default defineConfig({
     newDocumentOptions: (prev, { creationContext }) =>
       creationContext.type === "global"
         ? prev.filter(
-            (item) => item.templateId !== "clientPage" && item.templateId !== "listing-development-unit"
+            (item) =>
+              item.templateId !== "clientPage" &&
+              item.templateId !== "listing-development-unit" &&
+              item.templateId !== "propertyImport"
           )
         : prev,
     // Duplicates would also get a public random _id.
     actions: (prev, { schemaType }) =>
-      schemaType === "clientPage" ? prev.filter((action) => action.action !== "duplicate") : prev,
+      schemaType === "clientPage" || schemaType === "propertyImport"
+        ? prev.filter((action) => action.action !== "duplicate")
+        : prev,
   },
 });
