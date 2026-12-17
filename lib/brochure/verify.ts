@@ -9,13 +9,15 @@ import type { BrochureExtraction } from './extraction'
 import { isContentImage, type PdfDocument, type PdfImage } from './pdf'
 
 export function matchKey(text: string): string {
-  return text.normalize('NFKC').toLowerCase().replace(/×/g, 'x').replace(/[^a-z0-9]/g, '')
+  // × is punctuation here like quotes and primes: pdf.js returns some fonts' × as a private-use character,
+  // which the [^a-z0-9] filter drops on the PDF side too.
+  return text.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
-/** All text of the PDFs (content order and layout order), as one match key. */
+/** All text of the PDFs, as one match key. */
 export function corpusKey(docs: PdfDocument[]): string {
   return docs
-    .flatMap((doc) => doc.pages.flatMap((page) => [page.text, page.layoutText, page.rawText]))
+    .flatMap((doc) => doc.pages.map((page) => page.text))
     .map(matchKey)
     .join('|')
 }

@@ -11,7 +11,7 @@ import type { PdfDocument } from './pdf'
 export function lineBreakJoins(docs: PdfDocument[]): Map<string, string> {
   const joins = new Map<string, string>()
   for (const page of docs.flatMap((doc) => doc.pages)) {
-    for (const match of page.rawText.matchAll(/([A-Za-z]+)-[ \t]*\r?\n[ \t]*([A-Za-z]+)/g)) {
+    for (const match of page.text.matchAll(/([A-Za-z]+)-[ \t]*\r?\n[ \t]*([A-Za-z]+)/g)) {
       const [, head, tail] = match
       joins.set(`${head}${tail}`.toLowerCase(), `${head}-${tail}`.toLowerCase())
     }

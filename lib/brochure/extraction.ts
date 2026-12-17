@@ -9,7 +9,7 @@ import { z } from 'zod'
 import { generateStructured, type UsageLedger } from '@/lib/ai/gateway'
 import { isContentImage, type PdfDocument } from './pdf'
 
-/** Same model as the pipeline (lib/ai/gateway.ts): Gemini reads page images and long text well. */
+/** Same model as the pipeline (lib/ai/gateway.ts): Gemini reads images and long text well. */
 export const EXTRACTION_MODEL = 'google/gemini-2.5-flash'
 
 const text = z.string().min(1)
@@ -53,7 +53,9 @@ export const extractionSchema = z.object({
     .array(
       z.object({
         unitNumber: text,
-        rooms: z.array(z.object({ name: text, dimensions: text.describe('As printed, e.g. "16′ × 20′" or "Full roof"') })),
+        rooms: z
+          .array(z.object({ name: text, dimensions: text.describe('As printed in the room table, e.g. "16′ × 20′" or "Full roof"') }))
+          .describe("Rows of this unit's room table in the page text, in order. Never rooms seen only on a floor plan image"),
         floorPlanImageId: optionalText.describe('Id of the embedded image that is this unit\'s floor plan'),
       })
     )
@@ -96,19 +98,18 @@ Rules:
 - Copy text exactly as printed. Do not summarize, reword, fix, shorten, translate or add words. Keep the PDF's
   punctuation and symbols (’ ′ ″ × · –).
 - Rejoin words split by line breaks: "three-" + "bedroom" is "three-bedroom". The text layer sometimes drops
-  the hyphen at a line break ("fullextension", "threebedroom"): check the page render and keep the hyphen it
-  shows ("full-extension"). Undo letter-spacing: "N O RT H" is "NORTH". Write all-caps headings and labels in
+  the hyphen at a line break ("fullextension", "threebedroom"): keep the hyphen ("full-extension"). Undo letter-spacing: "N O RT H" is "NORTH". Write all-caps headings and labels in
   title case.
 - Never invent a fact. A field the brochure does not print is null (or an empty list). Price, square footage
   and availability are usually not printed: do not fill them from anywhere else.
 - List every unit separately, even when a table or plan covers several units ("2N & 3N" means units 2N and 3N
   share that column). Units of a residence type are listed in its residences-table row.
-- Room tables: one item per row, name and dimensions exactly as printed. Do not add rooms that only appear
-  in footnotes.
+- Room tables: one item per row of the room table in the page text, name and dimensions exactly as printed.
+  Every room has printed dimensions. Do not add rooms that only appear on a floor plan image or in footnotes.
 - Images: pick ids only from the "Embedded images" list. Match floor plans to units by reading the plan
   (room names and dimensions) against the unit's room table; units that share a plan share the id.
-- The page text comes from the PDF's text layer and may interleave columns; use the page render to see the
-  layout.`
+- The page text comes from the PDF's text layer and may interleave columns. Each embedded image is labelled
+  with its page; look at the images to see plans, maps and photos.`
 
 /** A message's content parts (UserContent may also be a plain string). */
 type ContentParts = Exclude<UserContent, string>
@@ -121,8 +122,6 @@ async function pdfContent(doc: PdfDocument, label: string): Promise<ContentParts
   const parts: ContentParts = [{ type: 'text', text: `=== ${label}: ${doc.fileName} (${doc.pages.length} pages) ===` }]
   for (const page of doc.pages) {
     parts.push({ type: 'text', text: `--- ${label} page ${page.number}: text layer ---\n${page.text.trim()}` })
-    parts.push({ type: 'text', text: `--- ${label} page ${page.number}: render ---` })
-    parts.push({ type: 'file', data: page.render, mediaType: 'image/jpeg' })
   }
   const images = doc.images.filter(isContentImage)
   parts.push({ type: 'text', text: `--- ${label}: embedded images (id, page, original size) ---` })

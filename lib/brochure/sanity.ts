@@ -5,17 +5,29 @@
  */
 import { createHash } from 'node:crypto'
 import { createClient, type SanityClient } from '@sanity/client'
-import type { PropertyConfig } from './config'
 import type { BrochureExtraction } from './extraction'
 import type { PdfDocument, PdfImage } from './pdf'
+import type { ImportSettings, SettingsDoc } from './settings'
 
 export type Dataset = 'staging' | 'production'
 
+export function parseDataset(value: string | undefined): Dataset {
+  if (value !== 'staging' && value !== 'production') throw new Error(`Unknown Sanity dataset "${value ?? ''}" (expected staging or production)`)
+  return value
+}
+
+/**
+ * Write client for the import. Production writes stay off until the user approves them: they need
+ * PROPERTY_IMPORT_ALLOW_PRODUCTION=true in the environment.
+ */
 export function sanityClient(dataset: Dataset): SanityClient {
   const projectId = process.env.NEXT_PUBLIC_SANITY_PROJECT_ID
   const token = process.env.SANITY_API_WRITE_TOKEN
   if (!projectId) throw new Error('NEXT_PUBLIC_SANITY_PROJECT_ID is not set (.env.local)')
   if (!token) throw new Error('SANITY_API_WRITE_TOKEN is not set (.env.local)')
+  if (dataset === 'production' && process.env.PROPERTY_IMPORT_ALLOW_PRODUCTION !== 'true') {
+    throw new Error('The property import is not approved for the production dataset yet (PROPERTY_IMPORT_ALLOW_PRODUCTION is not "true").')
+  }
   return createClient({ projectId, dataset, token, apiVersion: '2024-01-01', useCdn: false, perspective: 'raw' })
 }
 
@@ -27,11 +39,11 @@ export function developmentId(slug: string): string {
   return `development-brochure-${slug}`
 }
 
-function unitSlug(unitNumber: string): string {
+export function unitSlug(unitNumber: string): string {
   return `unit-${unitNumber.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
 }
 
-function unitId(slug: string, unitNumber: string): string {
+export function unitId(slug: string, unitNumber: string): string {
   return `listing-brochure-${slug}-${unitSlug(unitNumber).slice('unit-'.length)}`
 }
 
@@ -65,7 +77,7 @@ function imageAsset(image: PdfImage, filename: string): PlannedAsset {
 // Documents
 // ---------------------------------------------------------------------------------------------
 
-type SanityDoc = { _id: string; _type: string } & Record<string, unknown>
+export type SanityDoc = { _id: string; _type: string } & Record<string, unknown>
 
 /** Fields the import owns. Everything else on an existing doc (SEO, HubSpot id...) is kept. */
 export const DEVELOPMENT_FIELDS = [
@@ -114,11 +126,16 @@ export const UNIT_FIELDS = [
   'slug',
   'beds',
   'baths',
-  'statusType',
   'outdoorSpace',
   'rooms',
   'floorplanImage',
 ] as const
+
+/**
+ * Set when a unit is first imported, then edited per unit in the import tool (price, status, MLS number are
+ * never touched by a re-import).
+ */
+const UNIT_CREATE_ONLY_FIELDS = ['statusType'] as const
 
 export type Plan = {
   development: SanityDoc
@@ -150,13 +167,13 @@ export async function listingAgents(client: SanityClient, data: BrochureExtracti
 
 export function planDocuments(input: {
   data: BrochureExtraction
-  config: PropertyConfig
+  settings: ImportSettings
   brochure: PdfDocument
   images: PdfImage[]
   agentRefs: Reference[]
 }): Plan {
-  const { data, config, brochure, agentRefs } = input
-  const slug = config.slug
+  const { data, settings, brochure, agentRefs } = input
+  const slug = settings.slug
   const devId = developmentId(slug)
   const { address, neighborhood, city } = data.building
   const assets = new Map<string, PlannedAsset>()
@@ -193,7 +210,7 @@ export function planDocuments(input: {
     neighborhood,
     city,
     developer: data.building.developer,
-    isHalcyonProject: config.isHalcyonProject,
+    isHalcyonProject: settings.isHalcyonProject,
     projectType: data.building.projectType ?? undefined,
     totalUnits: data.building.totalResidences,
     headline: data.headline ?? undefined,
@@ -256,7 +273,7 @@ export function planDocuments(input: {
       slug: { _type: 'slug', current: unitSlug(unit.unitNumber) },
       beds: type.beds,
       baths: type.baths,
-      statusType: config.unitStatus,
+      statusType: settings.unitStatus,
       outdoorSpace: type.outdoorSpace ?? undefined,
       rooms: unit.rooms.map((room, index) => ({
         _key: key('room', unit.unitNumber, index, room.name),
@@ -287,7 +304,17 @@ function dropUndefined(doc: SanityDoc): SanityDoc {
 // Diff and write
 // ---------------------------------------------------------------------------------------------
 
-function stable(value: unknown): string {
+/** Drops `_rev`, `_createdAt`, `_updatedAt` (and other system fields except `_id`, `_type`, `_key`). */
+function withoutSystemFields(doc: SanityDoc): SanityDoc {
+  const out: SanityDoc = { _id: doc._id, _type: doc._type }
+  for (const [field, value] of Object.entries(doc)) {
+    if (field.startsWith('_')) continue
+    out[field] = value
+  }
+  return out
+}
+
+export function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
   if (value !== null && typeof value === 'object') {
     return `{${Object.entries(value)
@@ -306,12 +333,16 @@ function short(value: unknown): string {
 export type DocChange = { id: string; label: string; status: 'new' | 'changed' | 'unchanged'; fields: string[] }
 
 /** The doc to write: the existing draft (or published doc) with the import's fields replaced. */
-function merge(existing: SanityDoc | null, planned: SanityDoc, owned: readonly string[]): SanityDoc {
+function merge(existing: SanityDoc | null, planned: SanityDoc, owned: readonly string[], createOnly: readonly string[]): SanityDoc {
   const base: SanityDoc = { _id: planned._id, _type: planned._type }
   if (existing) {
     for (const [field, value] of Object.entries(existing)) {
       if (field.startsWith('_') || owned.includes(field)) continue
       base[field] = value
+    }
+  } else {
+    for (const field of createOnly) {
+      if (planned[field] !== undefined) base[field] = planned[field]
     }
   }
   for (const field of owned) {
@@ -321,7 +352,7 @@ function merge(existing: SanityDoc | null, planned: SanityDoc, owned: readonly s
 }
 
 function diff(existing: SanityDoc | null, planned: SanityDoc, owned: readonly string[], label: string): DocChange {
-  if (!existing) return { id: planned._id, label, status: 'new', fields: owned.filter((field) => planned[field] !== undefined) }
+  if (!existing) return { id: planned._id, label, status: 'new', fields: [] }
   const fields = owned
     .filter((field) => stable(existing[field]) !== stable(planned[field]))
     .map((field) => `${field}: ${short(existing[field])} → ${short(planned[field])}`)
@@ -330,6 +361,7 @@ function diff(existing: SanityDoc | null, planned: SanityDoc, owned: readonly st
 
 export type WriteResult = {
   changes: DocChange[]
+  settingsChanged: boolean
   staleUnits: { id: string; action: 'delete draft' | 'left alone (published)' }[]
   assetsToUpload: PlannedAsset[]
   assetsReused: number
@@ -346,10 +378,14 @@ async function existingDoc(client: SanityClient, draftId: string): Promise<Sanit
  * one transaction. Units of this development that the brochure no longer has: drafts made by this tool are
  * deleted; anything published is left alone and reported.
  */
-export async function writePlan(client: SanityClient, plan: Plan, options: { dryRun: boolean; importInfo: Record<string, string> }): Promise<WriteResult> {
+export async function writePlan(
+  client: SanityClient,
+  plan: Plan,
+  options: { dryRun: boolean; importInfo: Record<string, string>; settings: SettingsDoc }
+): Promise<WriteResult> {
   const docs = [
-    { planned: plan.development, owned: DEVELOPMENT_FIELDS, label: 'development' },
-    ...plan.units.map((unit) => ({ planned: unit, owned: UNIT_FIELDS, label: `unit ${String(unit.unitNumber)}` })),
+    { planned: plan.development, owned: DEVELOPMENT_FIELDS, createOnly: [] as readonly string[], label: 'development' },
+    ...plan.units.map((unit) => ({ planned: unit, owned: UNIT_FIELDS, createOnly: UNIT_CREATE_ONLY_FIELDS, label: `unit ${String(unit.unitNumber)}` })),
   ]
   for (const { planned } of docs) {
     if (!planned._id.startsWith('drafts.')) throw new Error(`Refusing to write ${planned._id}: the import writes drafts only`)
@@ -371,10 +407,12 @@ export async function writePlan(client: SanityClient, plan: Plan, options: { dry
   const assetIds = plan.assets.map((asset) => asset.id)
   const present = new Set(await client.fetch<string[]>(`*[_id in $ids]._id`, { ids: assetIds }))
   const assetsToUpload = plan.assets.filter((asset) => !present.has(asset.id))
-  const result: WriteResult = { changes, staleUnits, assetsToUpload, assetsReused: plan.assets.length - assetsToUpload.length }
+  const storedSettings = await client.getDocument<SettingsDoc>(options.settings._id)
+  const settingsChanged = !storedSettings || stable(withoutSystemFields(storedSettings)) !== stable(options.settings)
+  const result: WriteResult = { changes, settingsChanged, staleUnits, assetsToUpload, assetsReused: plan.assets.length - assetsToUpload.length }
 
-  const nothingToDo = changes.every((change) => change.status === 'unchanged') && staleUnits.every((s) => s.action !== 'delete draft')
-  if (options.dryRun || nothingToDo) return result
+  const docsUnchanged = changes.every((change) => change.status === 'unchanged') && staleUnits.every((s) => s.action !== 'delete draft')
+  if (options.dryRun || (docsUnchanged && !settingsChanged)) return result
 
   for (const asset of assetsToUpload) {
     const uploaded = await client.assets.upload(asset.kind, asset.bytes, { filename: asset.filename, contentType: asset.contentType })
@@ -384,11 +422,14 @@ export async function writePlan(client: SanityClient, plan: Plan, options: { dry
   }
 
   const transaction = client.transaction()
-  docs.forEach(({ planned, owned }, index) => {
-    const doc = merge(existing[index], planned, owned)
-    if (planned._type === 'development') doc.brochureImport = options.importInfo
-    transaction.createOrReplace(doc)
-  })
+  transaction.createOrReplace(options.settings)
+  if (!docsUnchanged) {
+    docs.forEach(({ planned, owned, createOnly }, index) => {
+      const doc = merge(existing[index], planned, owned, createOnly)
+      if (planned._type === 'development') doc.brochureImport = options.importInfo
+      transaction.createOrReplace(doc)
+    })
+  }
   for (const stale of staleUnits) {
     if (stale.action === 'delete draft') transaction.delete(stale.id)
   }

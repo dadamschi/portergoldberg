@@ -1,10 +1,10 @@
 /**
- * Copy corrections from the property config, applied to every string the import writes.
- * A match followed by one of `skipWhenFollowedBy` is left alone, so a rename such as
- * "Halcyon Development" → "Halcyon Development Group" never doubles up and never touches
- * "Halcyon Development and Design Group".
+ * Copy corrections from the property's import settings, applied to every string the import writes.
+ * A match followed by one of `skipWhenFollowedBy` (after any spaces) is left alone, so a rename such as
+ * "Halcyon Development" → "Halcyon Development Group" (skip when followed by "Group" or "and Design Group")
+ * never doubles up and never touches "Halcyon Development and Design Group".
  */
-import type { Correction } from './config'
+import type { Correction } from './settings'
 
 export type CorrectionCount = { from: string; to: string; replaced: number; skipped: number }
 
@@ -15,8 +15,8 @@ function escapeRegExp(text: string): string {
 export function applyCorrection(text: string, correction: Correction, count: CorrectionCount): string {
   const pattern = new RegExp(escapeRegExp(correction.from), 'g')
   return text.replace(pattern, (match, offset: number, whole: string) => {
-    const rest = whole.slice(offset + match.length)
-    if (correction.skipWhenFollowedBy.some((suffix) => rest.startsWith(suffix))) {
+    const rest = whole.slice(offset + match.length).trimStart()
+    if (correction.skipWhenFollowedBy.some((suffix) => rest.startsWith(suffix.trim()))) {
       count.skipped++
       return match
     }
