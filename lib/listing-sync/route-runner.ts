@@ -1,12 +1,11 @@
 /**
  * Shared wiring for the cron and manual routes: config from env (refuses writes outside Vercel production
- * unless a local dataset is named), live HubSpot source, writer, Slack sink, then one run. The route passes
+ * unless a local dataset is named), live HubSpot source and writer, then one run. The route passes
  * its revalidator because `revalidatePath` is a Next.js API this folder does not import.
  */
 
 import { resolveSyncTarget } from './config'
 import { createHubSpotWriter } from './hubspot-writer'
-import { createSlackSink } from './notify'
 import { parseSiteUrl } from './payloads'
 import type { Revalidator } from './revalidate'
 import { runListingSync, type RunReport, type RunTarget } from './run'
@@ -24,7 +23,6 @@ export async function runSyncFromRoute(target: RunTarget, revalidator: Revalidat
     {
       source: createLiveHubSpotSource(),
       writer: createHubSpotWriter({ mode: config.hubspot.mode, allow: config.hubspot.allow, log }),
-      slack: createSlackSink(config.slack, log),
       revalidator,
       log,
     }

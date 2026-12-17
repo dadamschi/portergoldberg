@@ -5,12 +5,14 @@
   `website_status`: Generate AI Draft → Draft Ready → Publish to Website → Published → Unpublish, plus Sync Error.
   Logic lives here; `app/api/cron/sync-hubspot-listings/route.ts` and `app/api/listing-sync/run/route.ts` stay thin.
 - Upstream: `lib/hubspot/*` (reads), `lib/ai/property-builder.ts` (`loadHubSpotInput`, `buildDrafts`).
-  Downstream: Sanity `development`/`listing` docs, HubSpot write-back, Slack, `revalidatePath('/', 'layout')`.
+  Downstream: Sanity `development`/`listing` docs, HubSpot write-back, `revalidatePath('/', 'layout')`.
+- HubSpot is the only notification surface (user decision): `website_status` (Draft Ready / Published /
+  Sync Error) and `ai_sync_notes`. Add no other channel (chat, email, GitHub issues); failed runs end non-2xx.
 - Schedule: Vercel Schedules `sync-hubspot-listings` (`vercel.json`, `*/10`, path target, POST, `CRON_SECRET`).
 
 ## Non-Negotiable Invariants
 - Strict TypeScript, no `any`. Fail loudly: no `.catch(() => null)`. A failed record → `website_status` Sync Error,
-  `ai_sync_notes` = step, error, run id; Slack alert with the HubSpot link; other records carry on; run ends non-2xx.
+  `ai_sync_notes` = step, error, run id; other records carry on; the run ends non-2xx and logs the record link.
 - The Development drives a building. A unit Listing's own status matters only as Internal Only (excluded) and
   is never overwritten. Packaging & Prep / Off-Market units are never published.
 - AI writes drafts only (`lib/ai`). This module publishes/unpublishes with Sanity Actions (one transaction per
@@ -34,7 +36,7 @@
   slug conflicts, notes. `payloads.ts` (pure): HubSpot property payloads per transition.
 - `state.ts`: locks, `pipelineState`, scan watermark. `sanity.ts`: doc reads + action/mutation commits.
 - `source.ts`: `HubSpotSource` (live HubSpot; the CLI adds a fixture source). `hubspot-writer.ts`: batch update,
-  207 → throw with failed ids. `notify.ts`: Slack cards (print|send). `revalidate.ts`. `config.ts`, `auth.ts`.
+  207 → throw with failed ids. `revalidate.ts`, `route-runner.ts`, `config.ts`, `auth.ts`.
 - CLI (force-add): `scripts/pipeline/sync.ts`; pure checks `scripts/pipeline/check-sync.ts`.
 
 ## Verification Checklist
@@ -42,14 +44,14 @@
 npm run typecheck && npm run lint && npm run build
 npx tsx scripts/pipeline/check-sync.ts && npx tsx scripts/pipeline/check-pure.ts
 npx tsx scripts/pipeline/sync.ts --fixture scripts/pipeline/fixtures/1658-burling-test.json --files <dir> \
-  --dataset staging --hubspot print --slack print --status generate_ai_draft --changed-at <iso>
-npx tsx scripts/pipeline/sync.ts --record 614298869294 --object 0-970 --dataset staging --hubspot print --slack print
-npx tsx scripts/pipeline/sync.ts --scan --dataset staging --hubspot print --slack print --dry-run
+  --dataset staging --hubspot print --status generate_ai_draft --changed-at <iso>
+npx tsx scripts/pipeline/sync.ts --record 614298869294 --object 0-970 --dataset staging --hubspot print
+npx tsx scripts/pipeline/sync.ts --scan --dataset staging --hubspot print --dry-run
 ```
 - Cron route locally: no/wrong `Authorization: Bearer $CRON_SECRET` → 401; right one → runs.
 - `--hubspot write` needs `--allow-records <ids>` and the user's approval for those records.
 
 ## Do Not Touch
 - `lib/hubspot/*` beyond reads, `lib/hubspot.ts`, `lib/ai/*` beyond the documented wiring, `components/`,
-  newsletter files and sync, HubSpot marketing lists, `notifySlack`/`notify404`/`notifyError` behaviour,
+  newsletter files and sync, HubSpot marketing lists, the site's 404/error alert helpers,
   the production dataset (tests use `staging`), Studio deploys.

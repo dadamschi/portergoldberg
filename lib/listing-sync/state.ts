@@ -99,7 +99,7 @@ function parseSteps(json: string, id: string): Partial<Record<StepName, StepReco
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`${id}.stepsJson is not an object`)
   const steps: Partial<Record<StepName, StepRecord>> = {}
   for (const [name, value] of Object.entries(raw)) {
-    if (!isStepName(name)) throw new Error(`${id}.stepsJson has unknown step "${name}"`)
+    if (!isStepName(name)) throw new Error(`${id}.stepsJson has unknown step "${name}" (an older engine version?): delete ${id} and rerun`)
     if (typeof value !== 'object' || value === null) throw new Error(`${id}.stepsJson.${name} is not an object`)
     const record = value as Record<string, unknown>
     if (typeof record.doneAt !== 'string' || typeof record.output !== 'string') throw new Error(`${id}.stepsJson.${name} is malformed`)

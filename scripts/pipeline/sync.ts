@@ -1,18 +1,17 @@
 /**
  * Runs the HubSpot → Sanity listing sync (lib/listing-sync) from the command line.
  *
- *   One record:  npx tsx scripts/pipeline/sync.ts --record <id> --object <0-970|0-420> --dataset staging --hubspot print --slack print
- *   Full scan:   npx tsx scripts/pipeline/sync.ts --scan --dataset staging --hubspot print --slack print
+ *   One record:  npx tsx scripts/pipeline/sync.ts --record <id> --object <0-970|0-420> --dataset staging --hubspot print
+ *   Full scan:   npx tsx scripts/pipeline/sync.ts --scan --dataset staging --hubspot print
  *   Fixture:     npx tsx scripts/pipeline/sync.ts --fixture scripts/pipeline/fixtures/1658-burling-test.json --files <dir> \
- *                  --dataset staging --hubspot print --slack print --status generate_ai_draft --changed-at 2026-12-13T20:00:00Z
+ *                  --dataset staging --hubspot print --status generate_ai_draft --changed-at 2026-12-13T20:00:00Z
  *
  * Options:
  *   --dataset <name>             required; "production" is refused.
  *   --hubspot print|write        required. write needs --allow-records (the user-approved record ids) and live HubSpot.
  *   --allow-records <ids>        comma-separated HubSpot record ids the run may write (write mode only).
- *   --slack print|send           required. send needs SLACK_WEBHOOK_URL.
  *   --site-url <url>             base URL for preview/live links (else PIPELINE_SITE_URL; one is required).
- *   --dry-run                    Sanity dryRun (nothing saved, no locks or state); HubSpot/Slack are forced to print.
+ *   --dry-run                    Sanity dryRun (nothing saved, no locks or state); HubSpot is forced to print.
  *   --status <website_status>    fixture: the driver's website_status (what an agent would set).
  *   --changed-at <iso>           fixture: when that status was set (part of the idempotency key).
  *   --set <id>.<property>=<v>    fixture: change one HubSpot property (repeatable), e.g. 910000011.hs_price=1995000.
@@ -31,7 +30,6 @@ import path from 'node:path'
 import { config } from 'dotenv'
 import { isWebsiteStatus, type WebsiteStatus } from '../../lib/hubspot/listing-properties'
 import { createHubSpotWriter, parseRecordAllowlist, type HubSpotWriteMode } from '../../lib/listing-sync/hubspot-writer'
-import { createSlackSink, type SlackMode } from '../../lib/listing-sync/notify'
 import { parseSiteUrl } from '../../lib/listing-sync/payloads'
 import { runListingSync, SimulatedCrashError, type RunReport, type RunTarget } from '../../lib/listing-sync/run'
 import { createLiveHubSpotSource, type HubSpotSource } from '../../lib/listing-sync/source'
@@ -49,7 +47,6 @@ type Args = {
   dataset: string
   hubspot: HubSpotWriteMode
   allowRecords: string | null
-  slack: SlackMode
   siteUrl: string
   dryRun: boolean
   status: WebsiteStatus | null
@@ -63,7 +60,7 @@ type Args = {
 
 const SWITCHES = new Set(['--dry-run', '--scan'])
 const VALUE_FLAGS = new Set([
-  '--record', '--object', '--fixture', '--files', '--dataset', '--hubspot', '--allow-records', '--slack', '--site-url',
+  '--record', '--object', '--fixture', '--files', '--dataset', '--hubspot', '--allow-records', '--site-url',
   '--status', '--changed-at', '--set', '--simulate-crash-after', '--lock-stale-after', '--max-duration', '--report',
 ])
 
@@ -126,8 +123,6 @@ function parseArgs(argv: string[]): Args {
 
   const hubspot = values.get('--hubspot')
   if (hubspot !== 'print' && hubspot !== 'write') throw new Error('--hubspot print|write is required')
-  const slack = values.get('--slack')
-  if (slack !== 'print' && slack !== 'send') throw new Error('--slack print|send is required')
   const allowRecords = values.get('--allow-records') ?? null
   const dryRun = switches.has('--dry-run')
   if (hubspot === 'write') {
@@ -151,7 +146,6 @@ function parseArgs(argv: string[]): Args {
     dataset,
     hubspot,
     allowRecords,
-    slack,
     siteUrl: parseSiteUrl(values.get('--site-url') ?? process.env.PIPELINE_SITE_URL),
     dryRun,
     status,
@@ -175,7 +169,7 @@ function printReport(report: RunReport): void {
   for (const line of report.ignored) console.log(`ignored: ${line}`)
   if (report.stoppedEarly) console.log('stopped early: time budget')
   console.log(`watermark: ${report.watermark.previous ?? '-'} → ${report.watermark.next ?? '(unchanged)'}`)
-  console.log(`HubSpot requests: ${report.hubspotRequests} · Slack messages: ${report.slackMessages}`)
+  console.log(`HubSpot requests: ${report.hubspotRequests}`)
   for (const error of report.errors) console.log(`ERROR: ${error}`)
 }
 
@@ -211,7 +205,6 @@ async function main(): Promise<void> {
     {
       source,
       writer: createHubSpotWriter({ mode: hubspotMode, allow: hubspotMode === 'write' && args.allowRecords ? parseRecordAllowlist(args.allowRecords) : null, log }),
-      slack: createSlackSink(args.dryRun ? 'print' : args.slack, log),
       revalidator: null,
       log,
     }

@@ -44,9 +44,9 @@ export const TRANSITION_PRIORITY: Record<Transition, number> = { unpublish: 0, p
  * action status, so a crashed run is picked up again with the same key and repeats only the unfinished tail.
  */
 export const TRANSITION_STEPS = {
-  generate: ['build', 'hubspot-fields', 'slack', 'hubspot-status'],
-  publish: ['publish', 'revalidate', 'hubspot-fields', 'slack', 'hubspot-status'],
-  unpublish: ['unpublish', 'revalidate', 'hubspot-fields', 'slack', 'hubspot-status'],
+  generate: ['build', 'hubspot-fields', 'hubspot-status'],
+  publish: ['publish', 'revalidate', 'hubspot-fields', 'hubspot-status'],
+  unpublish: ['unpublish', 'revalidate', 'hubspot-fields', 'hubspot-status'],
 } as const satisfies Record<Exclude<Transition, 'incremental'>, readonly string[]>
 
 export type KeyedTransition = keyof typeof TRANSITION_STEPS

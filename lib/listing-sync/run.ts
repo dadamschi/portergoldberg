@@ -1,8 +1,8 @@
 /**
  * The listing sync run: finds work (or takes one record), locks each driver record, runs its transition's
  * unfinished steps, records progress in `pipelineState.<id>`, and turns any failure into a Sync Error on the
- * driver (HubSpot notes + status, Slack alert) before carrying on. The run's `ok` is false when any record
- * failed; routes answer non-2xx then.
+ * driver (HubSpot `ai_sync_notes` + status) before carrying on. HubSpot is the only notification surface.
+ * The run's `ok` is false when any record failed; routes answer non-2xx then, so it shows in the Vercel logs.
  */
 
 import type { SanityClient } from '@sanity/client'
@@ -15,20 +15,9 @@ import { DEVELOPMENT_OBJECT, LISTING_OBJECT } from '../hubspot/object-types'
 import type { DevelopmentRecord, ListingRecord, WebsiteStatusChange } from '../hubspot/records'
 import type { HubSpotWriter } from './hubspot-writer'
 import {
-  draftReadyMessage,
-  publishedMessage,
-  runFailedMessage,
-  syncErrorMessage,
-  unitsRemovedMessage,
-  unpublishedMessage,
-  type SlackSink,
-} from './notify'
-import {
   generateFieldUpdates,
   hubspotRecordUrl,
-  liveUrl,
   objectTypeIdForRole,
-  previewUrl,
   publishFieldUpdates,
   removedStatusUpdates,
   renderRemovedNote,
@@ -134,7 +123,6 @@ export type BuildFn = (input: BuildInput, options: BuildOptions) => Promise<Buil
 export type RunDeps = {
   source: HubSpotSource
   writer: HubSpotWriter
-  slack: SlackSink
   revalidator: Revalidator | null
   log: (line: string) => void
   client?: SanityClient
@@ -166,7 +154,6 @@ export type RunReport = {
   watermark: { previous: string | null; next: string | null }
   errors: string[]
   hubspotRequests: number
-  slackMessages: number
 }
 
 export function newRunId(now: Date): string {
@@ -328,7 +315,6 @@ type Driver = {
   record: DevelopmentRecord | ListingRecord
   name: string
   documentId: string
-  hubspotUrl: string
 }
 
 function driverRecordOf(bundle: ListingBundle): DevelopmentRecord | ListingRecord {
@@ -412,25 +398,6 @@ function generateSteps(ctx: Ctx, driver: Driver): StepRunner {
         const built = summary()
         await ctx.deps.writer.update(generateFieldUpdates(ctx.options.siteUrl, built.drafted, built.notesByRecord, ctx.now()), 'Generate AI Draft: draft fields')
         return JSON.stringify({ records: built.drafted.length })
-      }
-      case 'slack': {
-        const built = summary()
-        const main = built.drafted.find((doc) => doc.role !== 'unit')
-        if (!main) throw new Error('No development or standalone draft in the build output')
-        await ctx.deps.slack.send(
-          draftReadyMessage({
-            name: driver.name,
-            hubspotUrl: driver.hubspotUrl,
-            runId: ctx.runId,
-            dataset: ctx.options.dataset,
-            previewUrl: previewUrl(ctx.options.siteUrl, main.documentId),
-            unitsDrafted: built.drafted.filter((doc) => doc.role === 'unit').length,
-            unitsSkipped: built.skipped,
-            warnings: built.warnings,
-            aiCalls: built.aiCalls,
-          })
-        )
-        return JSON.stringify({ mode: ctx.deps.slack.mode })
       }
       case 'hubspot-status': {
         const built = summary()
@@ -536,23 +503,6 @@ function publishSteps(ctx: Ctx, driver: Driver): StepRunner {
         )
         return JSON.stringify({ records: published.live.length })
       }
-      case 'slack': {
-        const published = summary()
-        const main = published.live.find((doc) => doc.role !== 'unit')
-        if (!main) throw new Error('Nothing live after publish')
-        await ctx.deps.slack.send(
-          publishedMessage({
-            name: driver.name,
-            hubspotUrl: driver.hubspotUrl,
-            runId: ctx.runId,
-            dataset: ctx.options.dataset,
-            liveUrl: liveUrl(ctx.options.siteUrl, main.path),
-            unitsLive: published.live.filter((doc) => doc.role === 'unit').length,
-            removed: published.removed.map((doc) => `${doc.label}: ${doc.reason}`),
-          })
-        )
-        return JSON.stringify({ mode: ctx.deps.slack.mode })
-      }
       case 'hubspot-status': {
         const published = summary()
         await ctx.deps.writer.update(
@@ -620,11 +570,6 @@ function unpublishSteps(ctx: Ctx, driver: Driver): StepRunner {
         await ctx.deps.writer.update(unpublishFieldUpdates([driverEntry, ...removedUnits(removed)], ctx.now()), 'Unpublish: clear live links')
         return JSON.stringify({ records: 1 + removedUnits(removed).length })
       }
-      case 'slack':
-        await ctx.deps.slack.send(
-          unpublishedMessage({ name: driver.name, hubspotUrl: driver.hubspotUrl, runId: ctx.runId, dataset: ctx.options.dataset, pagesRemoved: summary().removed.length })
-        )
-        return JSON.stringify({ mode: ctx.deps.slack.mode })
       case 'hubspot-status': {
         const removed = removedUnits(summary().removed).filter((unit) => units.get(unit.hubspotId)?.sync.website_status !== 'internal_only')
         await ctx.deps.writer.update([...statusUpdates([driverEntry], 'internal_only'), ...statusUpdates(removed, 'draft_ready')], 'Unpublish: status')
@@ -706,18 +651,6 @@ async function runIncremental(ctx: Ctx, driver: Driver): Promise<{ outcome: Bund
     })
   }
   await ctx.deps.writer.update(updates, 'Published: structured sync')
-  if (removed.length > 0) {
-    const units = unitsById(bundle)
-    await ctx.deps.slack.send(
-      unitsRemovedMessage({
-        name: driver.name,
-        hubspotUrl: driver.hubspotUrl,
-        runId: ctx.runId,
-        dataset: ctx.options.dataset,
-        removed: removed.map((record) => `${units.get(record.hubspotId) ? unitLabel(units.get(record.hubspotId) as ListingRecord) : `Listing ${record.hubspotId}`}: ${record.reason}`),
-      })
-    )
-  }
   const changedFields = [...new Set(plan.patches.flatMap((patch) => patch.changed))]
   return {
     outcome: 'completed',
@@ -742,7 +675,7 @@ async function recordFailure(
   const at = ctx.now()
   const hubspotUrl = hubspotRecordUrl(ref.objectTypeId, ref.id)
   const notes = renderSyncErrorNotes({ at, runId: ctx.runId, transition, step, message, problems })
-  ctx.log(`  FAILED at ${transition}/${step}: ${message}`)
+  ctx.log(`  FAILED ${name ?? driverKey(ref)} (${hubspotUrl}) at ${transition}/${step}: ${message}`)
   const secondary: string[] = []
   if (ctx.deps.writer.allows(ref.id)) {
     try {
@@ -753,13 +686,8 @@ async function recordFailure(
   } else {
     secondary.push(`Sync Error not written to HubSpot ${driverKey(ref)}: the record is not in the write allowlist`)
   }
-  try {
-    await ctx.deps.slack.send(syncErrorMessage({ name: name ?? driverKey(ref), hubspotUrl, runId: ctx.runId, dataset: ctx.options.dataset, transition, step, message }))
-  } catch (slackError) {
-    secondary.push(`Slack alert for ${driverKey(ref)} failed: ${errorMessage(slackError)}`)
-  }
   for (const line of secondary) ctx.log(`  ! ${line}`)
-  ctx.errors.push(`${driverKey(ref)} ${transition}/${step}: ${message}`, ...secondary)
+  ctx.errors.push(`${driverKey(ref)} ${transition}/${step} (${hubspotUrl}): ${message}`, ...secondary)
   return message
 }
 
@@ -801,7 +729,7 @@ async function processDriver(ctx: Ctx, ref: DriverRef): Promise<BundleReport> {
       return { ...report, outcome: 'skipped', detail: `HubSpot record(s) ${blocked.join(', ')} are not in the write allowlist: nothing was read into Sanity or written` }
     }
     const documentId = resolveDocumentId(ref.objectTypeId === DEVELOPMENT_OBJECT.objectTypeId ? 'development' : 'listing', ref.id, record.sync.sanity_id)
-    const driver: Driver = { ref, bundle, record, name: report.name, documentId, hubspotUrl: hubspotRecordUrl(ref.objectTypeId, ref.id) }
+    const driver: Driver = { ref, bundle, record, name: report.name, documentId }
     ctx.log(`${driverKey(ref)} "${driver.name}": ${transition} (${documentId})`)
 
     if (transition === 'incremental') {
@@ -915,9 +843,8 @@ export async function runListingSync(options: RunOptions, deps: RunDeps): Promis
     watermark: { previous: null, next: null },
     errors: ctx.errors,
     hubspotRequests: 0,
-    slackMessages: 0,
   }
-  deps.log(`Listing sync ${runId} · dataset ${options.dataset}${options.dryRun ? ' · DRY RUN' : ''} · HubSpot ${deps.writer.mode} · Slack ${deps.slack.mode} · links ${options.siteUrl} · ${deps.source.label}`)
+  deps.log(`Listing sync ${runId} · dataset ${options.dataset}${options.dryRun ? ' · DRY RUN' : ''} · HubSpot ${deps.writer.mode} · links ${options.siteUrl} · ${deps.source.label}`)
 
   try {
     if (options.target.kind === 'record') {
@@ -961,17 +888,11 @@ export async function runListingSync(options: RunOptions, deps: RunDeps): Promis
     const message = errorMessage(error)
     ctx.errors.push(`run: ${message}`)
     deps.log(`RUN FAILED: ${message}`)
-    try {
-      await deps.slack.send(runFailedMessage({ runId, dataset: options.dataset, message }))
-    } catch (slackError) {
-      ctx.errors.push(`Slack alert for the run failure failed: ${errorMessage(slackError)}`)
-    }
   }
 
   report.finishedAt = now().toISOString()
   report.ok = ctx.errors.length === 0
   report.hubspotRequests = deps.writer.requests.length
-  report.slackMessages = deps.slack.sent.length
   return report
 }
 
