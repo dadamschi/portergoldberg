@@ -1,12 +1,12 @@
 import Link from 'next/link'
 import { PROPERTY_FONT_VARIABLES } from '@/lib/property-fonts'
-import { addUtmParams } from '@/lib/utils/utm'
 import {
   PROJECT_TYPE_LABEL,
   STATUS_LABEL,
   absoluteUrl,
   availabilityLabel,
   bedroomsSummary,
+  brochureLink,
   developmentNaming,
   formatDeliveryDate,
   groupByResidenceType,
@@ -180,9 +180,10 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
       })
     : []
 
-  const brochureHref =
-    development.brochureFile?.asset?.url ??
-    (development.brochureUrl ? addUtmParams(development.brochureUrl, { campaign: 'development-brochure' }) : null)
+  const brochure = brochureLink(development.brochureFile, development.brochureUrl, { title, campaign: 'development-brochure' })
+
+  const inquiryMessage = `I'm interested in ${title}.`
+  const inquiryAddress = development.address ?? title
 
   const featuresId = featureGroups.length > 0 ? 'features' : 'gallery'
   const links: NavLink[] = [
@@ -191,7 +192,6 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
     featureGroups.length > 0 || photos.length > 0 ? { id: featuresId, label: 'Features' } : null,
     development.address ? { id: 'location', label: 'Location' } : null,
     development.developer ? { id: 'developer', label: 'Developer' } : null,
-    { id: 'contact', label: 'Contact' },
   ].filter((link): link is NavLink => link !== null)
 
   return (
@@ -204,8 +204,8 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
         description={development.seo?.description || paragraphs[0] || ''}
         photos={toGalleryPhotos([development.image, ...(development.photos ?? [])], title)}
       />
-      <BrochureNav title={title} links={links} />
-      <BrochureHero image={development.image} imageAlt={title} heading={heading} place={heroPlace} facts={facts} />
+      <BrochureNav title={title} links={links} contact={{ message: inquiryMessage, address: inquiryAddress }} />
+      <BrochureHero image={development.image} imageAlt={title} heading={heading} place={heroPlace} facts={facts} brochure={brochure} />
       <div className="pg-bro-crumbs">
         <PropertyBreadcrumbs trail={[{ name: title, path }]} />
       </div>
@@ -349,9 +349,9 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
       <ContactBand
         agents={listedAgents(extras.agents, development.listingAgentIds)}
         disclaimer={development.disclaimer}
-        brochureHref={brochureHref}
-        inquiryMessage={`I'm interested in ${title}.`}
-        inquiryAddress={development.address ?? title}
+        brochure={brochure}
+        inquiryMessage={inquiryMessage}
+        inquiryAddress={inquiryAddress}
       />
     </main>
   )

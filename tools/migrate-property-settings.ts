@@ -43,7 +43,7 @@ async function main() {
       console.log(`${settingsId(settings.slug)} already exists in ${dataset}; left alone.`)
       continue
     }
-    const doc = settingsDoc(settings, undefined)
+    const doc = settingsDoc(settings, undefined, [])
     console.log(`${values.apply ? 'Creating' : 'Would create'} ${doc._id} in ${dataset}:`, JSON.stringify(doc, null, 2))
     if (values.apply) await client.create(doc)
   }

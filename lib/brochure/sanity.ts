@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { createClient, type SanityClient } from '@sanity/client'
 import type { BrochureExtraction } from './extraction'
 import type { PdfDocument, PdfImage } from './pdf'
-import type { ImportSettings, SettingsDoc } from './settings'
+import type { FloorPlanOverride, ImportSettings, SettingsDoc } from './settings'
 
 export type Dataset = 'staging' | 'production'
 
@@ -173,11 +173,14 @@ export async function listingAgents(client: SanityClient, data: BrochureExtracti
 export function planDocuments(input: {
   data: BrochureExtraction
   settings: ImportSettings
+  /** Plans replaced in the tool win over the brochure images. */
+  floorPlans: FloorPlanOverride[]
   brochure: PdfDocument
   images: PdfImage[]
   agentRefs: Reference[]
 }): Plan {
   const { data, settings, brochure, agentRefs } = input
+  const replacedPlans = new Map(input.floorPlans.map((plan) => [plan.unitNumber, plan]))
   const slug = settings.slug
   const devId = developmentId(slug)
   const { address, neighborhood, city } = data.building
@@ -263,7 +266,9 @@ export function planDocuments(input: {
   const units: SanityDoc[] = data.units.map((unit) => {
     const type = data.residenceTypes.find((item) => item.unitNumbers.includes(unit.unitNumber))
     if (!type) throw new Error(`Unit ${unit.unitNumber} has no residence type`)
-    if (!unit.floorPlanImageId) throw new Error(`Unit ${unit.unitNumber} has no floor plan image`)
+    const replacedPlan = replacedPlans.get(unit.unitNumber)
+    if (!unit.floorPlanImageId && !replacedPlan) throw new Error(`Unit ${unit.unitNumber} has no floor plan image`)
+    const planAlt = `Unit ${unit.unitNumber} floor plan, ${address}`
     return {
       _id: `drafts.${unitId(slug, unit.unitNumber)}`,
       _type: 'listing',
@@ -288,7 +293,9 @@ export function planDocuments(input: {
         // Printed in a table, not read off a drawing.
         confidence: 'high',
       })),
-      floorplanImage: imageField(unit.floorPlanImageId, `plan-${unit.unitNumber.toLowerCase()}`, `Unit ${unit.unitNumber} floor plan, ${address}`),
+      floorplanImage: replacedPlan
+        ? { _type: 'image', asset: { _type: 'reference', _ref: replacedPlan.assetId }, alt: planAlt }
+        : imageField(String(unit.floorPlanImageId), `plan-${unit.unitNumber.toLowerCase()}`, planAlt),
     }
   })
 

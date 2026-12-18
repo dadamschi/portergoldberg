@@ -1,13 +1,38 @@
 import Image from 'next/image'
-import { hotspotPosition } from '@/lib/inventory'
+import { hotspotPosition, type BrochureLink } from '@/lib/inventory'
 import type { SanityImage } from '@/types'
+import { InquireButton } from '../InquireButton'
 
 /** Small presentational pieces of the brochure-style property pages (Server Components). */
 
 export type NavLink = { id: string; label: string }
 
-/** Sticky navy section nav under the site header. Only sections that render get a link. */
-export function BrochureNav({ title, links }: { title: string; links: NavLink[] }) {
+/** Download Brochure (uploaded PDF, saved by the browser) or View the Brochure (hosted, new tab). */
+export function BrochureButton({ brochure, className }: { brochure: BrochureLink; className: string }) {
+  return brochure.download ? (
+    <a href={brochure.href} download className={className}>
+      {brochure.label}
+    </a>
+  ) : (
+    <a href={brochure.href} target="_blank" rel="noopener noreferrer" className={className}>
+      {brochure.label}
+    </a>
+  )
+}
+
+/**
+ * Sticky navy section nav under the site header. Only sections that render get a link.
+ * Contact opens the Let's Connect slider prefilled for this property instead of scrolling.
+ */
+export function BrochureNav({
+  title,
+  links,
+  contact,
+}: {
+  title: string
+  links: NavLink[]
+  contact: { message: string; address: string }
+}) {
   return (
     <nav className="pg-bro-nav" aria-label={`${title} sections`}>
       <a href="#top" className="pg-bro-nav-title">
@@ -19,6 +44,9 @@ export function BrochureNav({ title, links }: { title: string; links: NavLink[] 
             <a href={`#${link.id}`}>{link.label}</a>
           </li>
         ))}
+        <li>
+          <InquireButton message={contact.message} address={contact.address} label="Contact" className="pg-bro-nav-contact" />
+        </li>
       </ul>
     </nav>
   )
@@ -35,10 +63,11 @@ type BrochureHeroProps = {
   facts: HeroFact[]
   /** Small label above the heading, e.g. a unit's status. */
   eyebrow?: string
+  brochure?: BrochureLink | null
 }
 
 /** Full-height hero: photo, display heading, "Neighborhood | City, IL", facts row. */
-export function BrochureHero({ image, imageAlt, heading, place, facts, eyebrow }: BrochureHeroProps) {
+export function BrochureHero({ image, imageAlt, heading, place, facts, eyebrow, brochure }: BrochureHeroProps) {
   return (
     <header className={`pg-bro-hero${image?.asset?.url ? '' : ' pg-bro-hero--plain'}`} id="top">
       {image?.asset?.url && (
@@ -78,6 +107,7 @@ export function BrochureHero({ image, imageAlt, heading, place, facts, eyebrow }
             ))}
           </div>
         )}
+        {brochure && <BrochureButton brochure={brochure} className="pg-bro-btn pg-bro-btn--ghost pg-bro-hero-brochure" />}
       </div>
     </header>
   )

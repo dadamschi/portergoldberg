@@ -1,6 +1,5 @@
 import Link from 'next/link'
 import { PROPERTY_FONT_VARIABLES } from '@/lib/property-fonts'
-import { addUtmParams } from '@/lib/utils/utm'
 import {
   LISTING_TYPE_LABEL,
   STATUS_LABEL,
@@ -18,6 +17,7 @@ import {
   toGalleryPhotos,
   toParagraphs,
   unitPath,
+  brochureLink,
 } from '@/lib/inventory'
 import type { PropertyExtras, StandaloneListingPageData, UnitPageData } from '@/types'
 import { ListingJsonLd } from './ListingJsonLd'
@@ -100,12 +100,13 @@ export function ListingDetail(props: ListingDetailProps) {
         }))
       : []
 
-  const externalBrochure = listing.brochureUrl || building?.brochureUrl
-  const brochureHref =
-    building?.brochureFile?.asset?.url ??
-    (externalBrochure ? addUtmParams(externalBrochure, { campaign: 'listing-brochure' }) : null)
+  const brochure = brochureLink(building?.brochureFile, listing.brochureUrl || building?.brochureUrl, {
+    title: buildingTitle ?? title,
+    campaign: 'listing-brochure',
+  })
   const inquiryAddress = building ? `${building.address ?? building.name} Unit ${listing.unitNumber}` : listing.address
   const inquiryName = building ? `${title} at ${buildingTitle}` : listing.address
+  const inquiryMessage = `I'm interested in ${inquiryName}.`
 
   const links: NavLink[] = [
     { id: 'overview', label: 'Overview' },
@@ -113,7 +114,6 @@ export function ListingDetail(props: ListingDetailProps) {
     galleryPhotos.length > 0 ? { id: 'gallery', label: 'Gallery' } : null,
     building ? { id: 'building', label: 'The Building' } : null,
     siblings.length > 0 ? { id: 'residences', label: 'Residences' } : null,
-    { id: 'contact', label: 'Contact' },
   ].filter((link): link is NavLink => link !== null)
 
   const typeLabel = building ? null : listing.listingType ? LISTING_TYPE_LABEL[listing.listingType] : null
@@ -137,7 +137,7 @@ export function ListingDetail(props: ListingDetailProps) {
           photos={unitPhotos}
         />
       )}
-      <BrochureNav title={navTitle} links={links} />
+      <BrochureNav title={navTitle} links={links} contact={{ message: inquiryMessage, address: inquiryAddress }} />
       <BrochureHero
         image={heroImage}
         imageAlt={building ? `${title}, ${buildingTitle}` : title}
@@ -145,6 +145,7 @@ export function ListingDetail(props: ListingDetailProps) {
         place={place}
         facts={facts}
         eyebrow={[listing.status || STATUS_LABEL[listing.statusType], typeLabel].filter(Boolean).join(' · ')}
+        brochure={brochure}
       />
       <div className="pg-bro-crumbs">
         <PropertyBreadcrumbs trail={trail} />
@@ -215,8 +216,8 @@ export function ListingDetail(props: ListingDetailProps) {
       <ContactBand
         agents={listedAgents(props.extras.agents, building?.listingAgentIds)}
         disclaimer={building?.disclaimer}
-        brochureHref={brochureHref}
-        inquiryMessage={`I'm interested in ${inquiryName}.`}
+        brochure={brochure}
+        inquiryMessage={inquiryMessage}
         inquiryAddress={inquiryAddress}
       />
     </main>

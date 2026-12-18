@@ -45,6 +45,26 @@ export const propertyImport = defineType({
       ],
     }),
     defineField({
+      name: "floorPlans",
+      title: "Replaced floor plans",
+      type: "array",
+      description: "Unit floor plans replaced in the import tool. Every import uses these instead of the brochure images.",
+      of: [
+        {
+          type: "object",
+          name: "floorPlan",
+          fields: [
+            defineField({ name: "unitNumber", title: "Unit", type: "string" }),
+            defineField({ name: "assetId", title: "Image asset", type: "string" }),
+            defineField({ name: "previousAssetId", title: "Brochure plan asset", type: "string" }),
+            defineField({ name: "fileName", title: "Uploaded file", type: "string" }),
+            defineField({ name: "replacedAt", title: "Replaced", type: "datetime" }),
+          ],
+          preview: { select: { title: "unitNumber", subtitle: "fileName" } },
+        },
+      ],
+    }),
+    defineField({
       name: "extractionCache",
       title: "Last AI answer",
       type: "object",

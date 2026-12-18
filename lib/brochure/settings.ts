@@ -3,7 +3,7 @@
  *
  * The dotted id keeps the doc private: the production dataset is public, and dotted ids are only returned
  * to authenticated requests. The doc holds decisions that are not brochure copy (default unit status,
- * Halcyon flag, copy corrections) and the last AI answer, so importing the same PDFs again costs nothing
+ * Halcyon flag, copy corrections, floor plans replaced in the tool) and the last AI answer, so importing the same PDFs again costs nothing
  * and changes nothing.
  */
 import type { SanityClient } from '@sanity/client'
@@ -49,10 +49,30 @@ export type ImportSettings = z.infer<typeof importSettingsSchema>
 
 export type ExtractionCache = { key: string; model: string; json: string; createdAt: string }
 
+/**
+ * A unit floor plan replaced in the tool (a sharper file than the brochure's). Every import uses it instead
+ * of the brochure image until "Use brochure plan" removes it. `previousAssetId` is the brochure plan it
+ * replaced, so that can be restored without a re-import.
+ */
+export const floorPlanOverrideSchema = z
+  .object({
+    _key: z.string().min(1),
+    unitNumber: z.string().min(1),
+    assetId: z.string().regex(/^image-[a-f0-9]+-\d+x\d+-[a-z]+$/),
+    // Missing or null when the unit had no brochure plan.
+    previousAssetId: z.string().regex(/^image-[a-f0-9]+-\d+x\d+-[a-z]+$/).nullish(),
+    fileName: z.string().min(1),
+    replacedAt: z.string().min(1),
+  })
+  .strict()
+
+export type FloorPlanOverride = z.infer<typeof floorPlanOverrideSchema>
+
 export type SettingsDoc = ImportSettings & {
   _id: string
   _type: 'propertyImport'
   extractionCache?: ExtractionCache
+  floorPlans: FloorPlanOverride[]
 }
 
 export function settingsId(slug: string): string {
@@ -61,7 +81,7 @@ export function settingsId(slug: string): string {
 }
 
 type StoredCorrection = Correction & { _key: string }
-type StoredSettings = Omit<SettingsDoc, 'corrections'> & { corrections?: StoredCorrection[] }
+type StoredSettings = Omit<SettingsDoc, 'corrections' | 'floorPlans'> & { corrections?: StoredCorrection[]; floorPlans?: unknown }
 
 export async function loadSettings(client: SanityClient, slug: string): Promise<SettingsDoc | null> {
   const doc = await client.getDocument<StoredSettings>(settingsId(slug))
@@ -73,7 +93,9 @@ export async function loadSettings(client: SanityClient, slug: string): Promise<
     corrections: (doc.corrections ?? []).map(({ from, to, skipWhenFollowedBy, reason }) => ({ from, to, skipWhenFollowedBy: skipWhenFollowedBy ?? [], reason })),
   })
   if (!parsed.success) throw new Error(`Import settings ${doc._id} are invalid:\n${z.prettifyError(parsed.error)}`)
-  return { _id: doc._id, _type: 'propertyImport', ...parsed.data, extractionCache: doc.extractionCache }
+  const floorPlans = z.array(floorPlanOverrideSchema).safeParse(doc.floorPlans ?? [])
+  if (!floorPlans.success) throw new Error(`Floor plans in ${doc._id} are invalid:\n${z.prettifyError(floorPlans.error)}`)
+  return { _id: doc._id, _type: 'propertyImport', ...parsed.data, extractionCache: doc.extractionCache, floorPlans: floorPlans.data }
 }
 
 /** Just the settings (no id, no cached answer). */
@@ -81,8 +103,12 @@ export function importSettingsOf(doc: SettingsDoc): ImportSettings {
   return { slug: doc.slug, unitStatus: doc.unitStatus, isHalcyonProject: doc.isHalcyonProject, corrections: doc.corrections }
 }
 
-/** The doc to store: settings plus the cache, with stable `_key`s for the corrections. */
-export function settingsDoc(settings: ImportSettings, extractionCache: ExtractionCache | undefined): SettingsDoc & { corrections: StoredCorrection[] } {
+/** The doc to store: settings, the cache and the replaced floor plans, with stable `_key`s for the corrections. */
+export function settingsDoc(
+  settings: ImportSettings,
+  extractionCache: ExtractionCache | undefined,
+  floorPlans: FloorPlanOverride[]
+): SettingsDoc & { corrections: StoredCorrection[] } {
   return {
     _id: settingsId(settings.slug),
     _type: 'propertyImport',
@@ -91,6 +117,7 @@ export function settingsDoc(settings: ImportSettings, extractionCache: Extractio
     isHalcyonProject: settings.isHalcyonProject,
     corrections: settings.corrections.map((correction, index) => ({ _key: `correction${index}`, ...correction })),
     ...(extractionCache ? { extractionCache } : {}),
+    floorPlans,
   }
 }
 

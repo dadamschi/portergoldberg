@@ -1,9 +1,10 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { ImageLightbox } from '@/components/ImageLightbox'
-import { googleMapsUrl, phoneLink, sanityImageUrl } from '@/lib/inventory'
+import { googleMapsUrl, phoneLink, sanityImageUrl, type BrochureLink } from '@/lib/inventory'
 import type { LabeledValue, MapLegendGroup, PropertyAgent, PropertyExtras, SanityImage } from '@/types'
 import { InquireButton } from '../InquireButton'
+import { BrochureButton } from './BrochureParts'
 
 /**
  * Location: address, the brochure's neighborhood intro, its numbered map with the legend (when imported)
@@ -172,13 +173,13 @@ function AgentCard({ agent }: { agent: PropertyAgent }) {
 /** Contact: agents, brochure, inquire, legal note (the brochure's disclaimer when imported). */
 export function ContactBand({
   agents,
-  brochureHref,
+  brochure,
   inquiryMessage,
   inquiryAddress,
   disclaimer,
 }: {
   agents: PropertyAgent[]
-  brochureHref: string | null
+  brochure: BrochureLink | null
   inquiryMessage: string
   inquiryAddress: string
   disclaimer?: string | null
@@ -200,11 +201,7 @@ export function ContactBand({
         )}
         <div className="pg-bro-contact-actions">
           <InquireButton message={inquiryMessage} address={inquiryAddress} className="pg-bro-btn" />
-          {brochureHref && (
-            <a href={brochureHref} target="_blank" rel="noopener noreferrer" className="pg-bro-btn pg-bro-btn--ghost">
-              View the Brochure
-            </a>
-          )}
+          {brochure && <BrochureButton brochure={brochure} className="pg-bro-btn pg-bro-btn--ghost" />}
         </div>
         <div className="pg-bro-logos">
           <Image

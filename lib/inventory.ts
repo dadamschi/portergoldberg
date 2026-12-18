@@ -11,12 +11,14 @@ import type {
   PublicRoom,
   ResidenceTypeValue,
   RoomLevel,
+  SanityFile,
   SanityImage,
   SeoFields,
   UnitSummary,
 } from '@/types'
 import { textToMoney } from '@/lib/utils/text'
 import { BUSINESS_INFO, SITE_URL } from '@/lib/constants'
+import { addUtmParams } from '@/lib/utils/utm'
 
 // =============================================================================
 // PATHS
@@ -277,6 +279,28 @@ export function toParagraphs(text: string | undefined | null): string[] {
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
     .filter(Boolean)
+}
+
+/**
+ * The brochure button. An uploaded PDF downloads: Sanity's `?dl=` makes the CDN send
+ * `Content-Disposition: attachment` (the `download` attribute alone is ignored cross-origin).
+ * A hosted brochure or flipbook (`brochureUrl`) opens in a new tab.
+ */
+export type BrochureLink = { href: string; label: string; download: boolean }
+
+export function brochureLink(
+  file: SanityFile | null | undefined,
+  hostedUrl: string | null | undefined,
+  options: { title: string; campaign: string }
+): BrochureLink | null {
+  if (file?.asset?.url) {
+    const fileName = `${options.title.replace(/[^A-Za-z0-9 .#-]+/g, '').trim()} Brochure.pdf`
+    return { href: `${file.asset.url}?dl=${encodeURIComponent(fileName)}`, label: 'Download Brochure', download: true }
+  }
+  if (hostedUrl) {
+    return { href: addUtmParams(hostedUrl, { campaign: options.campaign }), label: 'View the Brochure', download: false }
+  }
+  return null
 }
 
 /** `object-position` from a Sanity hotspot, so `object-fit: cover` keeps the subject in frame. */

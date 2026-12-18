@@ -7595,7 +7595,8 @@ body:has(.pg-draft-banner) .pg-bro {
 
 .pg-bro .pg-bro-nav-title {
   overflow: hidden;
-  font: 500 22px/1 var(--pg-bro-serif), serif;
+  /* Line-height 1 keeps the larger address inside the 50px bar (the links set its height). */
+  font: 500 28px/1 var(--pg-bro-serif), serif;
   color: #fff;
   text-decoration: none;
   text-overflow: ellipsis;
@@ -7609,10 +7610,13 @@ body:has(.pg-draft-banner) .pg-bro {
   padding: 0;
   list-style: none;
   font-size: 14px;
+  font-weight: 700;
   letter-spacing: 0.02em;
 }
 
-.pg-bro .pg-bro-nav ul a {
+
+.pg-bro .pg-bro-nav ul a,
+.pg-bro .pg-bro-nav-contact {
   display: inline-block;
   padding: 14px 0;
   color: #E6E2D8;
@@ -7620,8 +7624,20 @@ body:has(.pg-draft-banner) .pg-bro {
   white-space: nowrap;
 }
 
+/* Contact is a button (opens the Let's Connect slider); it looks like the other nav links. */
+.pg-bro .pg-bro-nav-contact {
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
 .pg-bro .pg-bro-nav ul a:hover,
-.pg-bro .pg-bro-nav ul a:focus-visible {
+.pg-bro .pg-bro-nav ul a:focus-visible,
+.pg-bro .pg-bro-nav-contact:hover,
+.pg-bro .pg-bro-nav-contact:focus-visible {
   color: var(--pg-bro-gold-l);
 }
 
@@ -8419,6 +8435,12 @@ body:has(.pg-draft-banner) .pg-bro {
   background: rgba(200, 174, 133, 0.14);
 }
 
+/* Download Brochure under the hero facts. */
+.pg-bro .pg-bro-hero-brochure {
+  margin-top: 26px;
+  background: rgba(11, 21, 39, 0.45);
+}
+
 .pg-bro-logos {
   display: flex;
   flex-wrap: wrap;
@@ -8609,12 +8631,13 @@ body:has(.pg-draft-banner) .pg-bro {
   .pg-bro-nav {
     flex-wrap: wrap;
     gap: 2px;
-    padding: 10px 16px 0;
+    /* 3px less top padding pays for the 3px larger address, so the bar keeps its height. */
+    padding: 7px 16px 0;
   }
 
   .pg-bro .pg-bro-nav-title {
     width: 100%;
-    font-size: 19px;
+    font-size: 22px;
   }
 
   .pg-bro-nav ul {
@@ -8634,7 +8657,8 @@ body:has(.pg-draft-banner) .pg-bro {
     flex: none;
   }
 
-  .pg-bro .pg-bro-nav ul a {
+  .pg-bro .pg-bro-nav ul a,
+  .pg-bro .pg-bro-nav-contact {
     padding: 8px 0 11px;
   }
 
@@ -8900,6 +8924,12 @@ p.pg-pi-errors { padding-left: 16px; }
 .pg-pi-units td .pg-pi-message { display: block; margin-top: 6px; font-size: 0.85rem; }
 
 .pg-pi-units { width: 100%; border-collapse: collapse; }
+.pg-pi-plan { display: flex; gap: 10px; align-items: flex-start; min-width: 260px; }
+.pg-pi-plan-thumb { flex: none; display: block; border: 1px solid var(--pg-border-light); background: #fff; }
+.pg-pi-plan-thumb img { display: block; }
+.pg-pi-plan-info { display: grid; gap: 6px; }
+.pg-pi-plan-size { font-size: 0.8rem; color: var(--pg-mid); overflow-wrap: anywhere; }
+.pg-pi-plan-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .pg-pi-units th, .pg-pi-units td { padding: 8px; text-align: left; border-bottom: 1px solid var(--pg-border-light); vertical-align: top; }
 .pg-pi-units thead th { font-size: 0.85rem; color: var(--pg-mid); }
 .pg-pi-units tbody th { white-space: nowrap; padding-top: 16px; }

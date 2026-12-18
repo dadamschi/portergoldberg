@@ -150,12 +150,13 @@ export async function runBrochureImport(input: ImportInput): Promise<ImportRepor
   for (const count of counts) {
     if (count.replaced === 0) warnings.push(`Correction "${count.from}" → "${count.to}" did not match anything. Is it still needed?`)
   }
-  const plan = planDocuments({ data, settings, brochure, images, agentRefs: refs })
+  const plan = planDocuments({ data, settings, floorPlans: stored?.floorPlans ?? [], brochure, images, agentRefs: refs })
 
   onProgress(input.dryRun ? 'Comparing with Sanity (dry run)' : 'Saving drafts to Sanity')
   const result = await writePlan(client, plan, {
     dryRun: input.dryRun,
-    settings: settingsDoc(settings, cache),
+    // A new property has no replaced floor plans yet.
+    settings: settingsDoc(settings, cache, stored?.floorPlans ?? []),
     importInfo: { fileName: brochure.fileName, sha256: brochure.sha256, model: cache.model, importedAt: new Date().toISOString() },
   })
   const docsUnchanged =
