@@ -1,6 +1,6 @@
 # AGENTS.md: Property pages and draft preview (`components/inventory/`)
 
-Contract for agents changing the public property pages and the HubSpot draft preview.
+Contract for agents changing the public property pages and the draft preview.
 History and general docs go to the Obsidian vault. Schema contract: `studio/schemas/AGENTS.md`.
 
 ## Purpose & Ownership
@@ -8,8 +8,9 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
 - Owns `/inventory/[slug]` (a development, or a standalone SFH/condo: one slug namespace),
   `/inventory/[slug]/[unit]` (a unit under its development), the development cards on `/inventory`
   and `/halcyon-development`, and the preview routes `/client/preview/[id]` and `/client/preview/exit`.
-- Upstream: `development` and `listing` docs written by the sync (`lib/ai/`, `lib/listing-sync/`).
-  This folder only reads. HubSpot's `website_preview_url` is `/client/preview/<sanityId>`.
+- Upstream: `development` and `listing` docs written by the brochure import (`lib/brochure/`, the
+  Property Import tool at `/client/property-import`). This folder only reads. The import tool links
+  its drafts to `/client/preview/<sanityId>`.
 - Downstream: sitemap (`app/sitemap.ts`), `public/llms.txt`, breadcrumb JSON-LD.
 
 ## Non-Negotiable Invariants
@@ -33,7 +34,7 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
   and redirects only to a path computed from the doc, never to a URL from the request.
 - Rooms are grouped by level in `ROOM_LEVEL_ORDER` (Lower Level, Main Level, 2nd Floor, 3rd Floor,
   Roof Deck last). `confidence` is internal: never render it.
-- A standalone page needs a slug AND `listingType` sfh|condo (`standaloneListingPath`). Pre-pipeline
+- A standalone page needs a slug AND `listingType` sfh|condo (`standaloneListingPath`). Older
   listings have no type (three carry slugs from the parked editor) and render exactly as before.
 - Design: the brochure layout (1658 N. Burling property site). All page styles are `pg-bro-*` under
   the `.pg-bro` wrapper in `styles/globals.css` (never leak outside it); fonts are self-hosted via
@@ -81,5 +82,5 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
 ## Do Not Touch
 
 - `ListingsGrid` sold logic (`soldOrder` curation), Closing Highlights, featured/Halcyon ordering.
-- Newsletter pages and sync, `lib/hubspot*`, `lib/ai/`, `lib/listing-sync/`, `lib/slack.ts`.
+- Newsletter pages and sync, `lib/hubspot*`, `lib/ai/`, `lib/brochure/`, `lib/slack.ts`.
 - HubSpot marketing lists. This folder never writes to Sanity or HubSpot.

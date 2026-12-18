@@ -1,8 +1,7 @@
 import { defineType, defineField, defineArrayMember } from "sanity";
 import { StackIcon } from "@sanity/icons";
-import { hubspotIdField } from "../lib/hubspot-id";
 import { photoMember } from "../lib/photos";
-import { synced, aiWritten, imported } from "../lib/sync-notes";
+import { imported } from "../lib/import-notes";
 import { RESIDENCE_TYPES } from "./listing";
 
 /** A value with its label, e.g. 8 · boutique residences. */
@@ -26,11 +25,11 @@ const PROJECT_TYPES = [
 ];
 
 /**
- * A 4 to 10 unit building (HubSpot Project, renamed Developments). It owns the shared building
+ * A 4 to 10 unit building. It owns the shared building
  * data. Each unit is a `listing` with listingType "developmentUnit" whose `parentDevelopment`
  * points here, so editing this copy once updates every unit.
- * HubSpot is the source of truth: every field here is owned by the sync, and Studio edits are
- * overwritten by the next sync. Studio is for developer review and emergency fixes.
+ * The brochure import (Property Import tool) writes most fields; Studio edits to them are overwritten
+ * by the next import. Studio is for developer review and emergency fixes.
  */
 export const development = defineType({
   name: "development",
@@ -43,7 +42,6 @@ export const development = defineType({
     { name: "media", title: "Media" },
     { name: "brochure", title: "Brochure" },
     { name: "seo", title: "SEO" },
-    { name: "hubspot", title: "HubSpot" },
   ],
   fields: [
     defineField({
@@ -51,67 +49,66 @@ export const development = defineType({
       title: "Building Name",
       type: "string",
       group: "building",
-      description: synced("e.g. The Burling Residences, or the street address if the building has no name."),
+      description: imported("e.g. The Burling Residences, or the street address if the building has no name."),
       validation: (rule) => rule.required(),
     }),
     defineField({
       name: "slug",
       type: "slug",
       group: "building",
-      description: synced("Set by the sync from the building name. Changing it changes the page URL."),
+      description: imported("Set from the building address. Changing it changes the page URL."),
       options: { source: "name", maxLength: 96 },
     }),
     defineField({
       name: "address",
       type: "string",
       group: "building",
-      description: synced("Building street address, e.g. 1658 N. Burling."),
+      description: imported("Building street address, e.g. 1658 N. Burling."),
     }),
     defineField({
       name: "neighborhood",
       type: "string",
       group: "building",
-      description: synced(),
+      description: imported(),
     }),
     defineField({
       name: "city",
       type: "string",
       group: "building",
-      description: synced(),
+      description: imported(),
       initialValue: "Chicago",
     }),
     defineField({
       name: "developer",
       type: "string",
       group: "building",
-      description: synced("From the Project's associated company, e.g. Halcyon Development."),
+      description: imported("e.g. Halcyon Development Group."),
     }),
     defineField({
       name: "isHalcyonProject",
       title: "Halcyon Project",
       type: "boolean",
       group: "building",
-      description: "Synced from HubSpot: the Project's company is Halcyon Development",
+      description: imported("Set by the Halcyon project checkbox in the import tool."),
     }),
     defineField({
       name: "projectType",
       type: "string",
       group: "building",
-      description: synced(),
+      description: imported(),
       options: { list: PROJECT_TYPES, layout: "radio", direction: "horizontal" },
     }),
     defineField({
       name: "totalUnits",
       type: "number",
       group: "building",
-      description: synced("Developments are 4 to 10 unit buildings."),
+      description: imported("Developments are 4 to 10 unit buildings."),
       validation: (rule) => rule.integer().min(4).max(10),
     }),
     defineField({
       name: "unitsAvailable",
       type: "number",
       group: "building",
-      description: synced(),
       validation: (rule) =>
         rule
           .integer()
@@ -126,14 +123,13 @@ export const development = defineType({
       name: "estimatedDeliveryDate",
       type: "date",
       group: "building",
-      description: synced(),
     }),
     defineField({
       name: "headline",
       type: "string",
       group: "copy",
       // Exactly the approved description (lib/ai writes it; 6 to 12 words, title case).
-      description: aiWritten(),
+      description: imported(),
       validation: (rule) => rule.max(100).warning("Keep the headline to about 6 to 12 words"),
     }),
     defineField({
@@ -142,20 +138,20 @@ export const development = defineType({
       type: "text",
       rows: 8,
       group: "copy",
-      description: aiWritten("Shared by every unit. Paragraphs are separated by a blank line."),
+      description: imported("Shared by every unit. Paragraphs are separated by a blank line."),
     }),
     defineField({
       name: "sharedAmenities",
       type: "array",
       group: "copy",
       of: [defineArrayMember({ type: "string" })],
-      description: synced("One amenity per item, e.g. Private roof deck."),
+      description: imported("One amenity per item, e.g. Private roof deck."),
     }),
     defineField({
       name: "finishPackages",
       type: "array",
       group: "copy",
-      description: aiWritten("Finish highlights grouped by room or area."),
+      description: imported("Finish highlights grouped by room or area."),
       of: [
         defineArrayMember({
           name: "finishPackage",
@@ -189,7 +185,7 @@ export const development = defineType({
       title: "Main Image",
       type: "image",
       group: "media",
-      description: synced("From the HubSpot attachments or photo gallery."),
+      description: imported("The brochure cover image."),
       options: { hotspot: true },
       fields: [
         defineField({
@@ -204,7 +200,7 @@ export const development = defineType({
       title: "Exterior & Common-Area Photos",
       type: "array",
       group: "media",
-      description: synced("From the HubSpot attachments or photo gallery. Alt text is AI-generated."),
+      description: imported("Brochure and renderings photos."),
       of: [photoMember()],
       options: { layout: "grid" },
     }),
@@ -213,7 +209,7 @@ export const development = defineType({
       title: "Brochure (PDF)",
       type: "file",
       group: "media",
-      description: synced("From the HubSpot attachments."),
+      description: imported("The brochure PDF."),
       options: { accept: "application/pdf" },
     }),
     defineField({
@@ -221,14 +217,14 @@ export const development = defineType({
       title: "Brochure URL",
       type: "url",
       group: "media",
-      description: synced("Link to a hosted brochure or flipbook."),
+      description: "Link to a hosted brochure or flipbook.",
     }),
     defineField({
       name: "seo",
       title: "Base SEO",
       type: "seo",
       group: "seo",
-      description: aiWritten("Building-level framing. Units add their own SEO on top of this."),
+      description: "Building-level framing. Units add their own SEO on top of this.",
     }),
     // === Brochure import (tools/import-brochure.ts) ===
     // Copied word for word from the developer's brochure PDF. All optional; the page falls back to the
@@ -437,7 +433,6 @@ export const development = defineType({
         defineField({ name: "importedAt", type: "datetime" }),
       ],
     }),
-    hubspotIdField("development", "Project", { group: "hubspot" }),
   ],
   preview: {
     select: {

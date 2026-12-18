@@ -80,8 +80,8 @@ export const structure = (S, context) =>
 
               S.divider(),
 
-              // HubSpot pipeline listings that are not part of a development.
-              // Listings created before the pipeline have no listingType, so they only show above.
+              // Single-family and condo listings that are not part of a development.
+              // Older listings have no listingType, so they only show above.
               S.listItem()
                 .title("Standalone Listings (SFH / Condo)")
                 .id("standaloneListings")

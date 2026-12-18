@@ -101,7 +101,6 @@ const developmentFields = /* groq */ `
   _id,
   name,
   "slug": slug.current,
-  hubspotId,
   address,
   neighborhood,
   city,
@@ -153,7 +152,6 @@ const listingPageProjection = /* groq */ `
   "image": image { ${imageFragment} },
   brochureUrl,
   units,
-  hubspotId,
   listingType,
   unitNumber,
   residenceType,
@@ -558,8 +556,8 @@ export const BUY_PAGE_QUERY = defineQuery(/* groq */ `
 // =============================================================================
 
 /**
- * Units never show as cards: a development is one card. A development's `isHalcyonProject` is synced from
- * HubSpot (the Project's company is Halcyon); a listing's is set in Studio.
+ * Units never show as cards: a development is one card. A development's `isHalcyonProject` is set by the
+ * brochure import (the Halcyon project checkbox); a listing's is set in Studio.
  */
 export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
   "available": *[_type == "listing" && !defined(parentDevelopment) && isHalcyonProject == true && statusType in ["active", "coming"]] | order(halcyonOrder asc) {

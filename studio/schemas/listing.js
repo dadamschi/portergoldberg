@@ -1,7 +1,6 @@
 import { defineType, defineField, defineArrayMember } from "sanity";
-import { hubspotIdField } from "../lib/hubspot-id";
 import { photoMember } from "../lib/photos";
-import { synced, aiWritten, syncedIfLinked } from "../lib/sync-notes";
+import { importedOnUnits } from "../lib/import-notes";
 
 /** Residence types of development units. Values are stored exactly as listed. */
 export const RESIDENCE_TYPES = ["Duplex", "Simplex", "Penthouse"];
@@ -16,9 +15,9 @@ export const listing = defineType({
   name: "listing",
   title: "Listing",
   type: "document",
-  // Fieldsets hold the HubSpot pipeline fields only. Every field in them is optional, so
-  // listings created before the pipeline stay valid. HubSpot is the source of truth for synced
-  // fields: Studio edits to them are overwritten by the next sync (see studio/schemas/AGENTS.md).
+  // Fieldsets hold the development-unit and property-page fields only. Every field in them is optional,
+  // so older listings stay valid. The brochure import writes some of them on development units
+  // (see studio/schemas/AGENTS.md).
   fieldsets: [
     {
       name: "classification",
@@ -40,18 +39,13 @@ export const listing = defineType({
       title: "Property Page (URL, Copy, Photos, SEO)",
       options: { collapsible: true, collapsed: true },
     },
-    {
-      name: "hubspot",
-      title: "HubSpot Sync",
-      options: { collapsible: true, collapsed: true },
-    },
   ],
   fields: [
     defineField({
       name: "address",
       title: "Address",
       type: "string",
-      description: syncedIfLinked(),
+      description: importedOnUnits(),
       // validation: (rule) =>
       //   rule.required().custom(async (address, context) => {
       //     if (!address) return true;
@@ -68,38 +62,37 @@ export const listing = defineType({
       name: "neighborhood",
       title: "Neighborhood",
       type: "string",
-      description: syncedIfLinked(),
+      description: importedOnUnits(),
     }),
     defineField({
       name: "city",
       title: "City",
       type: "string",
-      description: syncedIfLinked(),
+      description: importedOnUnits(),
       initialValue: "Chicago",
     }),
     defineField({
       name: "price",
       title: "Price",
       type: "string",
-      description: syncedIfLinked(),
     }),
     defineField({
       name: "beds",
       title: "Bedrooms",
       type: "string",
-      description: syncedIfLinked("e.g., 3, 3+, 2-4"),
+      description: importedOnUnits("e.g., 3, 3+, 2-4"),
     }),
     defineField({
       name: "baths",
       title: "Bathrooms",
       type: "string",
-      description: syncedIfLinked("e.g., 3, 2/1, 4.5"),
+      description: importedOnUnits("e.g., 3, 2/1, 4.5"),
     }),
     defineField({
       name: "sqft",
       title: "Square Feet",
       type: "string",
-      description: syncedIfLinked("e.g., 2,500, 3,200 ft²"),
+      description: "e.g., 2,500, 3,200 ft²",
     }),
     defineField({
       name: "status",
@@ -111,7 +104,6 @@ export const listing = defineType({
       name: "statusType",
       title: "Status Type",
       type: "string",
-      description: syncedIfLinked(),
       options: {
         list: [
           { title: "Active", value: "active" },
@@ -127,7 +119,6 @@ export const listing = defineType({
       name: "image",
       title: "Property Image",
       type: "image",
-      description: syncedIfLinked(),
       options: { hotspot: true },
       fields: [
         defineField({
@@ -251,13 +242,13 @@ export const listing = defineType({
       description: "Number of units in the development",
     }),
 
-    // === HubSpot pipeline fields (all optional) ===
+    // === Development-unit and property-page fields (all optional) ===
     defineField({
       name: "listingType",
       title: "Listing Type",
       type: "string",
       fieldset: "classification",
-      description: synced("Listings created before the sync have no type."),
+      description: importedOnUnits("Older listings have no type."),
       options: { list: LISTING_TYPES, layout: "radio", direction: "horizontal" },
     }),
     defineField({
@@ -266,7 +257,7 @@ export const listing = defineType({
       type: "reference",
       to: [{ type: "development" }],
       fieldset: "classification",
-      description: synced("The Project this unit is associated with. Shared building copy and photos come from there."),
+      description: importedOnUnits("The development this unit belongs to. Shared building copy and photos come from there."),
       hidden: ({ document, value }) => !value && document?.listingType !== "developmentUnit",
       validation: (rule) =>
         rule.custom((value, context) => {
@@ -285,7 +276,7 @@ export const listing = defineType({
       title: "Unit Number",
       type: "string",
       fieldset: "classification",
-      description: synced("Without the #, e.g. 1F, 2F, PH."),
+      description: importedOnUnits("Without the #, e.g. 1F, 2F, PH."),
       hidden: ({ document, value }) =>
         !value && document?.listingType !== "developmentUnit" && document?.listingType !== "condo",
       validation: (rule) =>
@@ -310,14 +301,12 @@ export const listing = defineType({
       title: "MLS Number",
       type: "string",
       fieldset: "unitDetails",
-      description: synced(),
     }),
     defineField({
       name: "hoaMonthly",
       title: "HOA per Month ($)",
       type: "number",
       fieldset: "unitDetails",
-      description: synced(),
       validation: (rule) => rule.min(0),
     }),
     defineField({
@@ -325,40 +314,39 @@ export const listing = defineType({
       title: "Annual Taxes ($)",
       type: "number",
       fieldset: "unitDetails",
-      description: synced(),
       validation: (rule) => rule.min(0),
     }),
     defineField({
       name: "parking",
       type: "string",
       fieldset: "unitDetails",
-      description: synced("e.g. 2-car garage, 1 deeded space."),
+      description: "e.g. 2-car garage, 1 deeded space.",
     }),
     defineField({
       name: "outdoorSpace",
       title: "Outdoor Space",
       type: "string",
       fieldset: "unitDetails",
-      description: synced("e.g. Private roof deck, 400 sq ft terrace."),
+      description: importedOnUnits("e.g. Private roof deck, 400 sq ft terrace."),
     }),
     defineField({
       name: "exposure",
       type: "string",
       fieldset: "unitDetails",
-      description: synced("e.g. South, East/West."),
+      description: "e.g. South, East/West.",
     }),
     defineField({
       name: "floor",
       type: "string",
       fieldset: "unitDetails",
-      description: synced("Floor or floors the unit is on, e.g. 2, PH, 1-2."),
+      description: "Floor or floors the unit is on, e.g. 2, PH, 1-2.",
     }),
     defineField({
       name: "floorplanFile",
       title: "Floor Plan File",
       type: "file",
       fieldset: "floorplan",
-      description: synced("Original floor plan (PDF or image) from the HubSpot attachments."),
+      description: "Original floor plan (PDF or image).",
       options: { accept: "application/pdf,image/*" },
     }),
     defineField({
@@ -366,7 +354,7 @@ export const listing = defineType({
       title: "Floor Plan Image",
       type: "image",
       fieldset: "floorplan",
-      description: synced("Web image of the floor plan, made from the HubSpot attachment."),
+      description: importedOnUnits("Web image of the floor plan."),
       fields: [
         defineField({
           name: "alt",
@@ -380,14 +368,14 @@ export const listing = defineType({
       title: "Rooms & Dimensions",
       type: "array",
       fieldset: "floorplan",
-      description: aiWritten("Read from the floor plan. Check low-confidence rows."),
+      description: importedOnUnits("Read from the floor plan. Check low-confidence rows."),
       of: [defineArrayMember({ type: "room" })],
     }),
     defineField({
       name: "slug",
       type: "slug",
       fieldset: "page",
-      description: synced("Set by the sync from the address and unit number. Changing it changes the page URL."),
+      description: importedOnUnits("Set from the unit number. Changing it changes the page URL."),
       options: {
         source: (doc) => [doc.address, doc.unitNumber].filter(Boolean).join(" "),
         maxLength: 96,
@@ -399,14 +387,14 @@ export const listing = defineType({
       type: "text",
       rows: 8,
       fieldset: "page",
-      description: aiWritten("Development units only describe the unit. Building copy lives on the development."),
+      description: "Development units only describe the unit. Building copy lives on the development.",
     }),
     defineField({
       name: "photos",
       title: "Photos",
       type: "array",
       fieldset: "page",
-      description: synced("From the HubSpot attachments or photo gallery. Alt text is AI-generated. Shared building photos live on the development."),
+      description: "Unit photos. Shared building photos live on the development.",
       of: [photoMember()],
       options: { layout: "grid" },
     }),
@@ -415,9 +403,7 @@ export const listing = defineType({
       title: "SEO",
       type: "seo",
       fieldset: "page",
-      description: aiWritten(),
     }),
-    hubspotIdField("listing", "Listing", { fieldset: "hubspot" }),
   ],
   preview: {
     select: {

@@ -36,9 +36,8 @@ export type Listing = {
   units?: number
   featured?: boolean
   featuredOrder?: number
-  // HubSpot pipeline fields (studio/schemas/listing.js). All optional: listings created before
-  // the pipeline have none of them.
-  hubspotId?: string
+  // Development-unit and property-page fields (studio/schemas/listing.js). All optional: older
+  // listings have none of them.
   listingType?: ListingType
   /** Project as `parentDevelopment->{...}`. Shared building data lives here, not on the unit. */
   parentDevelopment?: Development
@@ -99,12 +98,11 @@ export type Development = {
   name: string
   /** Project as `"slug": slug.current`. */
   slug?: string
-  hubspotId?: string
   address?: string
   neighborhood?: string
   city?: string
   developer?: string
-  /** Synced: the HubSpot Project's company is Halcyon (lib/hubspot/companies.ts HALCYON_COMPANY_IDS). */
+  /** Set by the brochure import (the Halcyon project checkbox in the import tool). */
   isHalcyonProject?: boolean
   projectType?: DevelopmentProjectType
   totalUnits?: number
@@ -174,7 +172,7 @@ export type PublicRoom = Omit<Room, 'confidence'>
 export type UnitSummary = {
   _id: string
   unitNumber: string
-  /** Project as `"slug": slug.current`. Null until the sync sets it. */
+  /** Project as `"slug": slug.current`. Null on units without a page. */
   slug: string | null
   statusType: ListingStatusType
   status?: string

@@ -9,7 +9,7 @@ import { z } from 'zod'
 import { generateStructured, type UsageLedger } from '@/lib/ai/gateway'
 import { isContentImage, type PdfDocument } from './pdf'
 
-/** Same model as the pipeline (lib/ai/gateway.ts): Gemini reads images and long text well. */
+/** Gemini reads images and long text well (gateway setup in lib/ai/gateway.ts). */
 export const EXTRACTION_MODEL = 'google/gemini-2.5-flash'
 
 const text = z.string().min(1)

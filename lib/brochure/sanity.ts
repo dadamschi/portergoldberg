@@ -84,7 +84,7 @@ function imageAsset(image: PdfImage, filename: string): PlannedAsset {
 
 export type SanityDoc = { _id: string; _type: string } & Record<string, unknown>
 
-/** Fields the import owns. Everything else on an existing doc (SEO, HubSpot id...) is kept. */
+/** Fields the import owns. Everything else on an existing doc (SEO, price, status...) is kept. */
 export const DEVELOPMENT_FIELDS = [
   'name',
   'slug',

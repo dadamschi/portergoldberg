@@ -6,19 +6,21 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
 ## Purpose & Ownership
 
 - Owns the Studio schema types, `studio/deskStructure.js` and the listing templates in `studio/sanity.config.js`.
-- Upstream: HubSpot Listings (`0-420`) and Projects (Developments), mapped by the sync code
-  (`lib/hubspot/`, `lib/ai/`, `app/api/cron/sync-hubspot-listings/`). That code writes documents in
-  these shapes. It never changes the schema.
+- Upstream: the brochure import (`lib/brochure/`, run from the Property Import tool at
+  `/client/property-import` or `tools/import-brochure.ts`). It writes documents in these shapes.
+  It never changes the schema.
 - Downstream: GROQ in `lib/queries.ts`, types in `types/index.ts`, pages `/`, `/inventory`,
   `/halcyon-development`. Update `types/index.ts` in the same change as any field you add.
 
 ## Non-Negotiable Invariants
 
-- HubSpot is the source of truth and the only editing surface for agents (Lauren, Samantha).
-  Studio is for developer review and emergency fixes. Studio edits to synced fields are overwritten
-  by the next sync. Every sync-owned field says so in its description (`../lib/sync-notes.js`:
-  `synced`, `aiWritten`, `syncedIfLinked`). Add that description to any new sync-owned field.
-  Don't make synced fields readOnly: that would block emergency fixes.
+- The brochure PDF is the source of truth for imported copy, and the Property Import tool is the
+  editing surface for agents (Lauren, Samantha): they upload the PDF and set price, status and MLS
+  number per unit. Studio is for developer review and emergency fixes. Studio edits to imported
+  fields are overwritten by the next import. Every import-owned field says so in its description
+  (`../lib/import-notes.js`: `imported` on `development`, `importedOnUnits` on `listing`). Add that
+  description to any new import-owned field (`DEVELOPMENT_FIELDS` / `UNIT_FIELDS` in
+  `lib/brochure/sanity.ts`). Don't make imported fields readOnly: that would block emergency fixes.
 - Additive only. Never rename, retype or remove a field or option value that production data uses.
   To retire one: `deprecated` + `readOnly` + hidden when empty, then a dry-run migration. New fields
   are optional at the document level, so existing `listing` docs stay valid.
@@ -28,20 +30,17 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
   `active | coming | sold | underContract` and required.
 - Parent `development` owns shared building data: name, address, neighborhood, city, developer, headline,
   narrative, amenities, finish packages, brochure, shared photos, delivery date, base SEO. Its `isHalcyonProject` is
-  synced (Project company); a listing's `isHalcyonProject` stays Studio-only.
+  set by the import tool's Halcyon checkbox; a listing's `isHalcyonProject` stays Studio-only.
   A child `listing` with `listingType: "developmentUnit"` holds unit fields only and points up through
   `parentDevelopment`. Never copy building copy onto units; read it via `parentDevelopment->`.
 - The child-to-parent reference is the only link. No units array on `development`.
-- `hubspotId` is the join key, a numeric string: the HubSpot Listing record id on `listing`, the
-  HubSpot Project record id on `development`. Unique per type (validated). Written by the sync.
 - `rooms[]` items are `room` objects: `name`, `level` (`Lower Level | Main Level | 2nd Floor |
   3rd Floor | Roof Deck`), `dimensionsRaw`, optional `widthFeet` / `lengthFeet` / `approxSqft` /
   `features`, and `confidence` (`high | medium | low`). Option values are stored exactly as listed.
-- The brochure import (`tools/import-brochure.ts`) owns the development's Brochure group fields and the
-  unit `residenceType`; their descriptions use `imported()` from `../lib/sync-notes.js`. `room.level` is
-  optional because a brochure room table may not say which floor a room is on.
-- AI and sync code write to `drafts.<id>` only. Published docs get structured-field patches only
-  (price, status, units available, MLS number), never marketing copy.
+- The brochure import owns the fields in `DEVELOPMENT_FIELDS` and `UNIT_FIELDS` (`lib/brochure/sanity.ts`),
+  including the Brochure group and unit `residenceType`. `room.level` is optional because a brochure room table may not say which floor a room is on.
+- The import and the tool's unit edits (price, status, MLS number) write to `drafts.<id>` only.
+  Nothing goes live until someone clicks Approve & Publish in the tool.
 - TypeScript consumers: no `any`, fail loudly, no `.catch(() => null)`.
 - `clientPage` keeps its private dotted `_id`: leave its create and duplicate guards alone.
 
@@ -49,10 +48,10 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
 
 - `index.js`: `schemaTypes` registry. A type missing here does not exist in Studio.
 - `listing.js`: flat listing. Legacy fields first, then collapsed fieldsets (Listing type &
-  development, Unit details, Floor plan & rooms, Photos & copy, HubSpot sync).
-- `development.js`: 4 to 10 unit building. Groups: Building, Copy, Media, SEO, HubSpot.
+  development, Unit details, Floor plan & rooms, Photos & copy).
+- `development.js`: 4 to 10 unit building. Groups: Building, Copy, Media, Brochure, SEO.
 - `room.js`, `seo.js`: reusable object types (`room`, `seo`).
-- `../lib/hubspot-id.js` (`hubspotIdField`), `../lib/photos.js` (`photoMember`), `../lib/sync-notes.js`.
+- `../lib/photos.js` (`photoMember`), `../lib/import-notes.js`.
 - `../deskStructure.js`: Listings (All, orderable Featured / Halcyon / Sold, Coming Soon,
   Standalone SFH / Condo) and Developments (building details + its units).
 - `../sanity.config.js`: `listing-development-unit` template, used by the Units pane to create a
