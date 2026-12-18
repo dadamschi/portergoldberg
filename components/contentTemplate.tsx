@@ -6,10 +6,13 @@ type HeroImage = {
   alt: string
   width: number
   height: number
+  priority?: boolean
+  unoptimized?: boolean
 }
 
 type ContentTemplateProps = {
   title?: string
+  heroClassName?: string
   heroData?: {
     heroHeadline?: string
     heroIntro?: string
@@ -19,13 +22,14 @@ type ContentTemplateProps = {
   children: React.ReactNode
 }
 
-export function ContentTemplate({ title, children, heroData }: ContentTemplateProps) {
+export function ContentTemplate({ title, heroClassName, children, heroData }: ContentTemplateProps) {
   return (
     <>
       <LocalBusinessJsonLd />
       <WebsiteJsonLd />
       <ContentHero
         title={title}
+        className={heroClassName}
         heroHeadline={heroData?.heroHeadline}
         heroIntro={heroData?.heroIntro}
         heroImage={heroData?.heroImage}

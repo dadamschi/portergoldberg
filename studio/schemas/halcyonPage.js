@@ -9,7 +9,7 @@ export const halcyonPage = defineType({
       name: "title",
       title: "Page Title",
       type: "string",
-      initialValue: "Halcyon Development",
+      initialValue: "Halcyon Development Group",
     }),
     defineField({
       name: "heroLogo",
@@ -29,7 +29,7 @@ export const halcyonPage = defineType({
       name: "aboutHeadline",
       title: "About Section Headline",
       type: "string",
-      initialValue: "Introducing Halcyon Development",
+      initialValue: "Introducing Halcyon Development Group",
     }),
     defineField({
       name: "aboutImage",
@@ -79,7 +79,7 @@ export const halcyonPage = defineType({
           name: "attribution",
           title: "Attribution",
           type: "string",
-          description: "e.g., '— Chris DeLeeuw'",
+          description: "e.g., 'Chris and Paul DeLeeuw, Founders' (the page adds the dash)",
         }),
       ],
     }),
@@ -100,7 +100,7 @@ export const halcyonPage = defineType({
       name: "partnerWebsite",
       title: "Partner Website URL",
       type: "url",
-      description: "Link to Halcyon Development website",
+      description: "Link to the Halcyon Development Group website (UTM tags are added by the site)",
     }),
   ],
   preview: {
