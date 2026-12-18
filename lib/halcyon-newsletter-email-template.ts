@@ -40,9 +40,8 @@ function typographic(input: string): string {
 const HEADER_HALCYON = `<table style="width: 100%; max-width: 600px; background-color: #000000; padding: 30px 20px; border-collapse: collapse; -webkit-font-smoothing: antialiased;">
 <tbody>
 <tr>
-<td style="margin: auto;"><img style="display: block; padding-left: 20px" src="https://46095216.fs1.hubspotusercontent-na1.net/hubfs/46095216/Halcyon%20Logo%20No%20Background.png" alt="Halcyon Development" height="50" /></td>
-<td style="vertical-align: middle;"><img style="display: block; margin-left: auto; margin-right: auto;" src="https://46095216.fs1.hubspotusercontent-na1.net/hubfs/46095216/Email%20Header%20halcyon-WHITE.png" alt="Halcyon Development Group" height="30" /></td>
-<td style="vertical-align: middle; text-align: center; width: 50%; padding-left: 20px;"><img style="display: block; margin: 0 auto;" src="https://46095216.fs1.hubspotusercontent-na1.net/hubfs/46095216/Logos%20%2B%20Images/2026/PGR26%20Email%20Header%20-%20PGR%20Jameson%20White%20on%20Black.png" alt="PorterGoldberg Residential | Jameson Sotheby's International Realty" width="172" height="98" /></td>
+<td style="vertical-align: middle; text-align: center; width: 50%;"><img style="display: block; margin: 0 auto;" src="https://46095216.fs1.hubspotusercontent-na1.net/hubfs/46095216/Logos%20%2B%20Images/2026/Halcyon%20Email%20Header%20-%20Halcyon%20Development%20Group.png" alt="Halcyon Development Group" width="115" height="98" /></td>
+<td style="vertical-align: middle; text-align: center; width: 50%;"><img style="display: block; margin: 0 auto;" src="https://46095216.fs1.hubspotusercontent-na1.net/hubfs/46095216/Logos%20%2B%20Images/2026/PGR26%20Email%20Header%20-%20PGR%20Jameson%20White%20on%20Black.png" alt="PorterGoldberg Residential | Jameson Sotheby's International Realty" width="172" height="98" /></td>
 </tr>
 </tbody>
 </table>`
