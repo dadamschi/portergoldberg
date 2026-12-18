@@ -215,6 +215,49 @@ Newsletters use date-based layout rendering:
    - Remove date check logic (lines 228-233)
    - Replace conditional rendering with: `<StackedLayout sections={newsletter.imageSections} />`
 
+## Importing a property brochure
+
+A development's page (`/inventory/<slug>`) and its unit pages can be filled from the developer's brochure PDF.
+The import copies the PDF's text into fixed Sanity fields (it never writes new copy), checks every copied
+string against the PDF, and writes **drafts only**. Publishing is a separate, confirmed step.
+
+**Internal tool: `/client/property-import`** (internal-tools password)
+
+1. **New property:** building address (suggests the web address, which can't change after the first import),
+   Halcyon checkbox, status for newly imported units, copy corrections (e.g. "Halcyon Development" →
+   "Halcyon Development Group", skipped when followed by "Group"). Upload the brochure PDF (required) and the
+   renderings PDF (optional), up to 50 MB each.
+2. The browser uploads the PDFs straight to the private Vercel Blob store, then the server runs the import
+   (`/api/property-import/import`, up to 5 minutes) and streams progress. Problems come back as a list and
+   nothing is saved. The uploaded PDFs are deleted after a successful import (leftovers expire after a day).
+3. **Review:** the list of unpublished changes, "Preview development" and per-unit preview links (draft mode).
+4. **Units:** price, status and MLS number per unit, saved as drafts. A re-import never overwrites them.
+5. **Approve & Publish** publishes the development and all its units in one Sanity Actions transaction and
+   revalidates `/inventory` and the property's pages. **Discard changes** deletes every draft.
+6. **Re-import** a new revision from the same page; the same PDFs change nothing.
+
+**CLI** (same code path, `lib/brochure/import.ts`), for re-imports of a property set up in the tool:
+
+```bash
+npx tsx tools/import-brochure.ts \
+  --brochure "1658 N Burling Brochure.pdf" \
+  --renderings "1658 N Burling Renderings.pdf" \
+  --slug 1658-n-burling            # [--dataset staging|production] [--dry-run] [--fresh]
+```
+
+- **PDF reading** is plain JavaScript (unpdf/pdf.js for text, pdf-lib for the original JPEG bytes), so it runs on
+  Vercel Functions. No poppler.
+- **Settings** live in Sanity as private docs `propertyImport.<slug>` (dotted id), together with the last AI
+  answer, so importing the same PDFs again makes no model call ("Ask the AI to read the PDFs again" / `--fresh`
+  asks again).
+- **Needs:** `SANITY_API_WRITE_TOKEN`; AI Gateway access (Vercel OIDC on deployments; locally a fresh
+  `VERCEL_OIDC_TOKEN` from `vercel env pull`); for the tool, `PORTERGOLDBERG_BLOB_READ_WRITE_TOKEN` (the private
+  Blob store, connected for Preview and Production; without it the form says uploads are not set up).
+- **Dataset:** the tool writes to the site's own dataset (`NEXT_PUBLIC_SANITY_DATASET`); the CLI defaults to
+  staging. Production writes stay off until `PROPERTY_IMPORT_ALLOW_PRODUCTION=true` is set.
+- **Not in a brochure, left empty:** price, square footage, MLS number, HOA and taxes. The page shows the
+  brochure's own pricing note instead.
+
 ## API Routes
 
 | Route | Method | Purpose |
@@ -224,6 +267,8 @@ Newsletters use date-based layout rendering:
 | `/api/subscribe` | POST | Newsletter subscription (HubSpot) |
 | `/api/unsubscribe` | POST | Newsletter unsubscribe (HubSpot) |
 | `/api/vendor-list` | POST | Vendor list signup request |
+| `/api/property-import/upload` | POST | Property import tool: client-upload tokens for brochure PDFs (session required) |
+| `/api/property-import/import` | POST | Property import tool: runs the import and streams progress (session required) |
 
 The revalidate endpoint requires `x-revalidate-secret` header matching `SANITY_REVALIDATE_SECRET`.
 

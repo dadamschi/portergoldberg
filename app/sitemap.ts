@@ -1,17 +1,25 @@
 import type { MetadataRoute } from 'next'
 import { client } from '@/lib/client'
+import { SITEMAP_QUERY } from '@/lib/queries'
+import { SITE_URL } from '@/lib/constants'
+import { propertyPath, unitPath } from '@/lib/inventory'
 
 // Revalidate sitemap once a day
 export const revalidate = 86400
 
-type NewsletterSitemapData = {
-  slug: string
-  publishedAt: string
-  _updatedAt: string
+type SitemapData = {
+  listings: string | null
+  events: string | null
+  latestNewsletter: string | null
+  newsletters: { slug: string; publishedAt: string; _updatedAt: string }[]
+  /** Developments and standalone listings: /inventory/<slug> */
+  properties: { slug: string; _updatedAt: string }[]
+  /** Units: /inventory/<developmentSlug>/<slug> */
+  units: { developmentSlug: string; slug: string; _updatedAt: string }[]
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = 'https://www.portergoldberg.com'
+  const baseUrl = SITE_URL
 
   // Static pages
   const staticPages = [
@@ -30,7 +38,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { route: '/vendors', priority: 0.6, changeFrequency: 'monthly' as const },
     { route: '/privacy', priority: 0.3, changeFrequency: 'yearly' as const },
     { route: '/terms', priority: 0.3, changeFrequency: 'yearly' as const },
-  
+
     { route: '/school-guidance', priority: 0.6, changeFrequency: 'monthly' as const },
     { route: '/selling/our-process', priority: 0.8, changeFrequency: 'weekly' as const },
     { route: '/selling/property-prep', priority: 0.8, changeFrequency: 'weekly' as const },
@@ -44,51 +52,47 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority,
   }))
 
-  // Fetch dynamic content from Sanity
-  try {
-    const dynamicData = await client.fetch<{
-      listings?: string
-      events?: string
-      latestNewsletter?: string
-      newsletters: NewsletterSitemapData[]
-    }>(`{
-      "listings": *[_type == "listing"] | order(_updatedAt desc)[0]._updatedAt,
-      "events": *[_type == "event"] | order(_updatedAt desc)[0]._updatedAt,
-      "latestNewsletter": *[_type == "newsletter"] | order(_updatedAt desc)[0]._updatedAt,
-      "newsletters": *[_type == "newsletter"] | order(publishedAt desc) {
-        "slug": slug.current,
-        publishedAt,
-        _updatedAt
-      }
-    }`)
+  // No catch: if Sanity fails, ISR keeps serving the last good sitemap instead of a partial one.
+  const dynamicData = await client.fetch<SitemapData>(SITEMAP_QUERY)
 
-    // Update lastModified for dynamic pages
-    if (dynamicData.listings) {
-      const inventoryEntry = staticEntries.find(e => e.url.endsWith('/inventory'))
-      if (inventoryEntry) inventoryEntry.lastModified = new Date(dynamicData.listings)
-    }
-
-    if (dynamicData.events) {
-      const eventsEntry = staticEntries.find(e => e.url.endsWith('/events'))
-      if (eventsEntry) eventsEntry.lastModified = new Date(dynamicData.events)
-    }
-
-    if (dynamicData.latestNewsletter) {
-      const newslettersEntry = staticEntries.find(e => e.url.endsWith('/newsletters'))
-      if (newslettersEntry) newslettersEntry.lastModified = new Date(dynamicData.latestNewsletter)
-    }
-
-    // Add individual newsletter pages to sitemap
-    const newsletterEntries: MetadataRoute.Sitemap = dynamicData.newsletters.map((newsletter) => ({
-      url: `${baseUrl}/newsletters/${newsletter.slug}`,
-      lastModified: new Date(newsletter._updatedAt),
-      changeFrequency: 'monthly' as const,
-      priority: 0.6,
-    }))
-
-    return [...staticEntries, ...newsletterEntries]
-  } catch (error) {
-    console.error('Failed to fetch Sanity data for sitemap:', error)
-    return staticEntries
+  // Update lastModified for dynamic pages
+  if (dynamicData.listings) {
+    const inventoryEntry = staticEntries.find(e => e.url.endsWith('/inventory'))
+    if (inventoryEntry) inventoryEntry.lastModified = new Date(dynamicData.listings)
   }
+
+  if (dynamicData.events) {
+    const eventsEntry = staticEntries.find(e => e.url.endsWith('/events'))
+    if (eventsEntry) eventsEntry.lastModified = new Date(dynamicData.events)
+  }
+
+  if (dynamicData.latestNewsletter) {
+    const newslettersEntry = staticEntries.find(e => e.url.endsWith('/newsletters'))
+    if (newslettersEntry) newslettersEntry.lastModified = new Date(dynamicData.latestNewsletter)
+  }
+
+  // Add individual newsletter pages to sitemap
+  const newsletterEntries: MetadataRoute.Sitemap = dynamicData.newsletters.map((newsletter) => ({
+    url: `${baseUrl}/newsletters/${newsletter.slug}`,
+    lastModified: new Date(newsletter._updatedAt),
+    changeFrequency: 'monthly' as const,
+    priority: 0.6,
+  }))
+
+  // Property pages: developments, standalone listings, and units under their development
+  const propertyEntries: MetadataRoute.Sitemap = dynamicData.properties.map((property) => ({
+    url: `${baseUrl}${propertyPath(property.slug)}`,
+    lastModified: new Date(property._updatedAt),
+    changeFrequency: 'weekly' as const,
+    priority: 0.85,
+  }))
+
+  const unitEntries: MetadataRoute.Sitemap = dynamicData.units.map((unit) => ({
+    url: `${baseUrl}${unitPath(unit.developmentSlug, unit.slug)}`,
+    lastModified: new Date(unit._updatedAt),
+    changeFrequency: 'weekly' as const,
+    priority: 0.8,
+  }))
+
+  return [...staticEntries, ...propertyEntries, ...unitEntries, ...newsletterEntries]
 }
