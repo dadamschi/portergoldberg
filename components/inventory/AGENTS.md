@@ -11,6 +11,7 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
 - Upstream: `development` and `listing` docs written by the brochure import (`lib/brochure/`, the
   Property Import tool at `/client/property-import`). This folder only reads. The import tool links
   its drafts to `/client/preview/<sanityId>`.
+  How a brochure is parsed, end to end: `lib/brochure/README.md`.
 - Downstream: sitemap (`app/sitemap.ts`), `public/llms.txt`, breadcrumb JSON-LD.
 
 ## Non-Negotiable Invariants
