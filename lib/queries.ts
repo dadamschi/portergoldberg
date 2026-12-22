@@ -271,25 +271,6 @@ export const UNIT_PAGE_QUERY = defineQuery(/* groq */ `
   }
 `)
 
-export const INVENTORY_PAGE_PARAMS_QUERY = defineQuery(/* groq */ `
-  *[
-    (_type == "development" || (_type == "listing" && !defined(parentDevelopment) && listingType in ["sfh", "condo"]))
-    && defined(slug.current)
-  ].slug.current
-`)
-
-export const UNIT_PAGE_PARAMS_QUERY = defineQuery(/* groq */ `
-  *[
-    _type == "listing"
-    && defined(parentDevelopment)
-    && defined(slug.current)
-    && defined(parentDevelopment->slug.current)
-  ] {
-    "slug": parentDevelopment->slug.current,
-    "unit": slug.current
-  }
-`)
-
 /** Most items in the Halcyon Craftsmanship carousel (user decision 2026-12-13). */
 export const HALCYON_CRAFT_MAX_ITEMS = 15
 
