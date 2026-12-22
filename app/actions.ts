@@ -51,7 +51,6 @@ export async function submitConnectForm(data: ConnectFormData): Promise<ConnectR
           email,
           firstName,
           lastName,
-          asMarketingContact: subscribeNewsletter
         })
   
   const propertiesArray = [
@@ -121,7 +120,7 @@ export async function submitBrochureDownload(data: BrochureDownloadData): Promis
     throw new Error('Brochure download: the property address is missing.')
   }
 
-  const { contact } = await addContact({ email, asMarketingContact: subscribeNewsletter })
+  const { contact } = await addContact({ email })
 
   const properties = [{ property: 'interested_property_list', value: propertyAddress.trim() }]
   if (subscribeNewsletter) {
