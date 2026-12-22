@@ -13,14 +13,15 @@ type ImageProps = {
 
 type ContentHeroProps = {
   title?: string
+  className?: string
   heroHeadline?: string
   heroIntro?: string
   heroImage?: ImageProps
 }
 
-export function ContentHero({ title, heroHeadline, heroIntro, heroImage }: ContentHeroProps) {
+export function ContentHero({ title, className, heroHeadline, heroIntro, heroImage }: ContentHeroProps) {
   return (
-    <section className="pg-page-hero">
+    <section className={className ? `pg-page-hero ${className}` : 'pg-page-hero'}>
       {heroImage ? (
           <Image
             src={heroImage.src}
