@@ -1086,6 +1086,24 @@ body {
   color: #1a1a1a;
 }
 
+/* Brochure mode (Download Brochure on property pages) */
+.pg-connect-intro {
+  font-size: 15px;
+  line-height: 1.5;
+  color: #555;
+  margin: 0 0 12px;
+}
+
+.pg-connect-success p + p {
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.pg-connect-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .pg-connect-office {
   font-size: 12px;
   line-height: 1.7;

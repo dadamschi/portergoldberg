@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { HUBSPOT_CLIENT_ID } from './constants'
 const HUBSPOT_API_BASE = 'https://api.hubapi.com'
 const NEWSLETTER_SUBSCRIPTION_ID = '341969674'
@@ -486,7 +487,6 @@ export type AddContactOptions = {
   email: string
   firstName?: string
   lastName?: string
-  asMarketingContact?: boolean
 }
 
 export type AddContactResult = {
@@ -498,8 +498,7 @@ export type AddContactResult = {
 export async function createContact(
   email: string,
   firstName: string,
-  lastName: string,
-  asMarketingContact = false
+  lastName: string
 ): Promise<{ success: boolean; conflict?: boolean; error?: string }> {
   const properties: Record<string, string> = {
     email,
@@ -507,12 +506,8 @@ export async function createContact(
     lastname: lastName,
     hs_lead_status: 'NEW',
   }
-
-  // Mark as Marketing Contact if requested (for newsletter subscribers)
-  if (asMarketingContact) {
-    properties.hs_marketable_status = 'true'
-    properties.hs_marketable_reason = 'Newsletter subscription via website'
-  }
+  // Marketing contact status (hs_marketable_status) is read-only in the API: HubSpot sets it, so it
+  // is not written here. Newsletter consent goes through subscribeToNewsletter().
 
   const response = await fetch(`${HUBSPOT_API_BASE}/crm/v3/objects/contacts`, {
     method: 'POST',
@@ -538,24 +533,16 @@ export async function createContact(
   async function getOrCreateContact(
     email: string,
     firstName: string,
-    lastName: string,
-    asMarketingContact = false
+    lastName: string
   ): Promise<{ contact: HubSpotContact; created: boolean }> {
     // Try to find existing
     const existing = await searchContactByEmail(email)
     if (existing) {
-      // If contact exists and we need them as Marketing Contact, update their status
-      if (asMarketingContact) {
-        await updateContactProperties(existing.id, [
-          { property: 'hs_marketable_status', value: 'true' },
-          { property: 'hs_marketable_reason', value: 'Newsletter subscription via website' }
-        ])
-      }
       return { contact: existing, created: false }
     }
 
     // Create new
-    const result = await createContact(email, firstName, lastName, asMarketingContact)
+    const result = await createContact(email, firstName, lastName)
     if (!result.success) {
       throw new Error(result.error || 'Failed to create contact')
     }
@@ -572,54 +559,59 @@ export async function createContact(
 /**
  * Add or update a contact in HubSpot with specified tiers.
  * If contact exists, adds the tiers to their existing tiers.
- * If asMarketingContact is true, marks the contact as a Marketing Contact in HubSpot.
  */
 export async function addContact(options: AddContactOptions): Promise<AddContactResult> {
-  const { email, firstName = '', lastName = '', asMarketingContact = false } = options
-  const { contact } = await getOrCreateContact(email, firstName, lastName, asMarketingContact)
+  const { email, firstName = '', lastName = '' } = options
+  const { contact } = await getOrCreateContact(email, firstName, lastName)
 
   return { success: true, contact }
 }
 
+const subscriptionStatusSchema = z.object({
+  results: z.array(z.object({ subscriptionId: z.union([z.string(), z.number()]), status: z.string() })),
+})
+
 /**
- * Subscribe an email from the newsletter.
+ * - `subscribed`: subscribed now.
+ * - `already-subscribed`: nothing to do.
+ * - `opted-out`: they unsubscribed from the newsletter before. Left alone: HubSpot only lets them
+ *   resubscribe through its own preferences page.
  */
-export async function subscribeToNewsletter(email: string): Promise<{ success: boolean; error?: string; message?: string }> {
-  const contact = await searchContactByEmail(email)
+export type NewsletterSubscribeResult = 'subscribed' | 'already-subscribed' | 'opted-out'
 
-  if (!contact) {
-    return { success: false, error: 'Contact not found' }
-  }
-
-  // do not touch unsubscribed contacts
+/**
+ * Subscribes an email to the newsletter subscription type ("Your Weekly Walk Through Newsletter").
+ * Throws when HubSpot refuses, so callers never report a signup that didn't happen.
+ */
+export async function subscribeToNewsletter(email: string, source: string): Promise<NewsletterSubscribeResult> {
   const statusRes = await fetch(
     `${HUBSPOT_API_BASE}/communication-preferences/v4/statuses/${encodeURIComponent(email)}?channel=EMAIL`,
     { headers: getHeaders() }
   )
-
-  const statusData = await statusRes.json()
-  if (statusData.status === 'UNSUBSCRIBED') {
-    return { success: false, error: 'Contact has unsubscribed' }
+  const statusBody: unknown = await statusRes.json()
+  if (!statusRes.ok) {
+    throw new Error(`HubSpot newsletter status for a contact failed (HTTP ${statusRes.status}): ${JSON.stringify(statusBody)}`)
   }
+  // An address with no subscriptions yet comes back with empty results (and an OBJECT_NOT_FOUND error entry).
+  const { results } = subscriptionStatusSchema.parse(statusBody)
+  const current = results.find((entry) => String(entry.subscriptionId) === NEWSLETTER_SUBSCRIPTION_ID)
+  if (current?.status === 'SUBSCRIBED') return 'already-subscribed'
+  if (current?.status === 'UNSUBSCRIBED') return 'opted-out'
 
-  if(statusData.results.find((sub: { subscriptionId: string; status: string }) => sub.subscriptionId == NEWSLETTER_SUBSCRIPTION_ID)?.status === 'SUBSCRIBED') {
-    return { success: true, message: 'Contact is already subscribed' }
+  const response = await fetch(`${HUBSPOT_API_BASE}/communication-preferences/v3/subscribe`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({
+      emailAddress: email,
+      subscriptionId: NEWSLETTER_SUBSCRIPTION_ID,
+      legalBasis: 'LEGITIMATE_INTEREST_CLIENT',
+      legalBasisExplanation: `User opted in to the newsletter via ${source}`,
+    }),
+  })
+  if (!response.ok) {
+    throw new Error(`HubSpot newsletter subscribe failed (HTTP ${response.status}): ${await response.text()}`)
   }
-
-  const response = await fetch(
-      `${HUBSPOT_API_BASE}/communication-preferences/v3/subscribe`,
-      {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify({
-          emailAddress: email,
-          subscriptionId: NEWSLETTER_SUBSCRIPTION_ID,
-          legalBasis: 'LEGITIMATE_INTEREST_CLIENT', 
-          legalBasisExplanation: 'User opted in to newsletter via contact form',
-        }),
-      })
-
-  return { success: response.ok }
+  return 'subscribed'
 }
 
 /**

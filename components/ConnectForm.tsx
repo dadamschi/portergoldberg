@@ -2,8 +2,10 @@
 
 import { useState, useEffect } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { submitConnectForm } from '@/app/actions'
+import { submitBrochureDownload, submitConnectForm } from '@/app/actions'
 import { useCaptcha } from '@/lib/useCaptcha'
+import { OPEN_BROCHURE_DOWNLOAD_EVENT, type BrochureDownloadRequest } from '@/lib/utils/contact'
+import { rememberVisitor, startBrochureDownload } from '@/lib/utils/brochure-download'
 import type { Agent } from '@/types'
 
 type ConnectFormProps = {
@@ -33,6 +35,8 @@ function ConnectFormPanel({ agents }: ConnectFormProps) {
   const [propertyAddress, setPropertyAddress] = useState('')
   const [subscribeNewsletter, setSubscribeNewsletter] = useState(true)
   const [addToVendorList, setAddToVendorList] = useState(false)
+  // Set when a property page's Download Brochure opened the panel: ask for an email, then download.
+  const [brochure, setBrochure] = useState<BrochureDownloadRequest | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [feedback, setFeedback] = useState('')
   const captcha = useCaptcha()
@@ -92,6 +96,7 @@ function ConnectFormPanel({ agents }: ConnectFormProps) {
   useEffect(() => {
     function handleOpen(e: Event) {
       const customEvent = e as OpenConnectFormEvent
+      setBrochure(null)
       setMessage(customEvent.detail?.message || '')
       setPropertyAddress(customEvent.detail?.address || '')
       setOpen(true)
@@ -99,6 +104,54 @@ function ConnectFormPanel({ agents }: ConnectFormProps) {
     window.addEventListener('open-connect-form', handleOpen)
     return () => window.removeEventListener('open-connect-form', handleOpen)
   }, [])
+
+  // Brochure mode, from Download Brochure on a property page
+  useEffect(() => {
+    function handleOpenBrochure(e: Event) {
+      const { detail } = e as CustomEvent<BrochureDownloadRequest>
+      setBrochure(detail)
+      setStatus('idle')
+      setFeedback('')
+      setSubscribeNewsletter(true)
+      setOpen(true)
+    }
+    window.addEventListener(OPEN_BROCHURE_DOWNLOAD_EVENT, handleOpenBrochure)
+    return () => window.removeEventListener(OPEN_BROCHURE_DOWNLOAD_EVENT, handleOpenBrochure)
+  }, [])
+
+  async function handleBrochureSubmit(e: { preventDefault: () => void }) {
+    e.preventDefault()
+    if (!brochure) throw new Error('Brochure form submitted without a brochure')
+
+    if (!captcha.isValid) {
+      setStatus('error')
+      setFeedback('Please answer the math question correctly.')
+      return
+    }
+
+    setStatus('loading')
+    try {
+      const result = await submitBrochureDownload({
+        email,
+        propertyAddress: brochure.address,
+        subscribeNewsletter,
+      })
+      if (result.success) {
+        rememberVisitor(email, brochure.address)
+        startBrochureDownload(brochure.href)
+        setStatus('success')
+        setFeedback(result.message)
+        setEmail('')
+        captcha.reset()
+      } else {
+        setStatus('error')
+        setFeedback(result.message)
+      }
+    } catch {
+      setStatus('error')
+      setFeedback('Something went wrong. Please try again.')
+    }
+  }
 
   async function handleSubmit(e: { preventDefault: () => void }) {
     e.preventDefault()
@@ -149,6 +202,7 @@ function ConnectFormPanel({ agents }: ConnectFormProps) {
       setFeedback('')
       setMessage('')
       setPropertyAddress('')
+      setBrochure(null)
       setSubscribeNewsletter(true)
       setAddToVendorList(false)
       captcha.reset()
@@ -160,7 +214,10 @@ function ConnectFormPanel({ agents }: ConnectFormProps) {
       {/* Floating trigger button */}
       <button
         className="pg-connect-trigger"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setBrochure(null)
+          setOpen(true)
+        }}
         aria-label="Open contact form"
       >
         Let&apos;s Connect
@@ -178,7 +235,7 @@ function ConnectFormPanel({ agents }: ConnectFormProps) {
         className={`pg-connect-panel${open ? ' pg-connect-panel--open' : ''}`}
         role="dialog"
         aria-modal={open}
-        aria-label="Contact form"
+        aria-label={brochure ? 'Brochure download form' : 'Contact form'}
       >
         <button className="pg-connect-close" onClick={handleClose} aria-label="Close">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -187,7 +244,12 @@ function ConnectFormPanel({ agents }: ConnectFormProps) {
         </button>
 
         <div className="pg-connect-header">
-          <h2 className="pg-connect-title">Let&apos;s Connect</h2>
+          <h2 className="pg-connect-title">{brochure ? 'Download the Brochure' : "Let's Connect"}</h2>
+          {brochure && (
+            <p className="pg-connect-intro">
+              Enter your email address and the {brochure.title} brochure will download.
+            </p>
+          )}
         </div>
 
         <div className="pg-connect-agents">
@@ -207,10 +269,80 @@ function ConnectFormPanel({ agents }: ConnectFormProps) {
         {status === 'success' ? (
           <div className="pg-connect-success">
             <p>{feedback}</p>
+            {brochure && (
+              <p>
+                If it didn&apos;t start,{' '}
+                <a href={brochure.href} download className="pg-connect-link">
+                  download the brochure here
+                </a>
+                .
+              </p>
+            )}
             <button className="pg-connect-submit" onClick={handleClose}>
               Close
             </button>
           </div>
+        ) : brochure ? (
+          <form className="pg-connect-form" onSubmit={handleBrochureSubmit}>
+            <div className="pg-connect-field">
+              <label htmlFor="brochure-email" className="pg-connect-label">Email Address</label>
+              <input
+                id="brochure-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="pg-connect-input"
+                disabled={status === 'loading'}
+              />
+            </div>
+
+            <div className="pg-connect-checkboxes">
+              <div className="pg-connect-checkbox">
+                <input
+                  id="brochure-newsletter"
+                  type="checkbox"
+                  checked={subscribeNewsletter}
+                  onChange={(e) => setSubscribeNewsletter(e.target.checked)}
+                  disabled={status === 'loading'}
+                />
+                <label htmlFor="brochure-newsletter">
+                  Subscribe to our newsletter
+                </label>
+              </div>
+            </div>
+
+            <div className="pg-connect-field">
+              <label htmlFor="brochure-captcha" className="pg-connect-label">
+                {captcha.question}
+              </label>
+              <input
+                id="brochure-captcha"
+                type="text"
+                inputMode="numeric"
+                required
+                value={captcha.answer}
+                onChange={(e) => captcha.setAnswer(e.target.value)}
+                className="pg-connect-input"
+                disabled={status === 'loading'}
+                placeholder="Your answer"
+                autoComplete="off"
+              />
+            </div>
+
+            {status === 'error' && (
+              <p className="pg-connect-error">{feedback}</p>
+            )}
+
+            <button
+              type="submit"
+              className="pg-connect-submit"
+              disabled={status === 'loading'}
+            >
+              {status === 'loading' ? 'Starting download...' : 'Download Brochure'}
+            </button>
+          </form>
         ) : (
           <form className="pg-connect-form" onSubmit={handleSubmit}>
             <div className="pg-connect-field">

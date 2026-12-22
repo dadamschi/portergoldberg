@@ -51,7 +51,6 @@ export async function submitConnectForm(data: ConnectFormData): Promise<ConnectR
           email,
           firstName,
           lastName,
-          asMarketingContact: subscribeNewsletter
         })
   
   const propertiesArray = [
@@ -59,8 +58,9 @@ export async function submitConnectForm(data: ConnectFormData): Promise<ConnectR
   ]
 
   if (subscribeNewsletter) {
-    propertiesArray.push({ property: 'tier', value: 'Newsletter' })
-    subscribeToNewsletter(email)
+    // Someone who unsubscribed before stays unsubscribed (HubSpot's rule), so no Newsletter tier either.
+    const newsletter = await subscribeToNewsletter(email, 'the website contact form')
+    if (newsletter !== 'opted-out') propertiesArray.push({ property: 'tier', value: 'Newsletter' })
   }
 
   if (propertyAddress) {
@@ -97,4 +97,44 @@ export async function submitConnectForm(data: ConnectFormData): Promise<ConnectR
   }
   
   return { success: true, message: "Thanks for reaching out! We'll be in touch soon." }
+}
+
+type BrochureDownloadData = {
+  email: string
+  /** The property, saved to the contact's interested properties. */
+  propertyAddress: string
+  subscribeNewsletter: boolean
+}
+
+/**
+ * The brochure email form on property pages. Creates or updates the HubSpot contact and adds the
+ * property to its interested properties; with the newsletter box checked, also subscribes them.
+ * No notification email. The browser starts the download after this succeeds.
+ */
+export async function submitBrochureDownload(data: BrochureDownloadData): Promise<ConnectResult> {
+  const { email, propertyAddress, subscribeNewsletter } = data
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { success: false, message: 'Please enter a valid email address.' }
+  }
+  if (!propertyAddress || !propertyAddress.trim()) {
+    throw new Error('Brochure download: the property address is missing.')
+  }
+
+  const { contact } = await addContact({ email })
+
+  const properties = [{ property: 'interested_property_list', value: propertyAddress.trim() }]
+  if (subscribeNewsletter) {
+    // Someone who unsubscribed before stays unsubscribed (HubSpot's rule), so no Newsletter tier either.
+    const newsletter = await subscribeToNewsletter(email, 'the brochure download form')
+    if (newsletter !== 'opted-out') properties.push({ property: 'tier', value: 'Newsletter' })
+  }
+
+  const saved = await updateContactProperties(contact.id, properties)
+  if (!saved) {
+    console.error('[Brochure] Failed to update HubSpot contact', contact.id)
+    return { success: false, message: 'Something went wrong. Please try again.' }
+  }
+
+  return { success: true, message: 'Your download has started.' }
 }

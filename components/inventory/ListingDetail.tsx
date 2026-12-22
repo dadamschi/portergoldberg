@@ -100,11 +100,12 @@ export function ListingDetail(props: ListingDetailProps) {
         }))
       : []
 
+  const inquiryAddress = building ? `${building.address ?? building.name} Unit ${listing.unitNumber}` : listing.address
   const brochure = brochureLink(building?.brochureFile, listing.brochureUrl || building?.brochureUrl, {
     title: buildingTitle ?? title,
+    address: inquiryAddress,
     campaign: 'listing-brochure',
   })
-  const inquiryAddress = building ? `${building.address ?? building.name} Unit ${listing.unitNumber}` : listing.address
   const inquiryName = building ? `${title} at ${buildingTitle}` : listing.address
   const inquiryMessage = `I'm interested in ${inquiryName}.`
 
