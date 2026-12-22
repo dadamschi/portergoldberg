@@ -1,10 +1,9 @@
 import { cache } from 'react'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { client } from '@/lib/client'
 import { getRequestClient, isDraftModeEnabled } from '@/lib/sanity/fetch-client'
 import { getPropertyExtras } from '@/lib/sanity/property-extras'
-import { INVENTORY_PAGE_PARAMS_QUERY, INVENTORY_PAGE_QUERY } from '@/lib/queries'
+import { INVENTORY_PAGE_QUERY } from '@/lib/queries'
 import { developmentNaming, propertyMetadata, propertyPath, toParagraphs } from '@/lib/inventory'
 import { DevelopmentDetail } from '@/components/inventory/DevelopmentDetail'
 import { ListingDetail } from '@/components/inventory/ListingDetail'
@@ -12,14 +11,11 @@ import type { InventoryPageData } from '@/types'
 
 // A development or a standalone SFH/condo: one slug namespace. Contract: components/inventory/AGENTS.md
 export const revalidate = 86400
+// No generateStaticParams: a pre-built route can't render app/not-found.tsx, which reads request
+// headers, so unknown slugs returned 500 instead of 404. Pages render on demand instead.
 
 type Props = {
   params: Promise<{ slug: string }>
-}
-
-export async function generateStaticParams(): Promise<{ slug: string }[]> {
-  const slugs = await client.fetch<string[]>(INVENTORY_PAGE_PARAMS_QUERY)
-  return slugs.map((slug) => ({ slug }))
 }
 
 const getProperty = cache(async (slug: string): Promise<InventoryPageData | null> => {
