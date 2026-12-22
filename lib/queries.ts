@@ -600,7 +600,7 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
 }`)
 
 export const HALCYON_PAGE_QUERY = defineQuery(/* groq */ `
-  *[_type == "halcyonPage"][0] {
+  *[_id == "halcyonPage"][0] {
     title,
     "heroLogo": heroLogo { ${imageFragment} },
     heroHeadline,

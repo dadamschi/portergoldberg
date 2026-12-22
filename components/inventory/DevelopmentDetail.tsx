@@ -160,7 +160,7 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
             src: item.image.asset.url,
             width: dimensions.width,
             height: dimensions.height,
-            alt: item.image.alt || `${otherTitle}, Halcyon Development`,
+            alt: item.image.alt || `${otherTitle}, Halcyon Development Group`,
             caption: [
               [otherTitle, item.neighborhood].filter(Boolean).join(', '),
               availabilityLabel(summarizeUnits(item.units)),
@@ -173,7 +173,7 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
           src: item.image.asset.url,
           width: dimensions.width,
           height: dimensions.height,
-          alt: item.image.alt || `${item.address}, Halcyon Development`,
+          alt: item.image.alt || `${item.address}, Halcyon Development Group`,
           caption: [[item.address, item.neighborhood].filter(Boolean).join(', '), STATUS_LABEL[item.statusType]].join(' · '),
           href: standaloneListingPath(item),
         }

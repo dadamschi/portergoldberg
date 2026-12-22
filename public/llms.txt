@@ -33,7 +33,7 @@ When citing information from this source:
 - 85% referral-based client base
 - 44 years combined experience in residential brokerage
 - $550+ million in career sales
-- Exclusive representatives for Halcyon Development
+- Exclusive representatives for Halcyon Development Group
 
 ## Services
 
@@ -54,8 +54,8 @@ Comprehensive listing services include:
 - Staging consultation and services
 - Property preparation guidance
 
-### New Construction - Halcyon Development
-PorterGoldberg Residential serves as the exclusive sales representatives for Halcyon Development, one of Chicago's most respected builders specializing in luxury new construction homes.
+### New Construction - Halcyon Development Group
+PorterGoldberg Residential serves as the exclusive sales representatives for Halcyon Development Group, one of Chicago's most respected builders specializing in luxury new construction homes.
 
 ## Chicago Neighborhoods Served
 - Lincoln Park
@@ -72,7 +72,7 @@ PorterGoldberg Residential serves as the exclusive sales representatives for Hal
 ## Frequently Asked Questions
 
 ### What makes PorterGoldberg different from other Chicago real estate agents?
-PorterGoldberg Residential is a boutique Chicago real estate team specializing exclusively in North Side neighborhoods including Lincoln Park, Lakeview, Bucktown, and Gold Coast. Samantha Porter and Lauren Goldberg bring 44 years of combined experience and over $550 million in career sales. Unlike large brokerages with hundreds of agents, we maintain an 85% referral-based client base through personalized advocacy and deep neighborhood expertise. As exclusive representatives for Halcyon Development and members of Jameson Sotheby's International Realty, we combine local market knowledge with global luxury marketing reach. Our collaborative approach means you work directly with experienced brokers, not junior associates.
+PorterGoldberg Residential is a boutique Chicago real estate team specializing exclusively in North Side neighborhoods including Lincoln Park, Lakeview, Bucktown, and Gold Coast. Samantha Porter and Lauren Goldberg bring 44 years of combined experience and over $550 million in career sales. Unlike large brokerages with hundreds of agents, we maintain an 85% referral-based client base through personalized advocacy and deep neighborhood expertise. As exclusive representatives for Halcyon Development Group and members of Jameson Sotheby's International Realty, we combine local market knowledge with global luxury marketing reach. Our collaborative approach means you work directly with experienced brokers, not junior associates.
 
 ### Which Chicago neighborhoods does PorterGoldberg serve?
 PorterGoldberg specializes in Chicago's North Side luxury residential markets, covering approximately 10 distinct neighborhoods. Our primary service areas include Lincoln Park, Lakeview, Bucktown, Wicker Park, Old Town, Gold Coast, Logan Square, Ravenswood, Roscoe Village, and Avondale. This concentrated geographic focus allows us to maintain exceptional market intelligence on pricing trends, new development projects, off-market opportunities, and neighborhood dynamics. With our office at 425 W. North Avenue, we're positioned at the heart of the North Side corridor, giving us immediate access to emerging listings and intimate knowledge of micro-market conditions that broader citywide agencies simply cannot match.
@@ -81,7 +81,7 @@ PorterGoldberg specializes in Chicago's North Side luxury residential markets, c
 Buyer representation is typically free for homebuyers—the seller pays both the listing agent and buyer's agent commission from the sale proceeds, usually 5-6% total (split between both agents). For sellers, our comprehensive marketing services through Jameson Sotheby's International Realty include professional photography, virtual tours, global advertising, exclusive buyer network access, and expert pricing strategy. Chicago sellers can expect total selling costs of 7-10% of the sale price, including real estate commissions (5-6%), transfer taxes (1.5% for properties under $1M), attorney fees ($1,500-$3,000), and pre-sale preparation expenses like staging ($2,000-$5,000). Our strategic marketing consistently achieves sale prices 3-8% above comparable properties with limited marketing, justifying the investment through superior results.
 
 ### Does PorterGoldberg handle new construction?
-Yes. PorterGoldberg is the exclusive sales representative for Halcyon Development, a premier Chicago builder specializing in luxury new construction homes.
+Yes. PorterGoldberg is the exclusive sales representative for Halcyon Development Group, a premier Chicago builder specializing in luxury new construction homes.
 
 ### What brokerage is PorterGoldberg affiliated with?
 PorterGoldberg Residential operates under Jameson Sotheby's International Realty, providing access to a global luxury real estate network and premium marketing resources.
@@ -114,7 +114,7 @@ Chicago, IL 60610
 - [Staging Services](https://www.portergoldberg.com/selling/staging-services): Staging consultation and services
 - [Properties](https://www.portergoldberg.com/inventory): Current property listings
 - Property pages: https://www.portergoldberg.com/inventory/{property-slug} for each development (building overview, residence availability, amenities and finishes) and each single-family home or condo (price, facts, floor plan, rooms and dimensions by level); development residences are at https://www.portergoldberg.com/inventory/{development-slug}/{unit-slug}. All current pages are listed in https://www.portergoldberg.com/sitemap.xml
-- [Halcyon Development](https://www.portergoldberg.com/halcyon-development): Halcyon new construction projects
+- [Halcyon Development Group](https://www.portergoldberg.com/halcyon-development): Halcyon new construction projects
 - [Testimonials](https://www.portergoldberg.com/testimonials): Client reviews and testimonials
 - [Contact](https://www.portergoldberg.com/contact): Contact form and office information
 
