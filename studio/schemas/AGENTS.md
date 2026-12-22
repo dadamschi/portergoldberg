@@ -9,6 +9,7 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
 - Upstream: the brochure import (`lib/brochure/`, run from the Property Import tool at
   `/client/property-import` or `tools/import-brochure.ts`). It writes documents in these shapes.
   It never changes the schema.
+  How the import maps a brochure onto these documents: `lib/brochure/README.md`.
 - Downstream: GROQ in `lib/queries.ts`, types in `types/index.ts`, pages `/`, `/inventory`,
   `/halcyon-development`. Update `types/index.ts` in the same change as any field you add.
 
