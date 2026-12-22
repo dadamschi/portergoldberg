@@ -90,7 +90,7 @@ One row per unit:
 | Save | Saves that row as a draft. |
 | Floor plan | Shows the plan's size in pixels and whether it came from the brochure or was replaced. |
 
-A unit marked **draft** has changes that are not live yet.
+A unit marked **unpublished changes** has edits that are not live yet.
 
 **Replacing a blurry floor plan.** Brochure PDFs often hold small floor plan pictures that look soft on a
 large screen. Click **Replace plan** and choose a sharper image (PNG, JPEG or WebP, up to 25 MB, ideally
@@ -105,8 +105,8 @@ brochure version.
 
 | Button | What happens |
 |---|---|
-| **Approve & Publish** | Every draft for this property goes live together: the building page, every unit page, and your price, status, MLS and floor plan edits. The website updates right away, including the inventory page, the homepage and the Halcyon page. |
-| **Discard changes** | Throws away every draft for this property. Live pages stay as they are. If the property was never published, it disappears from the website side until you import it again (the settings stay). |
+| **Approve & Publish** | Every change for this property goes live together: the building page, every unit page, and your price, status, MLS and floor plan edits. The website updates right away, including the inventory page, the homepage and the Halcyon page. The drafts stay, matching the live pages, so you can keep editing and previewing. |
+| **Discard changes** | Throws away the unpublished changes. Pages that are live go back to their live version (their drafts stay). Live pages stay as they are. If the property was never published, its drafts are deleted and it disappears from the website side until you import it again (the settings stay). |
 
 Discard also throws away **unpublished** price, status, MLS and floor plan edits. Publish first if you want
 to keep them.
@@ -119,8 +119,8 @@ to keep them.
 
 What a re-import does:
 
-- **Only pages that actually changed get a draft.** If unit 2N's text is the same as before, unit 2N is
-  not touched.
+- **Only pages that actually changed are updated.** If unit 2N's text is the same as before, unit 2N is
+  not touched, and the change list only shows what this brochure changed.
 - **Price, status and MLS number are never overwritten** by a re-import. A replaced floor plan is kept too.
 - If you upload the exact same PDF again, the tool reuses its earlier reading and nothing changes.
 - If a unit is no longer in the brochure, the tool removes its unpublished draft. A unit that is already
@@ -326,7 +326,7 @@ The upload checks that Sanity assigned the expected id.
 - Only `drafts.*` ids are ever written. The import never publishes.
 - For each document it diffs only the fields it owns (`DEVELOPMENT_FIELDS`, `UNIT_FIELDS`) against the
   existing draft, else the published doc.
-  - An unchanged document gets no draft.
+  - An unchanged document is not written.
   - A changed one gets a draft built from the existing version with the owned fields replaced, so
     price, `mlsNumber`, SEO and anything else not owned is kept.
 - `statusType` is create-only (`UNIT_CREATE_ONLY_FIELDS`): set from `settings.unitStatus` for a new unit,
@@ -355,6 +355,9 @@ move from old JSON configs.
 
 The page is `app/client/property-import/[slug]/page.tsx`; the list is `app/client/property-import/page.tsx`
 with states "Not imported", "Draft, not published", "Published", "Published, with unpublished changes".
+A property keeps drafts of the development and every unit after publishing (`restoreDrafts`), so
+"unpublished changes" means a draft that differs from the live version (`hasUnpublishedChanges`), not
+any draft.
 Data comes from `loadPropertyReview()` and `listProperties()` in `lib/brochure/review.ts`.
 
 Server actions (`app/client/property-import/actions.ts`) each check the session, validate input with
@@ -365,8 +368,8 @@ zod and return `{ ok, message | error }`:
 | `saveUnitDetailsAction` | `saveUnitDetails` | Writes price, status, MLS number to the unit's draft (copied from the published unit if there is no draft). No write if nothing changed. |
 | `replaceFloorPlanAction` | `replaceFloorPlan` | Reads the uploaded `plan-*` blob, checks PNG/JPEG/WebP magic bytes, uploads it to Sanity, and in one transaction sets the unit draft's `floorplanImage` and records the override in the settings. Warns under 1,400 px wide. Deletes the blob after success. |
 | `restoreFloorPlanAction` | `restoreBrochureFloorPlan` | Puts `previousAssetId` back on the draft and removes the override. |
-| `publishPropertyAction` | `publishProperty` | Publishes every draft (development first, then units) in one Sanity Actions transaction (API `2025-02-19`), guarded by `ifDraftRevisionId`. Revalidates `/inventory`, `/`, `/halcyon-development`, the property layout and the tool pages. |
-| `discardChangesAction` | `discardChanges` | Discards every draft (units first, then the development) in one Actions transaction. |
+| `publishPropertyAction` | `publishProperty` | Publishes the drafts that differ from the live version (development first, then units) in one Sanity Actions transaction (API `2025-02-19`), guarded by `ifDraftRevisionId`, then puts a draft copy of the live version back for every document (`restoreDrafts`, a second transaction). Revalidates `/inventory`, `/`, `/halcyon-development`, the property layout and the tool pages. |
+| `discardChangesAction` | `discardChanges` | Discards the drafts with unpublished changes (units first, then the development) in one Actions transaction, then `restoreDrafts` copies the live version back. Never-published documents are deleted. |
 
 The pending-changes list compares draft and published versions field by field, ignoring
 `brochureImport` and `parentDevelopment`.
