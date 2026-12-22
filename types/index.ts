@@ -15,6 +15,10 @@ export type Stat = {
   description: string
 }
 
+export type ListingStatusType = 'active' | 'coming' | 'sold' | 'underContract'
+
+export type ListingType = 'sfh' | 'condo' | 'developmentUnit'
+
 export type Listing = {
   _id: string
   address: string
@@ -25,13 +29,276 @@ export type Listing = {
   baths?: string
   sqft?: string
   status: string
-  statusType: 'active' | 'coming' | 'sold'
+  statusType: ListingStatusType
   image?: SanityImage
   brochureUrl?: string
   isHalcyonProject?: boolean
   units?: number
   featured?: boolean
   featuredOrder?: number
+  // Development-unit and property-page fields (studio/schemas/listing.js). All optional: older
+  // listings have none of them.
+  listingType?: ListingType
+  /** Project as `parentDevelopment->{...}`. Shared building data lives here, not on the unit. */
+  parentDevelopment?: Development
+  unitNumber?: string
+  /** Development units: set by the brochure import. Unset: derived from the rooms (`residenceType()`). */
+  residenceType?: ResidenceTypeValue
+  mlsNumber?: string
+  hoaMonthly?: number
+  annualTaxes?: number
+  parking?: string
+  outdoorSpace?: string
+  exposure?: string
+  floor?: string
+  floorplanFile?: SanityFile
+  floorplanImage?: SanityImage
+  rooms?: Room[]
+  /** Project as `"slug": slug.current`. */
+  slug?: string
+  /**
+   * Slug of the published development this card links to (`propertyPage->slug.current`).
+   * Null until that development is published.
+   */
+  propertyPageSlug?: string | null
+  description?: string
+  photos?: SanityGalleryImage[]
+  seo?: SeoFields
+}
+
+// Stored exactly as these strings (studio/schemas/room.js).
+export type RoomLevel = 'Lower Level' | 'Main Level' | '2nd Floor' | '3rd Floor' | 'Roof Deck'
+
+/** studio/schemas/listing.js RESIDENCE_TYPES. */
+export type ResidenceTypeValue = 'Duplex' | 'Simplex' | 'Penthouse'
+
+export type RoomConfidence = 'high' | 'medium' | 'low'
+
+export type Room = {
+  _key: string
+  _type: 'room'
+  name: string
+  /** Unset when the source does not say which level the room is on (brochure import). */
+  level?: RoomLevel
+  /** As printed on the floor plan, e.g. 14'2" x 11'8" */
+  dimensionsRaw: string
+  widthFeet?: number
+  lengthFeet?: number
+  approxSqft?: number
+  features?: string
+  confidence: RoomConfidence
+}
+
+export type DevelopmentProjectType = 'newConstruction' | 'gutRehab' | 'teardown'
+
+export type FinishPackage = {
+  _key: string
+  title: string
+  items?: string[]
+}
+
+/** A 4 to 10 unit building. Its units are listings whose parentDevelopment points at it. */
+export type Development = {
+  _id: string
+  name: string
+  /** Project as `"slug": slug.current`. */
+  slug?: string
+  address?: string
+  neighborhood?: string
+  city?: string
+  developer?: string
+  /** Set by the brochure import (the Halcyon project checkbox in the import tool). */
+  isHalcyonProject?: boolean
+  projectType?: DevelopmentProjectType
+  totalUnits?: number
+  unitsAvailable?: number
+  /** YYYY-MM-DD */
+  estimatedDeliveryDate?: string
+  /** AI marketing headline for the page intro (lib/ai, 6 to 12 words). Optional: no heading when absent. */
+  headline?: string
+  architectureNarrative?: string
+  sharedAmenities?: string[]
+  finishPackages?: FinishPackage[]
+  image?: SanityImage
+  photos?: SanityGalleryImage[]
+  brochureFile?: SanityFile
+  brochureUrl?: string
+  seo?: SeoFields
+  // Brochure import fields (tools/import-brochure.ts): copied word for word from the brochure PDF.
+  /** As printed, e.g. "Spring 2027". Shown instead of `estimatedDeliveryDate`. */
+  deliveryLabel?: string
+  heroFacts?: LabeledValue[]
+  atAGlance?: LabeledValue[]
+  pricingNote?: string
+  residenceTypes?: ResidenceTypeInfo[]
+  interiorHighlights?: { _key: string; title: string; text: string }[]
+  galleryNote?: string
+  neighborhoodHeading?: string
+  neighborhoodIntro?: string
+  neighborhoodMap?: SanityImage
+  mapCredit?: string
+  mapLegend?: MapLegendGroup[]
+  developerAbout?: string
+  developerStats?: LabeledValue[]
+  /** Agent ids the brochure lists (`listingAgents[]._ref`). Empty: every agent. */
+  listingAgentIds?: string[]
+  disclaimer?: string
+}
+
+export type LabeledValue = { _key: string; value: string; label: string }
+
+export type ResidenceTypeInfo = {
+  _key: string
+  type: ResidenceTypeValue
+  summary?: string
+  note?: string
+}
+
+export type MapLegendGroup = {
+  _key: string
+  title: string
+  places: { _key: string; number: number; name: string }[]
+}
+
+export type SeoFields = {
+  title?: string
+  description?: string
+}
+
+// =============================================================================
+// PROPERTY PAGE TYPES (/inventory/[slug], /inventory/[slug]/[unit])
+// Shapes returned by the property queries in lib/queries.ts.
+// =============================================================================
+
+/** A room as the public pages fetch it: `confidence` is internal and never queried. */
+export type PublicRoom = Omit<Room, 'confidence'>
+
+/** One unit of a development, as listed in availability tables and cards. */
+export type UnitSummary = {
+  _id: string
+  unitNumber: string
+  /** Project as `"slug": slug.current`. Null on units without a page. */
+  slug: string | null
+  statusType: ListingStatusType
+  status?: string
+  price?: string
+  beds?: string
+  baths?: string
+  sqft?: string
+  floor?: string
+  /** Levels its rooms cover, as `array::unique(rooms[].level)`. Null when it has no rooms. */
+  levels?: RoomLevel[] | null
+  residenceType?: ResidenceTypeValue | null
+}
+
+/** A unit as the development page lists it: availability plus its floor plan and rooms. */
+export type DevelopmentPageUnit = UnitSummary & {
+  parking?: string
+  outdoorSpace?: string
+  exposure?: string
+  floorplanImage?: SanityImage
+  floorplanFile?: SanityFile
+  rooms?: PublicRoom[]
+}
+
+/** A development card on /inventory and /halcyon-development. */
+export type DevelopmentCardData = {
+  _id: string
+  name: string
+  slug: string
+  address?: string
+  neighborhood?: string
+  city?: string
+  developer?: string
+  image?: SanityImage
+  brochureUrl?: string
+  units: UnitSummary[]
+}
+
+/** A development page. Its units come from the child listings, not from the development doc. */
+export type DevelopmentPageData = Omit<Development, 'slug'> & {
+  _type: 'development'
+  _updatedAt: string
+  slug: string
+  units: DevelopmentPageUnit[]
+}
+
+/** A standalone SFH or condo page (a listing with no parentDevelopment). */
+export type StandaloneListingPageData = Omit<Listing, 'slug' | 'parentDevelopment' | 'rooms'> & {
+  _type: 'listing'
+  _updatedAt: string
+  slug: string
+  rooms?: PublicRoom[]
+}
+
+/** `/inventory/[slug]` is either a development or a standalone listing. */
+export type InventoryPageData = DevelopmentPageData | StandaloneListingPageData
+
+/** A unit page. Shared building data is read through `parentDevelopment->`. */
+export type UnitPageData = Omit<Listing, 'slug' | 'parentDevelopment' | 'unitNumber' | 'rooms'> & {
+  _updatedAt: string
+  slug: string
+  unitNumber: string
+  rooms?: PublicRoom[]
+  parentDevelopment: Omit<Development, 'slug'> & {
+    slug: string
+    units: UnitSummary[]
+  }
+}
+
+/** An agent on the property pages' contact band. */
+export type PropertyAgent = {
+  _id: string
+  name: string
+  phone: string
+  email: string
+  photo?: SanityImage
+}
+
+/** PROPERTY_EXTRAS_QUERY: agents, plus other Halcyon work and the halcyonPage blurb. */
+export type HalcyonCraftItem =
+  | {
+      kind: 'development'
+      _id: string
+      name: string
+      address?: string
+      neighborhood?: string
+      city?: string
+      slug: string
+      image: SanityImage
+      units: Pick<UnitSummary, 'statusType' | 'price' | 'beds'>[]
+    }
+  | {
+      kind: 'listing'
+      _id: string
+      address: string
+      neighborhood?: string
+      statusType: ListingStatusType
+      listingType?: ListingType | null
+      slug?: string | null
+      propertyPageSlug?: string | null
+      image: SanityImage
+    }
+
+export type PropertyExtras = {
+  agents: PropertyAgent[]
+  /** Halcyon Craftsmanship carousel: at most 15 items, developments first, then listings by halcyonOrder. */
+  halcyonCraft: HalcyonCraftItem[]
+  halcyonPage: {
+    /** First two plain paragraphs of the Halcyon page's about copy. */
+    intro?: string[] | null
+    quote?: { text?: string; attribution?: string } | null
+  } | null
+}
+
+/** What the preview route needs to compute a page path (read in the drafts perspective). */
+export type PreviewTarget = {
+  _id: string
+  _type: 'development' | 'listing'
+  slug: string | null
+  listingType: ListingType | null
+  hasParent: boolean
+  parentSlug: string | null
 }
 
 export type ClosingHighlight = {
@@ -188,6 +455,23 @@ export type SanityImage = {
     bottom: number
     left: number
     right: number
+  }
+}
+
+/** An item of a photo gallery array (studio/lib/photos.js). */
+export type SanityGalleryImage = SanityImage & {
+  _key: string
+  caption?: string
+}
+
+/** Project file fields as `asset->{ _id, url, originalFilename, mimeType, size }`. */
+export type SanityFile = {
+  asset: {
+    _id: string
+    url: string
+    originalFilename?: string
+    mimeType?: string
+    size?: number
   }
 }
 

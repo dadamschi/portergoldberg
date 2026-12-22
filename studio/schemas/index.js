@@ -1,4 +1,7 @@
 import { listing } from "./listing";
+import { development } from "./development";
+import { room } from "./room";
+import { seo } from "./seo";
 import { testimonial } from "./testimonial";
 import { agent } from "./agent";
 import { siteSettings } from "./siteSettings";
@@ -13,9 +16,13 @@ import { clientPage } from "./clientPage";
 import { zillowReview } from "./zillowReview";
 import emailTemplate from "./emailTemplate";
 import { halcyonNewsletter } from "./halcyonNewsletter";
+import { propertyImport } from "./propertyImport";
 
 export const schemaTypes = [
   listing,
+  development,
+  room,
+  seo,
   testimonial,
   agent,
   siteSettings,
@@ -30,4 +37,5 @@ export const schemaTypes = [
   zillowReview,
   emailTemplate,
   halcyonNewsletter,
+  propertyImport,
 ];

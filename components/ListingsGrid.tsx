@@ -1,8 +1,11 @@
-import type { Listing } from '@/types'
+import type { DevelopmentCardData, Listing } from '@/types'
 import { ListingCard } from './ListingCard'
+import { DevelopmentCard } from './inventory/DevelopmentCard'
 
 type ListingsGridProps = {
   listings: Listing[]
+  /** One card per development, shown before the listings. Units are never passed as listings. */
+  developments?: DevelopmentCardData[]
   maxItems?: number
 }
 
@@ -13,14 +16,26 @@ function getGridClass(count: number) {
   return 'pg-listings-grid pg-listings-grid--3col'
 }
 
-export function ListingsGrid({ listings, maxItems }: ListingsGridProps) {
-  const displayed = maxItems ? listings.slice(0, maxItems) : listings
+type GridItem =
+  | { kind: 'development'; development: DevelopmentCardData }
+  | { kind: 'listing'; listing: Listing }
+
+export function ListingsGrid({ listings, developments = [], maxItems }: ListingsGridProps) {
+  const items: GridItem[] = [
+    ...developments.map((development) => ({ kind: 'development' as const, development })),
+    ...listings.map((listing) => ({ kind: 'listing' as const, listing })),
+  ]
+  const displayed = maxItems ? items.slice(0, maxItems) : items
 
   return (
     <div className={getGridClass(displayed.length)}>
-      {displayed.map((listing) => (
-        <ListingCard key={listing._id} listing={listing} />
-      ))}
+      {displayed.map((item) =>
+        item.kind === 'development' ? (
+          <DevelopmentCard key={item.development._id} development={item.development} />
+        ) : (
+          <ListingCard key={item.listing._id} listing={item.listing} />
+        )
+      )}
     </div>
   )
 }

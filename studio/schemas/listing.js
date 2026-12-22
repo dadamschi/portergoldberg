@@ -1,14 +1,51 @@
-import { defineType, defineField } from "sanity";
+import { defineType, defineField, defineArrayMember } from "sanity";
+import { photoMember } from "../lib/photos";
+import { importedOnUnits } from "../lib/import-notes";
+
+/** Residence types of development units. Values are stored exactly as listed. */
+export const RESIDENCE_TYPES = ["Duplex", "Simplex", "Penthouse"];
+
+const LISTING_TYPES = [
+  { title: "Single-Family Home", value: "sfh" },
+  { title: "Condo", value: "condo" },
+  { title: "Development Unit", value: "developmentUnit" },
+];
 
 export const listing = defineType({
   name: "listing",
   title: "Listing",
   type: "document",
+  // Fieldsets hold the development-unit and property-page fields only. Every field in them is optional,
+  // so older listings stay valid. The brochure import writes some of them on development units
+  // (see studio/schemas/AGENTS.md).
+  fieldsets: [
+    {
+      name: "classification",
+      title: "Listing Type & Development",
+      options: { collapsible: true, collapsed: true },
+    },
+    {
+      name: "unitDetails",
+      title: "Unit Details",
+      options: { collapsible: true, collapsed: true },
+    },
+    {
+      name: "floorplan",
+      title: "Floor Plan & Rooms",
+      options: { collapsible: true, collapsed: true },
+    },
+    {
+      name: "page",
+      title: "Property Page (URL, Copy, Photos, SEO)",
+      options: { collapsible: true, collapsed: true },
+    },
+  ],
   fields: [
     defineField({
       name: "address",
       title: "Address",
       type: "string",
+      description: importedOnUnits(),
       // validation: (rule) =>
       //   rule.required().custom(async (address, context) => {
       //     if (!address) return true;
@@ -25,11 +62,13 @@ export const listing = defineType({
       name: "neighborhood",
       title: "Neighborhood",
       type: "string",
+      description: importedOnUnits(),
     }),
     defineField({
       name: "city",
       title: "City",
       type: "string",
+      description: importedOnUnits(),
       initialValue: "Chicago",
     }),
     defineField({
@@ -41,13 +80,13 @@ export const listing = defineType({
       name: "beds",
       title: "Bedrooms",
       type: "string",
-      description: "e.g., 3, 3+, 2-4",
+      description: importedOnUnits("e.g., 3, 3+, 2-4"),
     }),
     defineField({
       name: "baths",
       title: "Bathrooms",
       type: "string",
-      description: "e.g., 3, 2/1, 4.5",
+      description: importedOnUnits("e.g., 3, 2/1, 4.5"),
     }),
     defineField({
       name: "sqft",
@@ -94,6 +133,17 @@ export const listing = defineType({
       title: "Brochure URL",
       type: "url",
       description: "Link to property brochure",
+    }),
+    defineField({
+      name: "propertyPage",
+      title: "Property Page",
+      type: "reference",
+      to: [{ type: "development" }],
+      // Weak, so it can point at a development that is still a draft.
+      weak: true,
+      hidden: ({ document }) => document?.listingType === "developmentUnit",
+      description:
+        "The imported property page this card stands for. The card links to it once that page is published, and the property doesn't get a second card. Until then the card stays as it is.",
     }),
     defineField({
       name: "featured",
@@ -202,6 +252,169 @@ export const listing = defineType({
       type: "number",
       description: "Number of units in the development",
     }),
+
+    // === Development-unit and property-page fields (all optional) ===
+    defineField({
+      name: "listingType",
+      title: "Listing Type",
+      type: "string",
+      fieldset: "classification",
+      description: importedOnUnits("Older listings have no type."),
+      options: { list: LISTING_TYPES, layout: "radio", direction: "horizontal" },
+    }),
+    defineField({
+      name: "parentDevelopment",
+      title: "Development",
+      type: "reference",
+      to: [{ type: "development" }],
+      fieldset: "classification",
+      description: importedOnUnits("The development this unit belongs to. Shared building copy and photos come from there."),
+      hidden: ({ document, value }) => !value && document?.listingType !== "developmentUnit",
+      validation: (rule) =>
+        rule.custom((value, context) => {
+          const listingType = context.document?.listingType;
+          if (listingType === "developmentUnit" && !value) {
+            return "A development unit needs its development";
+          }
+          if (value && listingType !== "developmentUnit") {
+            return "Only a listing of type Development Unit can belong to a development";
+          }
+          return true;
+        }),
+    }),
+    defineField({
+      name: "unitNumber",
+      title: "Unit Number",
+      type: "string",
+      fieldset: "classification",
+      description: importedOnUnits("Without the #, e.g. 1F, 2F, PH."),
+      hidden: ({ document, value }) =>
+        !value && document?.listingType !== "developmentUnit" && document?.listingType !== "condo",
+      validation: (rule) =>
+        rule.custom((value, context) =>
+          context.document?.listingType === "developmentUnit" && !value
+            ? "A development unit needs a unit number"
+            : true
+        ),
+    }),
+    defineField({
+      name: "residenceType",
+      title: "Residence Type",
+      type: "string",
+      fieldset: "classification",
+      description:
+        "Development units only. Set by the brochure import (tools/import-brochure.ts). Empty: the page derives it from the rooms.",
+      options: { list: RESIDENCE_TYPES, layout: "radio", direction: "horizontal" },
+      hidden: ({ document, value }) => !value && document?.listingType !== "developmentUnit",
+    }),
+    defineField({
+      name: "mlsNumber",
+      title: "MLS Number",
+      type: "string",
+      fieldset: "unitDetails",
+    }),
+    defineField({
+      name: "hoaMonthly",
+      title: "HOA per Month ($)",
+      type: "number",
+      fieldset: "unitDetails",
+      validation: (rule) => rule.min(0),
+    }),
+    defineField({
+      name: "annualTaxes",
+      title: "Annual Taxes ($)",
+      type: "number",
+      fieldset: "unitDetails",
+      validation: (rule) => rule.min(0),
+    }),
+    defineField({
+      name: "parking",
+      type: "string",
+      fieldset: "unitDetails",
+      description: "e.g. 2-car garage, 1 deeded space.",
+    }),
+    defineField({
+      name: "outdoorSpace",
+      title: "Outdoor Space",
+      type: "string",
+      fieldset: "unitDetails",
+      description: importedOnUnits("e.g. Private roof deck, 400 sq ft terrace."),
+    }),
+    defineField({
+      name: "exposure",
+      type: "string",
+      fieldset: "unitDetails",
+      description: "e.g. South, East/West.",
+    }),
+    defineField({
+      name: "floor",
+      type: "string",
+      fieldset: "unitDetails",
+      description: "Floor or floors the unit is on, e.g. 2, PH, 1-2.",
+    }),
+    defineField({
+      name: "floorplanFile",
+      title: "Floor Plan File",
+      type: "file",
+      fieldset: "floorplan",
+      description: "Original floor plan (PDF or image).",
+      options: { accept: "application/pdf,image/*" },
+    }),
+    defineField({
+      name: "floorplanImage",
+      title: "Floor Plan Image",
+      type: "image",
+      fieldset: "floorplan",
+      description: importedOnUnits("Web image of the floor plan."),
+      fields: [
+        defineField({
+          name: "alt",
+          title: "Alt Text",
+          type: "string",
+        }),
+      ],
+    }),
+    defineField({
+      name: "rooms",
+      title: "Rooms & Dimensions",
+      type: "array",
+      fieldset: "floorplan",
+      description: importedOnUnits("Read from the floor plan. Check low-confidence rows."),
+      of: [defineArrayMember({ type: "room" })],
+    }),
+    defineField({
+      name: "slug",
+      type: "slug",
+      fieldset: "page",
+      description: importedOnUnits("Set from the unit number. Changing it changes the page URL."),
+      options: {
+        source: (doc) => [doc.address, doc.unitNumber].filter(Boolean).join(" "),
+        maxLength: 96,
+      },
+    }),
+    defineField({
+      name: "description",
+      title: "Property Description",
+      type: "text",
+      rows: 8,
+      fieldset: "page",
+      description: "Development units only describe the unit. Building copy lives on the development.",
+    }),
+    defineField({
+      name: "photos",
+      title: "Photos",
+      type: "array",
+      fieldset: "page",
+      description: "Unit photos. Shared building photos live on the development.",
+      of: [photoMember()],
+      options: { layout: "grid" },
+    }),
+    defineField({
+      name: "seo",
+      title: "SEO",
+      type: "seo",
+      fieldset: "page",
+    }),
   ],
   preview: {
     select: {
@@ -223,8 +436,11 @@ export const listing = defineType({
       closingHighlight: "closingHighlight",
       closingHighlightOrder: "closingHighlightOrder",
       media: "image",
+      listingType: "listingType",
+      unitNumber: "unitNumber",
+      parentName: "parentDevelopment.name",
     },
-    prepare({ address, neighborhood, city, price, beds, baths, sqft, status, statusLabel, featured, featuredOrder, halcyon, halcyonOrder, soldOrder, units, closingHighlight, closingHighlightOrder, media }) {
+    prepare({ address, neighborhood, city, price, beds, baths, sqft, status, statusLabel, featured, featuredOrder, halcyon, halcyonOrder, soldOrder, units, closingHighlight, closingHighlightOrder, media, listingType, unitNumber, parentName }) {
       // Build subtitle with relevant details
       const details = [];
 
@@ -248,6 +464,16 @@ export const listing = defineType({
       if (closingHighlight) meta.push(`Highlight #${closingHighlightOrder ?? "–"}`);
 
       const description = meta.join(" | ");
+
+      // Development units: "2F · The Burling Residences : coming"
+      if (listingType === "developmentUnit") {
+        return {
+          title: `${unitNumber || "No unit number"} · ${parentName || "No development"} : ${status}`,
+          subtitle: subtitle,
+          description: description || status,
+          media: media,
+        };
+      }
 
       return {
         title: `${address} : ${status}` || "Untitled Listing",

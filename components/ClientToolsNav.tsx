@@ -4,6 +4,7 @@ import { logout } from '@/app/client/login/actions'
 const TOOL_LINKS = [
   { href: '/client/bulk-email', label: 'Bulk email' },
   { href: '/client/newsletter-builder', label: 'Newsletter builder' },
+  { href: '/client/property-import', label: 'Property import' },
   { href: '/client/review-links', label: 'Review links' },
   { href: '/client/testimonials', label: 'Testimonials' },
 ] as const
