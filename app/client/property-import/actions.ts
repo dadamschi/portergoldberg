@@ -107,7 +107,7 @@ export async function publishPropertyAction(slug: string): Promise<ActionResult>
     revalidatePath(propertyPath(parsedSlug), 'layout')
     revalidatePath(`/client/property-import/${parsedSlug}`)
     revalidatePath('/client/property-import')
-    return { ok: true, message: `Published ${published.length} document(s). The live pages are updated.` }
+    return { ok: true, message: `Published ${published.length} document(s). The live pages are updated, and the drafts are kept for your next changes.` }
   } catch (error) {
     return failure(error)
   }
@@ -120,7 +120,7 @@ export async function discardChangesAction(slug: string): Promise<ActionResult> 
     const { discarded } = await discardChanges(sanityClient(siteDataset()), parsedSlug)
     revalidatePath(`/client/property-import/${parsedSlug}`)
     revalidatePath('/client/property-import')
-    return { ok: true, message: `Discarded ${discarded.length} draft(s).` }
+    return { ok: true, message: `Discarded the changes in ${discarded.length} document(s). Published documents are back to their live version.` }
   } catch (error) {
     return failure(error)
   }

@@ -13,7 +13,10 @@ type Props = {
   units: Pick<UnitRow, 'id' | 'unitNumber'>[]
 }
 
-/** Change summary, draft previews, and the Approve & Publish / Discard buttons. */
+/**
+ * Change summary, draft previews, and the Approve & Publish / Discard buttons. The property always has
+ * drafts (they are kept after publishing), so the summary lists only drafts that differ from the live pages.
+ */
 export default function ReviewPanel({ slug, developmentId, isPublished, pending, units }: Props) {
   const router = useRouter()
   const [result, setResult] = useState<ActionResult | null>(null)
