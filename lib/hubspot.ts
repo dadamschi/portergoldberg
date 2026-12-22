@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { HUBSPOT_CLIENT_ID } from './constants'
 const HUBSPOT_API_BASE = 'https://api.hubapi.com'
 const NEWSLETTER_SUBSCRIPTION_ID = '341969674'
@@ -566,45 +567,51 @@ export async function addContact(options: AddContactOptions): Promise<AddContact
   return { success: true, contact }
 }
 
+const subscriptionStatusSchema = z.object({
+  results: z.array(z.object({ subscriptionId: z.union([z.string(), z.number()]), status: z.string() })),
+})
+
 /**
- * Subscribe an email from the newsletter.
+ * - `subscribed`: subscribed now.
+ * - `already-subscribed`: nothing to do.
+ * - `opted-out`: they unsubscribed from the newsletter before. Left alone: HubSpot only lets them
+ *   resubscribe through its own preferences page.
  */
-export async function subscribeToNewsletter(email: string): Promise<{ success: boolean; error?: string; message?: string }> {
-  const contact = await searchContactByEmail(email)
+export type NewsletterSubscribeResult = 'subscribed' | 'already-subscribed' | 'opted-out'
 
-  if (!contact) {
-    return { success: false, error: 'Contact not found' }
-  }
-
-  // do not touch unsubscribed contacts
+/**
+ * Subscribes an email to the newsletter subscription type ("Your Weekly Walk Through Newsletter").
+ * Throws when HubSpot refuses, so callers never report a signup that didn't happen.
+ */
+export async function subscribeToNewsletter(email: string, source: string): Promise<NewsletterSubscribeResult> {
   const statusRes = await fetch(
     `${HUBSPOT_API_BASE}/communication-preferences/v4/statuses/${encodeURIComponent(email)}?channel=EMAIL`,
     { headers: getHeaders() }
   )
-
-  const statusData = await statusRes.json()
-  if (statusData.status === 'UNSUBSCRIBED') {
-    return { success: false, error: 'Contact has unsubscribed' }
+  const statusBody: unknown = await statusRes.json()
+  if (!statusRes.ok) {
+    throw new Error(`HubSpot newsletter status for a contact failed (HTTP ${statusRes.status}): ${JSON.stringify(statusBody)}`)
   }
+  // An address with no subscriptions yet comes back with empty results (and an OBJECT_NOT_FOUND error entry).
+  const { results } = subscriptionStatusSchema.parse(statusBody)
+  const current = results.find((entry) => String(entry.subscriptionId) === NEWSLETTER_SUBSCRIPTION_ID)
+  if (current?.status === 'SUBSCRIBED') return 'already-subscribed'
+  if (current?.status === 'UNSUBSCRIBED') return 'opted-out'
 
-  if(statusData.results.find((sub: { subscriptionId: string; status: string }) => sub.subscriptionId == NEWSLETTER_SUBSCRIPTION_ID)?.status === 'SUBSCRIBED') {
-    return { success: true, message: 'Contact is already subscribed' }
+  const response = await fetch(`${HUBSPOT_API_BASE}/communication-preferences/v3/subscribe`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({
+      emailAddress: email,
+      subscriptionId: NEWSLETTER_SUBSCRIPTION_ID,
+      legalBasis: 'LEGITIMATE_INTEREST_CLIENT',
+      legalBasisExplanation: `User opted in to the newsletter via ${source}`,
+    }),
+  })
+  if (!response.ok) {
+    throw new Error(`HubSpot newsletter subscribe failed (HTTP ${response.status}): ${await response.text()}`)
   }
-
-  const response = await fetch(
-      `${HUBSPOT_API_BASE}/communication-preferences/v3/subscribe`,
-      {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify({
-          emailAddress: email,
-          subscriptionId: NEWSLETTER_SUBSCRIPTION_ID,
-          legalBasis: 'LEGITIMATE_INTEREST_CLIENT', 
-          legalBasisExplanation: 'User opted in to newsletter via contact form',
-        }),
-      })
-
-  return { success: response.ok }
+  return 'subscribed'
 }
 
 /**

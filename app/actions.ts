@@ -58,8 +58,9 @@ export async function submitConnectForm(data: ConnectFormData): Promise<ConnectR
   ]
 
   if (subscribeNewsletter) {
-    propertiesArray.push({ property: 'tier', value: 'Newsletter' })
-    subscribeToNewsletter(email)
+    // Someone who unsubscribed before stays unsubscribed (HubSpot's rule), so no Newsletter tier either.
+    const newsletter = await subscribeToNewsletter(email, 'the website contact form')
+    if (newsletter !== 'opted-out') propertiesArray.push({ property: 'tier', value: 'Newsletter' })
   }
 
   if (propertyAddress) {
@@ -124,8 +125,9 @@ export async function submitBrochureDownload(data: BrochureDownloadData): Promis
 
   const properties = [{ property: 'interested_property_list', value: propertyAddress.trim() }]
   if (subscribeNewsletter) {
-    properties.push({ property: 'tier', value: 'Newsletter' })
-    await subscribeToNewsletter(email)
+    // Someone who unsubscribed before stays unsubscribed (HubSpot's rule), so no Newsletter tier either.
+    const newsletter = await subscribeToNewsletter(email, 'the brochure download form')
+    if (newsletter !== 'opted-out') properties.push({ property: 'tier', value: 'Newsletter' })
   }
 
   const saved = await updateContactProperties(contact.id, properties)
