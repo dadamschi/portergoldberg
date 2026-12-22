@@ -47,6 +47,19 @@ export function standaloneListingPath(listing: {
   return propertyPath(listing.slug)
 }
 
+/**
+ * Where a listing card links: the published property page it points at (`propertyPage`), else its own
+ * standalone page, else nowhere.
+ */
+export function listingCardPath(listing: {
+  slug?: string | null
+  listingType?: ListingType | null
+  propertyPageSlug?: string | null
+}): string | null {
+  if (listing.propertyPageSlug) return propertyPath(listing.propertyPageSlug)
+  return standaloneListingPath(listing)
+}
+
 /** A unit under its development. */
 export function unitPath(developmentSlug: string, unitSlug: string): string {
   return `${INVENTORY_PATH}/${developmentSlug}/${unitSlug}`

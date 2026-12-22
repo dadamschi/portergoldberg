@@ -13,13 +13,13 @@ import {
   heroAddressParts,
   interiorLevels,
   joinAnd,
+  listingCardPath,
   listedAgents,
   placeLine,
   propertyPath,
   residenceType,
   sentence,
   sharedValue,
-  standaloneListingPath,
   summarizeUnits,
   toGalleryPhotos,
   toParagraphs,
@@ -175,7 +175,7 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
           height: dimensions.height,
           alt: item.image.alt || `${item.address}, Halcyon Development Group`,
           caption: [[item.address, item.neighborhood].filter(Boolean).join(', '), STATUS_LABEL[item.statusType]].join(' · '),
-          href: standaloneListingPath(item),
+          href: listingCardPath(item),
         }
       })
     : []

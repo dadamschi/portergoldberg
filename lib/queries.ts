@@ -211,7 +211,8 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           featured,
           featuredOrder,
           listingType,
-          "slug": slug.current
+          "slug": slug.current,
+          "propertyPageSlug": propertyPage->slug.current
         },
     "sold": *[_type == "listing" && !defined(parentDevelopment) && statusType == "sold" && defined(soldOrder)] |
       order(soldOrder asc) {
@@ -230,9 +231,10 @@ export const ALL_LISTINGS_QUERY = defineQuery(/* groq */ `
           featured,
           featuredOrder,
           listingType,
-          "slug": slug.current
+          "slug": slug.current,
+          "propertyPageSlug": propertyPage->slug.current
         },
-    "developments": *[_type == "development" && defined(slug.current)] | order(name asc) {
+    "developments": *[_type == "development" && defined(slug.current) && !(_id in *[_type == "listing" && defined(propertyPage)].propertyPage._ref)] | order(name asc) {
       ${developmentCardProjection}
     }
   }
@@ -311,6 +313,7 @@ export const PROPERTY_EXTRAS_QUERY = defineQuery(/* groq */ `{
     ...(*[
       _type == "development" && isHalcyonProject == true && _id != $excludeId
       && defined(slug.current) && defined(image.asset)
+      && !(_id in *[_type == "listing" && defined(propertyPage)].propertyPage._ref)
     ] | order(name asc) {
       "kind": "development",
       _id,
@@ -324,7 +327,7 @@ export const PROPERTY_EXTRAS_QUERY = defineQuery(/* groq */ `{
     }),
     ...(*[
       _type == "listing" && isHalcyonProject == true && !defined(parentDevelopment) && _id != $excludeId
-      && defined(image.asset)
+      && coalesce(propertyPage._ref, "") != $excludeId && defined(image.asset)
     ] | order(halcyonOrder asc) {
       "kind": "listing",
       _id,
@@ -333,6 +336,7 @@ export const PROPERTY_EXTRAS_QUERY = defineQuery(/* groq */ `{
       statusType,
       listingType,
       "slug": slug.current,
+      "propertyPageSlug": propertyPage->slug.current,
       "image": image { ${imageFragment} }
     })
   ][0...${HALCYON_CRAFT_MAX_ITEMS}],
@@ -575,7 +579,8 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     brochureUrl,
     units,
     listingType,
-    "slug": slug.current
+    "slug": slug.current,
+    "propertyPageSlug": propertyPage->slug.current
   },
   "sold": *[_type == "listing" && !defined(parentDevelopment) && isHalcyonProject == true && statusType == "sold"] | order(halcyonOrder asc) {
     _id,
@@ -592,9 +597,10 @@ export const HALCYON_LISTINGS_QUERY = defineQuery(/* groq */ `{
     brochureUrl,
     units,
     listingType,
-    "slug": slug.current
+    "slug": slug.current,
+    "propertyPageSlug": propertyPage->slug.current
   },
-  "developments": *[_type == "development" && defined(slug.current) && isHalcyonProject == true] | order(name asc) {
+  "developments": *[_type == "development" && defined(slug.current) && isHalcyonProject == true && !(_id in *[_type == "listing" && defined(propertyPage)].propertyPage._ref)] | order(name asc) {
     ${developmentCardProjection}
   }
 }`)
@@ -648,7 +654,8 @@ export const HOME_PAGE_QUERY = defineQuery(/* groq */ `{
     featured,
     featuredOrder,
     listingType,
-    "slug": slug.current
+    "slug": slug.current,
+    "propertyPageSlug": propertyPage->slug.current
   },
   "closingHighlights": *[_type == "listing" && statusType == "sold" && closingHighlight == true && representation in ["buyer", "seller"]] | order(coalesce(closingHighlightDetails.order, closingHighlightOrder) asc, _updatedAt desc) {
     _id,

@@ -56,6 +56,11 @@ export type Listing = {
   rooms?: Room[]
   /** Project as `"slug": slug.current`. */
   slug?: string
+  /**
+   * Slug of the published development this card links to (`propertyPage->slug.current`).
+   * Null until that development is published.
+   */
+  propertyPageSlug?: string | null
   description?: string
   photos?: SanityGalleryImage[]
   seo?: SeoFields
@@ -271,6 +276,7 @@ export type HalcyonCraftItem =
       statusType: ListingStatusType
       listingType?: ListingType | null
       slug?: string | null
+      propertyPageSlug?: string | null
       image: SanityImage
     }
 

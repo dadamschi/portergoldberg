@@ -100,6 +100,9 @@ export async function publishPropertyAction(slug: string): Promise<ActionResult>
   try {
     const { published } = await publishProperty(sanityClient(siteDataset()), parsedSlug)
     revalidatePath(INVENTORY_PATH)
+    // Cards on the homepage and the Halcyon page (a listing card can link to this property).
+    revalidatePath('/')
+    revalidatePath('/halcyon-development')
     // The layout covers the development page and every unit page under it.
     revalidatePath(propertyPath(parsedSlug), 'layout')
     revalidatePath(`/client/property-import/${parsedSlug}`)

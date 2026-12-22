@@ -27,6 +27,10 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
 - Units never appear in grids: `ALL_LISTINGS_QUERY`, `HOME_PAGE_QUERY` and `HALCYON_LISTINGS_QUERY`
   keep `!defined(parentDevelopment)`. A development shows as one card, "N of M available".
   Available = units with `statusType` in `active | coming` (`AVAILABLE_STATUSES`). M = published units.
+- A listing card can stand for a development through `listing.propertyPage` (weak reference, so it
+  can point at a draft). Card queries project `propertyPageSlug` (null until the development is
+  published) and link through `listingCardPath()`. Development card lists and the Halcyon carousel
+  drop any development a listing points at, so a property never gets two cards.
 - Draft content only through `getRequestClient()` (`lib/sanity/fetch-client.ts`): draft mode on AND
   a valid internal-tools session, else redirect to login. Pages must not use `client` directly.
 - Draft mode pages are `noindex` (`propertyMetadata({ draft })`), show `DraftModeBanner`, never cached.

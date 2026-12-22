@@ -7,7 +7,7 @@ import type { Listing } from '@/types'
 import { addUtmParams } from '@/lib/utils/utm'
 import { openContactForm } from '@/lib/utils/contact'
 import { textToMoney } from '@/lib/utils/text'
-import { standaloneListingPath } from '@/lib/inventory'
+import { listingCardPath } from '@/lib/inventory'
 
 const STATUS_CLASS: Record<string, string> = {
   active: 'pg-listing-status--active',
@@ -23,8 +23,9 @@ type ListingCardProps = {
 export function ListingCard({ listing }: ListingCardProps) {
   const [isActive, setIsActive] = useState(false)
   const { address, neighborhood, city, price, beds, baths, sqft, status, statusType, image, brochureUrl, units } = listing
-  // Only pipeline SFH/condo listings with a slug have a page. Older listings render as before.
-  const href = standaloneListingPath(listing)
+  // A card linked to a published property page goes there; SFH/condo listings with a slug have their own
+  // page. Older listings render as before.
+  const href = listingCardPath(listing)
 
   const statusText = status ?? statusType
   const contactMessage = `I'm interested in the property at ${address} ${neighborhood}.`

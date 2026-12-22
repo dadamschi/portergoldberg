@@ -135,6 +135,17 @@ export const listing = defineType({
       description: "Link to property brochure",
     }),
     defineField({
+      name: "propertyPage",
+      title: "Property Page",
+      type: "reference",
+      to: [{ type: "development" }],
+      // Weak, so it can point at a development that is still a draft.
+      weak: true,
+      hidden: ({ document }) => document?.listingType === "developmentUnit",
+      description:
+        "The imported property page this card stands for. The card links to it once that page is published, and the property doesn't get a second card. Until then the card stays as it is.",
+    }),
+    defineField({
       name: "featured",
       title: "Featured",
       type: "boolean",
