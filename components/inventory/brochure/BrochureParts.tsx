@@ -1,18 +1,26 @@
 import Image from 'next/image'
 import { hotspotPosition, type BrochureLink } from '@/lib/inventory'
 import type { SanityImage } from '@/types'
+import { BrochureDownloadButton } from '../BrochureDownloadButton'
 import { InquireButton } from '../InquireButton'
 
 /** Small presentational pieces of the brochure-style property pages (Server Components). */
 
 export type NavLink = { id: string; label: string }
 
-/** Download Brochure (uploaded PDF, saved by the browser) or View the Brochure (hosted, new tab). */
+/**
+ * Download Brochure (uploaded PDF: asks for an email in the Let's Connect slider, then the browser
+ * saves it) or View the Brochure (hosted, new tab).
+ */
 export function BrochureButton({ brochure, className }: { brochure: BrochureLink; className: string }) {
-  return brochure.download ? (
-    <a href={brochure.href} download className={className}>
-      {brochure.label}
-    </a>
+  return brochure.kind === 'download' ? (
+    <BrochureDownloadButton
+      href={brochure.href}
+      title={brochure.title}
+      address={brochure.address}
+      label={brochure.label}
+      className={className}
+    />
   ) : (
     <a href={brochure.href} target="_blank" rel="noopener noreferrer" className={className}>
       {brochure.label}

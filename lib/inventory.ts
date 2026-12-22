@@ -295,23 +295,32 @@ export function toParagraphs(text: string | undefined | null): string[] {
 }
 
 /**
- * The brochure button. An uploaded PDF downloads: Sanity's `?dl=` makes the CDN send
- * `Content-Disposition: attachment` (the `download` attribute alone is ignored cross-origin).
- * A hosted brochure or flipbook (`brochureUrl`) opens in a new tab.
+ * The brochure button. An uploaded PDF downloads after the visitor gives an email (the Let's Connect
+ * slider in brochure mode): Sanity's `?dl=` makes the CDN send `Content-Disposition: attachment`
+ * (the `download` attribute alone is ignored cross-origin). A hosted brochure or flipbook
+ * (`brochureUrl`) opens in a new tab with no form.
  */
-export type BrochureLink = { href: string; label: string; download: boolean }
+export type BrochureLink =
+  | { kind: 'download'; href: string; label: string; title: string; address: string }
+  | { kind: 'hosted'; href: string; label: string }
 
 export function brochureLink(
   file: SanityFile | null | undefined,
   hostedUrl: string | null | undefined,
-  options: { title: string; campaign: string }
+  options: { title: string; address: string; campaign: string }
 ): BrochureLink | null {
   if (file?.asset?.url) {
     const fileName = `${options.title.replace(/[^A-Za-z0-9 .#-]+/g, '').trim()} Brochure.pdf`
-    return { href: `${file.asset.url}?dl=${encodeURIComponent(fileName)}`, label: 'Download Brochure', download: true }
+    return {
+      kind: 'download',
+      href: `${file.asset.url}?dl=${encodeURIComponent(fileName)}`,
+      label: 'Download Brochure',
+      title: options.title,
+      address: options.address,
+    }
   }
   if (hostedUrl) {
-    return { href: addUtmParams(hostedUrl, { campaign: options.campaign }), label: 'View the Brochure', download: false }
+    return { kind: 'hosted', href: addUtmParams(hostedUrl, { campaign: options.campaign }), label: 'View the Brochure' }
   }
   return null
 }

@@ -15,6 +15,23 @@ export function openContactForm(message?: string, address?: string) {
   )
 }
 
+/** A property brochure behind the email form: the PDF to download and the property it belongs to. */
+export type BrochureDownloadRequest = {
+  /** The PDF's download URL (Sanity file CDN with `?dl=`, so the browser saves it). */
+  href: string
+  /** Property title shown in the form, e.g. "1658 N. Burling". */
+  title: string
+  /** Saved to the HubSpot contact's interested properties. */
+  address: string
+}
+
+export const OPEN_BROCHURE_DOWNLOAD_EVENT = 'open-brochure-download'
+
+/** Opens the Let's Connect slider in brochure mode: it asks for an email, then downloads the brochure. */
+export function openBrochureDownload(request: BrochureDownloadRequest) {
+  window.dispatchEvent(new CustomEvent<BrochureDownloadRequest>(OPEN_BROCHURE_DOWNLOAD_EVENT, { detail: request }))
+}
+
 /**
  * Get a URL that will open the contact form with a prepopulated message.
  * Use this for links that need to work across pages or from external sources.

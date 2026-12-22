@@ -180,10 +180,14 @@ export function DevelopmentDetail({ development, extras }: DevelopmentDetailProp
       })
     : []
 
-  const brochure = brochureLink(development.brochureFile, development.brochureUrl, { title, campaign: 'development-brochure' })
-
   const inquiryMessage = `I'm interested in ${title}.`
   const inquiryAddress = development.address ?? title
+
+  const brochure = brochureLink(development.brochureFile, development.brochureUrl, {
+    title,
+    address: inquiryAddress,
+    campaign: 'development-brochure',
+  })
 
   const featuresId = featureGroups.length > 0 ? 'features' : 'gallery'
   const links: NavLink[] = [

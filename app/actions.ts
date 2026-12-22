@@ -98,3 +98,42 @@ export async function submitConnectForm(data: ConnectFormData): Promise<ConnectR
   
   return { success: true, message: "Thanks for reaching out! We'll be in touch soon." }
 }
+
+type BrochureDownloadData = {
+  email: string
+  /** The property, saved to the contact's interested properties. */
+  propertyAddress: string
+  subscribeNewsletter: boolean
+}
+
+/**
+ * The brochure email form on property pages. Creates or updates the HubSpot contact and adds the
+ * property to its interested properties; with the newsletter box checked, also subscribes them.
+ * No notification email. The browser starts the download after this succeeds.
+ */
+export async function submitBrochureDownload(data: BrochureDownloadData): Promise<ConnectResult> {
+  const { email, propertyAddress, subscribeNewsletter } = data
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { success: false, message: 'Please enter a valid email address.' }
+  }
+  if (!propertyAddress || !propertyAddress.trim()) {
+    throw new Error('Brochure download: the property address is missing.')
+  }
+
+  const { contact } = await addContact({ email, asMarketingContact: subscribeNewsletter })
+
+  const properties = [{ property: 'interested_property_list', value: propertyAddress.trim() }]
+  if (subscribeNewsletter) {
+    properties.push({ property: 'tier', value: 'Newsletter' })
+    await subscribeToNewsletter(email)
+  }
+
+  const saved = await updateContactProperties(contact.id, properties)
+  if (!saved) {
+    console.error('[Brochure] Failed to update HubSpot contact', contact.id)
+    return { success: false, message: 'Something went wrong. Please try again.' }
+  }
+
+  return { success: true, message: 'Your download has started.' }
+}
