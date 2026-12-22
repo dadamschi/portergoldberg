@@ -129,7 +129,7 @@ function UnitRowForm({ slug, unit, defaultStatus }: { slug: string; unit: UnitRo
     <tr>
       <th scope="row" data-label="Unit">
         {unit.unitNumber}
-        {unit.hasDraft && <span className="pg-pi-badge pg-pi-badge--changed">draft</span>}
+        {unit.hasChanges && <span className="pg-pi-badge pg-pi-badge--changed">unpublished changes</span>}
       </th>
       <td data-label="Price">
         <input type="text" aria-label={`Unit ${unit.unitNumber} price`} value={price} placeholder="e.g. $1,895,000" onChange={(e) => setPrice(e.target.value)} />

@@ -2,6 +2,10 @@
  * Review, unit edits, publish and discard for the property import tool (/client/property-import).
  * Server-only: uses the write token. Publishing and discarding go through the Sanity Actions API, so the
  * development and its units change together in one transaction.
+ *
+ * Every imported property keeps a draft of the development and of each unit, also after publishing
+ * (user decision 2026-12-22): publish and discard put a fresh draft copy of the live version back.
+ * So "unpublished changes" means a draft that differs from the live version, not any draft.
  */
 import type { SanityClient } from '@sanity/client'
 import type { DiscardAction, PublishAction } from '@sanity/client'
@@ -14,7 +18,8 @@ export type UnitRow = {
   price: string | null
   statusType: UnitStatus | null
   mlsNumber: string | null
-  hasDraft: boolean
+  /** The draft differs from the live unit (or the unit was never published). */
+  hasChanges: boolean
   isPublished: boolean
   /** The plan the unit shows now (draft first), as a CDN URL with its size. */
   floorPlan: { url: string; width: number; height: number } | null
@@ -80,17 +85,62 @@ async function propertyDocs(client: SanityClient, slug: string): Promise<{ devel
 }
 
 const SYSTEM_FIELD = /^_/
+/**
+ * Not compared: the import stamp, and the unit's parent reference (weak in a draft, so it can point at
+ * an unpublished development; Sanity may store it differently once published).
+ */
+const UNCOMPARED_FIELDS = new Set(['brochureImport', 'parentDevelopment'])
+
+/** Fields whose draft value differs from the live one, as "field: live → draft". */
+function changedFields(draft: SanityDoc, published: SanityDoc): string[] {
+  const fields = new Set([...Object.keys(draft), ...Object.keys(published)].filter((field) => !SYSTEM_FIELD.test(field)))
+  return [...fields]
+    .filter((field) => !UNCOMPARED_FIELDS.has(field))
+    .filter((field) => stable(draft[field]) !== stable(published[field]))
+    .sort()
+    .map((field) => `${field}: ${short(published[field])} → ${short(draft[field])}`)
+}
+
+/** A draft that would change the live pages: never published, or different from the live version. */
+function hasUnpublishedChanges(versions: Versions): boolean {
+  if (!versions.draft) return false
+  if (!versions.published) return true
+  return changedFields(versions.draft, versions.published).length > 0
+}
 
 function pendingChange(id: string, label: string, versions: Versions): PendingChange | null {
-  if (!versions.draft) return null
+  if (!versions.draft || !hasUnpublishedChanges(versions)) return null
   if (!versions.published) return { id, label, kind: 'new', fields: [] }
-  const fields = new Set([...Object.keys(versions.draft), ...Object.keys(versions.published)].filter((field) => !SYSTEM_FIELD.test(field)))
-  const changed = [...fields]
-    .filter((field) => field !== 'brochureImport' && field !== 'parentDevelopment')
-    .filter((field) => stable(versions.draft?.[field]) !== stable(versions.published?.[field]))
-    .sort()
-    .map((field) => `${field}: ${short(versions.published?.[field])} → ${short(versions.draft?.[field])}`)
-  return { id, label, kind: 'changed', fields: changed }
+  return { id, label, kind: 'changed', fields: changedFields(versions.draft, versions.published) }
+}
+
+/** A draft copy of a published document (system fields dropped, so Sanity sets them). */
+function draftCopy(published: SanityDoc): SanityDoc {
+  const copy: SanityDoc = { _id: `drafts.${published._id}`, _type: published._type }
+  for (const [field, value] of Object.entries(published)) {
+    if (!SYSTEM_FIELD.test(field)) copy[field] = value
+  }
+  return copy
+}
+
+/**
+ * Gives every published document of the property a draft again (a copy of the live version), so the
+ * property always has drafts to edit and preview. Documents that already have a draft are left alone.
+ */
+async function restoreDrafts(client: SanityClient, slug: string): Promise<void> {
+  const devId = developmentId(slug)
+  const { development, units } = await propertyDocs(client, slug)
+  const missing = [
+    { id: devId, versions: development },
+    ...[...units.entries()].map(([id, versions]) => ({ id, versions })),
+  ].filter(({ versions }) => versions.published && !versions.draft)
+  if (missing.length === 0) return
+  const transaction = client.transaction()
+  for (const { versions } of missing) {
+    if (!versions.published) throw new Error('restoreDrafts: missing published version')
+    transaction.createIfNotExists(draftCopy(versions.published))
+  }
+  await transaction.commit({ visibility: 'sync' })
 }
 
 const IMAGE_ASSET_ID = /^image-([a-f0-9]+)-(\d+)x(\d+)-([a-z]+)$/
@@ -138,7 +188,7 @@ export async function loadPropertyReview(client: SanityClient, slug: string): Pr
         price: text(doc.price),
         statusType: unitStatus(doc.statusType),
         mlsNumber: text(doc.mlsNumber),
-        hasDraft: versions.draft !== null,
+        hasChanges: hasUnpublishedChanges(versions),
         isPublished: versions.published !== null,
         floorPlan: planRef ? imageAssetInfo(client, planRef) : null,
         replacedPlan: replaced ? { fileName: replaced.fileName } : null,
@@ -175,13 +225,13 @@ export async function listProperties(client: SanityClient): Promise<PropertySumm
   return Promise.all(
     settings.map(async ({ slug, updatedAt }) => {
       const { development, units } = await propertyDocs(client, slug)
-      const anyDraft = development.draft !== null || [...units.values()].some((versions) => versions.draft !== null)
+      const anyChanges = hasUnpublishedChanges(development) || [...units.values()].some(hasUnpublishedChanges)
       const devDoc = development.draft ?? development.published
       const state: PropertySummary['state'] = !devDoc
         ? 'not imported'
         : !development.published
           ? 'draft only'
-          : anyDraft
+          : anyChanges
             ? 'unpublished changes'
             : 'published'
       return { slug, address: text(devDoc?.address), state, updatedAt }
@@ -297,7 +347,8 @@ export async function restoreBrochureFloorPlan(client: SanityClient, slug: strin
 }
 
 /**
- * Publishes every draft of the property (development first, then units) in one Actions transaction.
+ * Publishes the property's changed drafts (development first, then units) in one Actions transaction,
+ * then puts a draft copy of the live version back for every document, so the drafts stay available.
  * Returns the published ids, so the caller can revalidate their pages.
  */
 export async function publishProperty(client: SanityClient, slug: string): Promise<{ published: string[]; unitSlugs: string[] }> {
@@ -306,16 +357,21 @@ export async function publishProperty(client: SanityClient, slug: string): Promi
   if (!development.draft && !development.published) throw new Error('There is no development to publish yet. Import the brochure first.')
 
   const actions: PublishAction[] = []
-  if (development.draft) {
+  if (development.draft && hasUnpublishedChanges(development)) {
     actions.push({ actionType: 'sanity.action.document.publish', draftId: `drafts.${devId}`, publishedId: devId, ifDraftRevisionId: String(development.draft._rev) })
   }
   for (const [id, versions] of units) {
-    if (versions.draft) {
+    if (versions.draft && hasUnpublishedChanges(versions)) {
       actions.push({ actionType: 'sanity.action.document.publish', draftId: `drafts.${id}`, publishedId: id, ifDraftRevisionId: String(versions.draft._rev) })
     }
   }
   if (actions.length === 0) throw new Error('Nothing to publish: there are no unpublished changes.')
   await runActions(client, actions, 'publish')
+  try {
+    await restoreDrafts(client, slug)
+  } catch (error) {
+    throw new Error(`Published, but the drafts could not be put back: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+  }
 
   const unitSlugs = [...units.values()]
     .map((versions) => (versions.draft ?? versions.published)?.slug)
@@ -324,17 +380,22 @@ export async function publishProperty(client: SanityClient, slug: string): Promi
   return { published: actions.map((action) => action.publishedId), unitSlugs }
 }
 
-/** Deletes every draft of the property in one Actions transaction. Published versions stay as they are. */
+/**
+ * Throws away unpublished changes in one Actions transaction: changed drafts go back to the live version
+ * (deleted, then copied again from the published document), and documents never published are deleted.
+ * Published versions stay as they are.
+ */
 export async function discardChanges(client: SanityClient, slug: string): Promise<{ discarded: string[] }> {
   const devId = developmentId(slug)
   const { development, units } = await propertyDocs(client, slug)
   const actions: DiscardAction[] = []
   // Units first: a unit draft must not outlive the development draft it points at.
   for (const [id, versions] of units) {
-    if (versions.draft) actions.push({ actionType: 'sanity.action.document.discard', draftId: `drafts.${id}` })
+    if (hasUnpublishedChanges(versions)) actions.push({ actionType: 'sanity.action.document.discard', draftId: `drafts.${id}` })
   }
-  if (development.draft) actions.push({ actionType: 'sanity.action.document.discard', draftId: `drafts.${devId}` })
+  if (hasUnpublishedChanges(development)) actions.push({ actionType: 'sanity.action.document.discard', draftId: `drafts.${devId}` })
   if (actions.length === 0) throw new Error('Nothing to discard: there are no unpublished changes.')
   await runActions(client, actions, 'discard the drafts')
+  await restoreDrafts(client, slug)
   return { discarded: actions.map((action) => action.draftId) }
 }
