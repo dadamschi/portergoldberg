@@ -132,7 +132,8 @@ export const newsletter = defineType({
                   title: "URL",
                   type: "string",
                   description: "Use full URL (https://...) for external links, relative path (/contact) for internal links, or #contact:Your message to open the contact form with a pre-filled message",
-                  // Only the forms the site and the email can render (lib/newsletter-link.js).
+                  // Only the forms the site can render (../lib/newsletter-link.js). The exported email
+                  // (lib/newsletter-email-template.ts in the app) does not use this rule.
                   validation: (rule) => rule.custom((value) => validateNewsletterLinkUrl(value)),
                 }),
                 defineField({

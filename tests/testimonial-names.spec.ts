@@ -5,7 +5,14 @@ import { test, expect } from '@playwright/test'
 // text, the JSON-LD and the props of client components). Failures list document ids, never names.
 
 const PROJECT_ID = 'mw8duas2'
+// The same expression as lib/client.ts, so a local run reads the dataset the local app reads.
+// Against a remote BASE_URL nothing ties the two together. The review count check below catches a
+// wrong dataset only when it holds a different number of testimonials.
 const DATASET = process.env.NEXT_PUBLIC_SANITY_DATASET || 'production'
+// Names are matched as plain substrings, on purpose: in the serialized page an escape that ends in
+// a letter ("\n", "\u003e") can sit right before a name, so a word-boundary match could miss a leak.
+// A very short name would match by coincidence, so the test refuses to judge one.
+const MIN_NAME_LENGTH = 5
 const QUERY = '*[_type == "testimonial"]{_id, clientName, "full": showFullName == true, "pinned": pinOnHomePage == true}'
 
 type NameRow = { _id: string; clientName: string; full: boolean; pinned: boolean }
@@ -40,9 +47,23 @@ test('full names of testimonials with Show Full Name off are not in the page sou
   const hidden = rows.filter((row) => !row.full)
   const shown = rows.filter((row) => row.full)
   expect(hidden.length, 'the dataset has testimonials with Show Full Name off').toBeGreaterThan(0)
+  expect(
+    rows.filter((row) => row.clientName.trim().length < MIN_NAME_LENGTH).map((row) => row._id),
+    `testimonials whose name is under ${MIN_NAME_LENGTH} characters, too short to look for in a page`
+  ).toEqual([])
 
-  const home = await (await request.get('/')).text()
-  const list = await (await request.get('/testimonials')).text()
+  const homeResponse = await request.get('/')
+  const listResponse = await request.get('/testimonials')
+  expect(homeResponse.status(), 'status of /').toBe(200)
+  expect(listResponse.status(), 'status of /testimonials').toBe(200)
+  const home = await homeResponse.text()
+  const list = await listResponse.text()
+
+  // The pages really rendered their testimonials: an error page or an empty list has no names
+  // either. These hold whether or not any testimonial has Show Full Name on.
+  expect(home, 'the homepage carousel rendered').toContain('pg-testimonial-avatar')
+  expect(list, `the JSON-LD of /testimonials counts the ${rows.length} testimonials of the ${DATASET} dataset`)
+    .toContain(`"reviewCount":${rows.length}`)
 
   expect(idsFoundIn(home, hidden), 'testimonials whose full name is in the source of /').toEqual([])
   expect(idsFoundIn(list, hidden), 'testimonials whose full name is in the source of /testimonials').toEqual([])

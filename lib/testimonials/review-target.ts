@@ -8,7 +8,7 @@
  * No Sanity client here: this file is pure so it can be unit tested (tests/unit).
  */
 
-import type { Mutation, SanityDocument } from '@sanity/client'
+import type { IdentifiedSanityDocumentStub, Mutation, SanityDocument } from '@sanity/client'
 import type { PortableTextBlock } from '@portabletext/types'
 
 const DRAFT_PREFIX = 'drafts.'
@@ -28,6 +28,8 @@ export type TestimonialDocument = SanityDocument<{
   hubspotContactIds?: string[]
   /** Legacy single id. Not in the schema, but some live documents still carry it. */
   hubspotContactId?: string
+  /** Set by Sanity on stored documents (the version a document was based on). Never written. */
+  _system?: { base?: { id: string; rev: string }; delete?: boolean }
 }>
 
 /** The testimonial a review link points at. */
@@ -144,15 +146,23 @@ export function resolveReviewTestimonial(
   throw new Error('Unreachable: a testimonial pair without a published or draft version')
 }
 
-/** The published document copied as the starting point of its draft, the way Studio does it. */
-function draftSeed(published: TestimonialDocument) {
-  const seed: Partial<TestimonialDocument> = { ...published }
-  // Set by Sanity on write. `_createdAt` is kept: publishing copies it back, and the site sorts
-  // testimonials without an `order` by it.
-  delete seed._rev
-  delete seed._updatedAt
-  delete seed._originalId
-  return { ...seed, _id: toDraftId(published._id), _type: TESTIMONIAL_TYPE }
+/**
+ * The published document copied as the starting point of its draft, the way Studio does it.
+ *
+ * System fields (`_rev`, `_updatedAt`, `_system`, ...) are dropped, so Sanity sets them, as
+ * `draftCopy` in lib/brochure/review.ts does. `_createdAt` is the one exception: publishing copies
+ * it back, and the site sorts testimonials without an `order` by it.
+ */
+function draftSeed(published: TestimonialDocument): IdentifiedSanityDocumentStub {
+  const seed: IdentifiedSanityDocumentStub = {
+    _id: toDraftId(published._id),
+    _type: TESTIMONIAL_TYPE,
+    _createdAt: published._createdAt,
+  }
+  for (const [field, value] of Object.entries(published)) {
+    if (!field.startsWith('_')) seed[field] = value
+  }
+  return seed
 }
 
 function fieldPatch(

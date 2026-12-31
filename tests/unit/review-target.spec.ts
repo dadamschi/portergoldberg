@@ -202,8 +202,13 @@ test.describe('buildSubmissionMutations', () => {
       order: 3,
       showFullName: true,
       pinOnHomePage: true,
+      // Live published testimonials carry these; a draft must not be created with them.
+      _system: { base: { id: 'testimonial-a', rev: 'rev-0' } },
+      _originalId: 'testimonial-a',
     })
     const mutations = buildSubmissionMutations({ kind: 'published', published, draft: null }, SUBMISSION)
+    const seed = 'createIfNotExists' in mutations[0] ? mutations[0].createIfNotExists : null
+    expect(Object.keys(seed ?? {}).filter((field) => field.startsWith('_')).sort()).toEqual(['_createdAt', '_id', '_type'])
     expect(mutations).toEqual([
       {
         createIfNotExists: {
