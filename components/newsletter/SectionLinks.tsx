@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { addUtmParams } from '@/lib/utils/utm'
 import { formatPhoneNumber } from '@/lib/utils/contact'
 import { ContactLink } from '@/components/ContactLink'
+import { getSectionLinkTarget } from '@/lib/utils/newsletter-links'
 
 interface SectionLinksProps {
   linkUrl?: string | {
@@ -59,25 +60,14 @@ export function SectionLinks({ linkUrl, instagram, email, facebookHandle, phone 
     </a>
   ) : null
 
-  type LinkType = 'none' | 'contact' | 'local' | 'brochure' | 'external'
-
-  function getLinkType(url?: string): LinkType {
-    if (!url) return 'none'
-    if (url.startsWith('#contact:')) return 'contact'
-    if (url.startsWith('/') || url.includes('portergoldberg.com')) return 'local'
-    if (url.includes('jamesonps.com')) return 'brochure'
-    return 'external'
-  }
-
-  const linkType = getLinkType(url);
+  // Never parses the stored value itself, so a bad one cannot throw (lib/utils/newsletter-links.ts).
+  const target = url ? getSectionLinkTarget(url) : null
 
   let urlLink: React.ReactNode = null
 
-  if (linkType !== 'none' && url) {
-    if (linkType === 'local') {
-      const localPath = url.startsWith('/')
-        ? url
-        : new URL(url).pathname
+  if (target && url) {
+    if (target.type === 'local') {
+      const localPath = target.path
 
       const pathMap: Record<string, string> = {
         '/': '',
@@ -96,7 +86,7 @@ export function SectionLinks({ linkUrl, instagram, email, facebookHandle, phone 
           {linkText}
         </Link>
       )
-    } else if (linkType === 'brochure') {
+    } else if (target.type === 'brochure') {
       // Check if it's a Jameson property brochure
       const isBrochure = url.includes('jamesonps.com')
       let linkText = customText || (isBrochure ? 'Check out the property brochure' : url)
@@ -112,7 +102,7 @@ export function SectionLinks({ linkUrl, instagram, email, facebookHandle, phone 
           {linkText}
         </a>
       )
-    } else if (linkType === 'contact') {
+    } else if (target.type === 'contact') {
       urlLink = (
         <ContactLink message={url.replace('#contact:', '')} className="pg-newsletter-url-link">
           {customText || 'Contact Us'}

@@ -1,5 +1,6 @@
 import { defineType, defineField } from "sanity";
 import { PreviewLink } from "../components/PreviewLink";
+import { validateNewsletterLinkUrl } from "../lib/newsletter-link";
 
 export const newsletter = defineType({
   name: "newsletter",
@@ -131,6 +132,8 @@ export const newsletter = defineType({
                   title: "URL",
                   type: "string",
                   description: "Use full URL (https://...) for external links, relative path (/contact) for internal links, or #contact:Your message to open the contact form with a pre-filled message",
+                  // Only the forms the site and the email can render (lib/newsletter-link.js).
+                  validation: (rule) => rule.custom((value) => validateNewsletterLinkUrl(value)),
                 }),
                 defineField({
                   name: "customText",
