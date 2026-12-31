@@ -65,6 +65,19 @@ export const propertyImport = defineType({
       ],
     }),
     defineField({
+      name: "unpublishedAt",
+      title: "Taken off the website",
+      type: "datetime",
+      description: "Set when the whole property is taken off the website in the import tool. Approve & Publish clears it.",
+    }),
+    defineField({
+      name: "unpublishedUnits",
+      title: "Units kept off the website",
+      type: "array",
+      description: "Unit listing ids the import tool keeps off the website. Approve & Publish skips them until someone clicks Put back.",
+      of: [{ type: "string" }],
+    }),
+    defineField({
       name: "extractionCache",
       title: "Last AI answer",
       type: "object",
