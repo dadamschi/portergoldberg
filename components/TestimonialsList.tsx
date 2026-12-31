@@ -1,12 +1,12 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import type { Testimonial } from '@/types'
+import type { PublicTestimonial } from '@/types'
 import { PortableText } from '@portabletext/react'
 import { portableTextComponents } from '@/lib/portableText'
 
 type TestimonialsListProps = {
-  testimonials: Testimonial[]
+  testimonials: PublicTestimonial[]
 }
 
 const DESKTOP_INITIAL_COUNT = 4 // 2 rows × 2 columns
@@ -14,38 +14,19 @@ const MOBILE_LOAD_MORE = 5
 const DESKTOP_LOAD_MORE = 6 // 3 rows × 2 columns
 const LOAD_DELAY_MS = 800
 
-function getInitials(name: string): string {
-  const firstinitial = name
-    .split(' ')
-    .map((word) => word[0])
-    .join('')
-    .slice(0, 1)
-    .toUpperCase()
-  const lastinitial = name
-    .split(' ')
-    .map((word) => word[0])
-    .join('')
-    .slice(-1)
-    .toUpperCase()
-  const initials = `${firstinitial}${lastinitial}`
-  return initials
-}
-
-function TestimonialCard({ testimonial }: { testimonial: Testimonial }) {
-  const initials = getInitials(testimonial.clientName)
-
+function TestimonialCard({ testimonial }: { testimonial: PublicTestimonial }) {
   return (
     <div className="pg-testimonial-card">
       <div className="pg-testimonial-header">
         {testimonial.showFullName ? (
           <div className="pg-testimonial-user-info">
-            <span className="pg-testimonial-name">{testimonial.clientName}</span>
+            <span className="pg-testimonial-name">{testimonial.displayName}</span>
             {testimonial.clientTitle && (
               <span className="pg-testimonial-handle">{testimonial.clientTitle}</span>
             )}
           </div>
         ) : (
-          <div className="pg-testimonial-avatar">{initials}</div>
+          <div className="pg-testimonial-avatar">{testimonial.displayName}</div>
         )}
       </div>
       <div className="pg-testimonial-content">

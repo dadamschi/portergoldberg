@@ -1,5 +1,6 @@
 import { orderableFilteredListItem } from './plugins/orderable-filtered-list'
 import { newClientPageId } from './lib/private-ids'
+import { SITE_SETTINGS_DOCUMENT_ID } from './lib/site-settings'
 
 export const structure = (S, context) =>
   S.list()
@@ -170,12 +171,13 @@ export const structure = (S, context) =>
       S.divider(),
 
       // === PAGES ===
+      // The homepage reads this same id (lib/site-settings.js), so the pane edits what the site shows.
       S.listItem()
         .title("Site Settings")
         .child(
           S.document()
             .schemaType("siteSettings")
-            .documentId("siteSettings")
+            .documentId(SITE_SETTINGS_DOCUMENT_ID)
         ),
       S.listItem()
         .title("Buying Page")

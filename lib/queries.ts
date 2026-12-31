@@ -1,4 +1,5 @@
 import { defineQuery } from 'next-sanity'
+import { SITE_SETTINGS_DOCUMENT_ID } from '@/studio/lib/site-settings'
 
 // =============================================================================
 // IMAGE FRAGMENT
@@ -356,27 +357,23 @@ export const ALL_TESTIMONIALS_QUERY = defineQuery(/* groq */ `
   }
 `)
 
-export const TESTIMONIAL_BY_HUBSPOT_ID_QUERY = defineQuery(/* groq */ `
-  *[_type == "testimonial" && $hubspotContactId in hubspotContactIds] | order(_id asc)[0] {
-    _id,
-    clientName,
-    clientTitle,
-    date,
-    quote
-  }
-`)
-
-export const TESTIMONIAL_BY_ANY_CONTACT_QUERY = defineQuery(/* groq */ `
+// Review links (lib/testimonials/review-store.ts). Both run with the raw perspective, so drafts
+// come back under their own `drafts.` id. Release versions are left out.
+// `hubspotContactId` (singular) is a legacy field that some live testimonials still carry.
+export const TESTIMONIAL_IDS_BY_CONTACTS_QUERY = defineQuery(/* groq */ `
   *[
     _type == "testimonial"
-    && count((hubspotContactIds[])[@ in $contactIds]) > 0
-  ] | order(_id asc)[0] {
-    _id,
-    clientName,
-    clientTitle,
-    date,
-    quote
-  }
+    && !(_id in path("versions.**"))
+    && (
+      count((hubspotContactIds[])[@ in $contactIds]) > 0
+      || hubspotContactId in $contactIds
+    )
+  ]._id
+`)
+
+// Whole documents: a published testimonial is the starting point of its draft.
+export const TESTIMONIALS_BY_IDS_QUERY = defineQuery(/* groq */ `
+  *[_type == "testimonial" && _id in $ids]
 `)
 
  export const UNPUBLISHED_DRAFTS_QUERY = defineQuery(/* groq */ `
@@ -409,37 +406,6 @@ export const AGENTS_QUERY = defineQuery(/* groq */ `
     biography {
       summary,
       biography
-    }
-  }
-`)
-
-// =============================================================================
-// SITE SETTINGS (Singleton)
-// =============================================================================
-
-export const SITE_SETTINGS_QUERY = defineQuery(/* groq */ `
-  *[_type == "siteSettings"][0] {
-    companyName,
-    affiliation,
-    hero {
-      headline,
-      subheadline
-    },
-    stats[] {
-      display,
-      value,
-      label,
-      description
-    },
-    about {
-      sectionLabel,
-      headline,
-      introParagraphs,
-      tagline
-    },
-    social[] {
-      platform,
-      url
     }
   }
 `)
@@ -608,8 +574,10 @@ export const HALCYON_PAGE_QUERY = defineQuery(/* groq */ `
 // COMBINED HOME PAGE QUERY
 // =============================================================================
 
+// Site Settings is read by id, the same id Studio's Site Settings pane opens
+// (studio/lib/site-settings.js), so a second siteSettings document can never be picked instead.
 export const HOME_PAGE_QUERY = defineQuery(/* groq */ `{
-  "settings": *[_type == "siteSettings"][0] {
+  "settings": *[_type == "siteSettings" && _id == "${SITE_SETTINGS_DOCUMENT_ID}"][0] {
     companyName,
     affiliation,
     hero { headline, subheadline },

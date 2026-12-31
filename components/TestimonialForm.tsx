@@ -3,7 +3,6 @@
 import { useState } from 'react'
 
 type ExistingData = {
-  testimonialId: string
   clientName: string
   clientTitle: string
   quote: string
@@ -28,7 +27,6 @@ export function TestimonialForm({ token, defaultName, googleReviewUrl, zillowRev
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [errorMessage, setErrorMessage] = useState('')
 
-  console.log(existingData)
   const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
     setStatus('loading')
@@ -43,8 +41,6 @@ export function TestimonialForm({ token, defaultName, googleReviewUrl, zillowRev
           clientName: formData.clientName,
           clientTitle: formData.clientTitle,
           quote: formData.quote,
-          testimonialId: existingData?.testimonialId,
-          date: new Date().toISOString().split('T')[0],
           dealName
         }),
       })

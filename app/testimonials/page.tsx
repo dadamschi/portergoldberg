@@ -1,10 +1,11 @@
-import type { Testimonial } from '@/types'
+import type { PublicTestimonial, Testimonial } from '@/types'
 import { client } from '@/lib/client'
 import { ALL_TESTIMONIALS_QUERY } from '@/lib/queries'
 import { TestimonialsList } from '@/components/TestimonialsList'
 import { createMetadata } from '@/lib/metadata'
 import { ContentTemplate } from '@/components/contentTemplate'
 import { toPlainText } from '@/lib/utils/text'
+import { toPublicTestimonial } from '@/lib/testimonials/display-name'
 
 export const metadata = createMetadata({
   title: 'Testimonials',
@@ -21,12 +22,13 @@ async function getTestimonials(): Promise<Testimonial[]> {
   }
 }
 
+// The author is the same display name the card shows: initials unless "Show Full Name" is on.
 function generateTestimonialsSchema(testimonials: Testimonial[]) {
   const reviews = testimonials.map((testimonial) => ({
     '@type': 'Review',
     author: {
       '@type': 'Person',
-      name: testimonial.clientName,
+      name: toPublicTestimonial(testimonial).displayName,
     },
     reviewBody: toPlainText(testimonial.quote),
     reviewRating: {
@@ -60,6 +62,8 @@ export default async function TestimonialsPage() {
   }
 
   const schemaData = testimonials.length > 0 ? generateTestimonialsSchema(testimonials) : null
+  // Client components get the display name only; the full names stay on the server.
+  const publicTestimonials: PublicTestimonial[] = testimonials.map(toPublicTestimonial)
 
   return (
     <ContentTemplate
@@ -76,7 +80,7 @@ export default async function TestimonialsPage() {
       <section className="pg-testimonials-section">
         <div className="pg-testimonials-inner">
           {testimonials.length > 0 ? (
-            <TestimonialsList testimonials={testimonials} />
+            <TestimonialsList testimonials={publicTestimonials} />
           ) : (
             <p className="pg-testimonials-empty">
               No testimonials available at this time.

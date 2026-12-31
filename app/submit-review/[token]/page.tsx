@@ -3,8 +3,7 @@ import type { PortableTextBlock } from '@portabletext/types'
 import { notFound } from 'next/navigation'
 import { verifyReviewToken } from '@/lib/tokens'
 import { getContactById, getContactDeals } from '@/lib/hubspot'
-import { client } from '@/lib/client'
-import { TESTIMONIAL_BY_ANY_CONTACT_QUERY } from '@/lib/queries'
+import { findReviewTestimonial } from '@/lib/testimonials/review-store'
 import { TestimonialForm } from '@/components/TestimonialForm'
 import { ExistingTestimonial } from '@/components/ExistingTestimonial'
 
@@ -16,14 +15,6 @@ export const metadata: Metadata = {
 
 type Props = {
   params: Promise<{ token: string }>
-}
-
-type ExistingTestimonialData = {
-  _id: string
-  clientName: string
-  clientTitle?: string
-  date?: string
-  quote: PortableTextBlock[]
 }
 
 // Extract plain text from Portable Text blocks
@@ -51,20 +42,17 @@ export default async function SubmitReviewPage({ params }: Props) {
   // Use first contact ID for lookup (primary contact)
   const primaryContactId = contactIds[0]
 
-  // Check if testimonial already exists for ANY of the contacts in this token (including drafts)
-  // Using 'raw' perspective to get actual document IDs (with drafts. prefix if draft)
-  // This prevents duplicate testimonials when couples share a review link
-  const existingTestimonial = await client.fetch<ExistingTestimonialData | null>(
-    TESTIMONIAL_BY_ANY_CONTACT_QUERY,
-    { contactIds },
-    { perspective: 'raw' }
-  )
+  // The testimonial that belongs to ANY of the contacts in this token, drafts included, so couples
+  // who share a review link don't create duplicates. The submit route runs the same lookup, so
+  // the document is chosen on the server and its id never goes to the browser.
+  const existing = await findReviewTestimonial(contactIds)
 
-  // Check if it's a draft (ID starts with "drafts.")
-  const isDraft = existingTestimonial?._id.startsWith('drafts.')
-
-  // Published testimonial - show read-only view
-  if (existingTestimonial && !isDraft) {
+  // Published testimonial - show read-only view (of the live version, not of a pending draft)
+  if (existing.kind === 'published') {
+    const { published } = existing
+    if (!published.clientName || !published.quote) {
+      throw new Error(`Published testimonial ${published._id} has no client name or quote`)
+    }
     return (
       <main className="pg-page pg-submit-review-page">
         <section className="pg-page-hero">
@@ -74,12 +62,21 @@ export default async function SubmitReviewPage({ params }: Props) {
 
         <section className="pg-submit-review-section">
           <div className="pg-submit-review-inner">
-            <ExistingTestimonial testimonial={existingTestimonial} />
+            <ExistingTestimonial
+              testimonial={{
+                clientName: published.clientName,
+                clientTitle: published.clientTitle,
+                date: published.date,
+                quote: published.quote,
+              }}
+            />
           </div>
         </section>
       </main>
     )
   }
+
+  const draft = existing.kind === 'draft' ? existing.draft : null
 
   // Fetch all contacts and deals from HubSpot
   const [contacts, deals] = await Promise.all([
@@ -88,7 +85,7 @@ export default async function SubmitReviewPage({ params }: Props) {
   ])
 
   // Merge names for multiple contacts (e.g., "John & Jane Smith" or "John Smith & Jane Doe")
-  const defaultName = existingTestimonial?.clientName || (() => {
+  const defaultName = draft?.clientName || (() => {
     const validContacts = contacts.filter(Boolean)
     if (validContacts.length === 0) return ''
     if (validContacts.length === 1) {
@@ -114,21 +111,20 @@ export default async function SubmitReviewPage({ params }: Props) {
   const googleReviewUrl = process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL
 
   // Draft exists - allow editing
-  const existingData = existingTestimonial
+  const existingData = draft
     ? {
-        testimonialId: existingTestimonial._id,
-        clientName: existingTestimonial.clientName,
-        clientTitle: existingTestimonial.clientTitle || '',
-        quote: portableTextToPlain(existingTestimonial.quote),
+        clientName: draft.clientName || '',
+        clientTitle: draft.clientTitle || '',
+        quote: portableTextToPlain(draft.quote),
       }
     : undefined
 
   return (
     <main className="pg-page pg-submit-review-page">
       <section className="pg-page-hero">
-        <h1>{existingTestimonial ? 'Edit Your Testimonial' : 'Share Your Experience'}</h1>
+        <h1>{draft ? 'Edit Your Testimonial' : 'Share Your Experience'}</h1>
         <p>
-          {existingTestimonial
+          {draft
             ? 'Your testimonial is pending review. You can make changes below.'
             : "We'd love to hear about your experience working with us"}
         </p>
