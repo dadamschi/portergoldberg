@@ -1,6 +1,7 @@
 import { Testimonial } from '@/types'
 import { client } from '@/lib/client'
 import { UNPUBLISHED_DRAFTS_QUERY } from '@/lib/queries'
+import { toPublicTestimonial } from '@/lib/testimonials/display-name'
 import { ClientToolsNav } from '@/components/ClientToolsNav'
 import { ContentTemplate, TestimonialsList } from '@/components'
 
@@ -29,7 +30,7 @@ export default async function ClientDraftTestimonials() {
         >
           <div className="pg-testimonials-inner">
                     {testimonials.length > 0 ? (
-                      <TestimonialsList testimonials={testimonials} />
+                      <TestimonialsList testimonials={testimonials.map(toPublicTestimonial)} />
                     ) : (
                       <p className="pg-testimonials-empty">
                         No Draft Testimonials available at this time.

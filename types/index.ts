@@ -341,6 +341,11 @@ export type BuyPageData = {
 
 import type { PortableTextBlock } from '@portabletext/types'
 
+/**
+ * A testimonial as the queries return it, with the client's real name. Server-side only on
+ * public pages: pass `toPublicTestimonial()` (lib/testimonials/display-name.ts) to client
+ * components and JSON-LD instead.
+ */
 export type Testimonial = {
   _id: string
   _createdAt: string
@@ -351,6 +356,18 @@ export type Testimonial = {
   pinOnHomePage?: boolean
   order?: number
   showFullName?: boolean
+}
+
+/** What a public page may send to the browser for one testimonial. */
+export type PublicTestimonial = {
+  _id: string
+  /** The full name when "Show Full Name" is on in Studio, otherwise the initials. */
+  displayName: string
+  initials: string
+  showFullName: boolean
+  /** Present only when `showFullName` is on. */
+  clientTitle?: string
+  quote: PortableTextBlock[]
 }
 
 export type ZillowReview = {

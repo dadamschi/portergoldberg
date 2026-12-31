@@ -3,30 +3,12 @@
 import { useState, useEffect, useCallback } from 'react'
 import { PortableText } from '@portabletext/react'
 import { portableTextComponents } from '@/lib/portableText'
-import type { Testimonial } from '@/types'
+import type { PublicTestimonial } from '@/types'
 
 const AUTO_ROTATE_INTERVAL = 8000
 
 type TestimonialsProps = {
-  testimonials: Testimonial[]
-  showFirstName?: boolean
-}
-
-function getInitials(name: string): string {
-  const firstinitial = name
-    .split(' ')
-    .map((word) => word[0])
-    .join('')
-    .slice(0, 1)
-    .toUpperCase()
-  const lastinitial = name
-    .split(' ')
-    .map((word) => word[0])
-    .join('')
-    .slice(-1)
-    .toUpperCase()
-  const initials = `${firstinitial}${lastinitial}`
-  return initials
+  testimonials: PublicTestimonial[]
 }
 
 export function Testimonials({ testimonials }: TestimonialsProps) {
@@ -78,7 +60,7 @@ export function Testimonials({ testimonials }: TestimonialsProps) {
           <div className="pg-testimonial-body">
             <PortableText value={current.quote} components={portableTextComponents} />
             <div className="pg-testimonial-author--home">
-              <div className="pg-testimonial-avatar">{getInitials(current.clientName)}</div>
+              <div className="pg-testimonial-avatar">{current.initials}</div>
             </div>
           </div>
           
@@ -90,7 +72,7 @@ export function Testimonials({ testimonials }: TestimonialsProps) {
               key={t._id}
               role="tab"
               aria-selected={i === active}
-              aria-label={`Testimonial ${i + 1} - initials ${getInitials(t.clientName)}`}
+              aria-label={`Testimonial ${i + 1} - initials ${t.initials}`}
               className={`pg-dot${i === active ? ' pg-dot--active' : ''}`}
               onClick={() => goTo(i)}
             />
