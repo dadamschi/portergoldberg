@@ -14,6 +14,17 @@ export function matchKey(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
+/**
+ * Whether two addresses name the same building: the same street number ("1658 N. Burling" and
+ * "1658 North Burling Street"), or the same text when neither has a number. The import uses it to stop a
+ * brochure for another building from overwriting a property.
+ */
+export function sameBuilding(a: string, b: string): boolean {
+  const streetNumber = (address: string) => /\d+/.exec(address)?.[0] ?? null
+  const [first, second] = [streetNumber(a), streetNumber(b)]
+  return first !== null || second !== null ? first === second : matchKey(a) === matchKey(b)
+}
+
 /** All text of the PDFs, as one match key. */
 export function corpusKey(docs: PdfDocument[]): string {
   return docs

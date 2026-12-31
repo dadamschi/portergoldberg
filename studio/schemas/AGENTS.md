@@ -42,6 +42,10 @@ Project `mw8duas2`, dataset `production` (public). History and general docs go t
   including the Brochure group and unit `residenceType`. `room.level` is optional because a brochure room table may not say which floor a room is on.
 - The import and the tool's unit edits (price, status, MLS number) write to `drafts.<id>` only.
   Nothing goes live until someone clicks Approve & Publish in the tool.
+- "Off the website" is not a field. The tool's Take off the website deletes the published version of a
+  development and its units (or of one unit) and keeps the drafts; the public queries read published
+  documents only. Don't add a hidden/visible flag to `listing` or `development` for this. What is off the
+  website is remembered on the private `propertyImport` doc (`unpublishedAt`, `unpublishedUnits`).
 - TypeScript consumers: no `any`, fail loudly, no `.catch(() => null)`.
 - `clientPage` keeps its private dotted `_id`: leave its create and duplicate guards alone.
 

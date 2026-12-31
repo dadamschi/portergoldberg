@@ -425,9 +425,10 @@ export const development = defineType({
       type: "object",
       group: "brochure",
       readOnly: true,
-      description: "Written by tools/import-brochure.ts.",
+      description: "Written by the brochure import (the Property Import tool or tools/import-brochure.ts).",
       fields: [
         defineField({ name: "fileName", type: "string" }),
+        defineField({ name: "renderingsFileName", title: "Renderings PDF", type: "string", description: "Set when the import also used a renderings PDF." }),
         defineField({ name: "sha256", title: "SHA-256", type: "string" }),
         defineField({ name: "model", type: "string" }),
         defineField({ name: "importedAt", type: "datetime" }),

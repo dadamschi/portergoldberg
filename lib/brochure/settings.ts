@@ -68,12 +68,31 @@ export const floorPlanOverrideSchema = z
 
 export type FloorPlanOverride = z.infer<typeof floorPlanOverrideSchema>
 
+/** A unit listing's published id, as the import makes it (`unitId()` in sanity.ts). */
+export const UNIT_ID_PATTERN = /^listing-brochure-[a-z0-9-]+$/
+
 export type SettingsDoc = ImportSettings & {
   _id: string
   _type: 'propertyImport'
   extractionCache?: ExtractionCache
   floorPlans: FloorPlanOverride[]
+  /**
+   * When the whole property was taken off the website in the tool. Only meaningful while the development
+   * has no published version: Approve & Publish clears it.
+   */
+  unpublishedAt?: string
+  /**
+   * Units kept off the website (published ids). Approve & Publish skips them, Discard leaves their drafts
+   * alone, and they stay out of the change list until someone puts them back.
+   */
+  unpublishedUnits: string[]
 }
+
+/**
+ * The settings an import writes. Everything else on the doc (replaced floor plans, what is off the website)
+ * is tool state: an import never rewrites it, so a change made while an import runs is not lost.
+ */
+export const IMPORT_OWNED_SETTINGS = ['slug', 'unitStatus', 'isHalcyonProject', 'corrections', 'extractionCache'] as const
 
 export function settingsId(slug: string): string {
   if (!SLUG_PATTERN.test(slug)) throw new Error(`Invalid slug "${slug}"`)
@@ -81,7 +100,17 @@ export function settingsId(slug: string): string {
 }
 
 type StoredCorrection = Correction & { _key: string }
-type StoredSettings = Omit<SettingsDoc, 'corrections' | 'floorPlans'> & { corrections?: StoredCorrection[]; floorPlans?: unknown }
+type StoredSettings = Omit<SettingsDoc, 'corrections' | 'floorPlans' | 'unpublishedAt' | 'unpublishedUnits'> & {
+  corrections?: StoredCorrection[]
+  floorPlans?: unknown
+  unpublishedAt?: unknown
+  unpublishedUnits?: unknown
+}
+
+const offWebsiteSchema = z.object({
+  unpublishedAt: z.string().min(1).optional(),
+  unpublishedUnits: z.array(z.string().regex(UNIT_ID_PATTERN)),
+})
 
 export async function loadSettings(client: SanityClient, slug: string): Promise<SettingsDoc | null> {
   const doc = await client.getDocument<StoredSettings>(settingsId(slug))
@@ -95,7 +124,17 @@ export async function loadSettings(client: SanityClient, slug: string): Promise<
   if (!parsed.success) throw new Error(`Import settings ${doc._id} are invalid:\n${z.prettifyError(parsed.error)}`)
   const floorPlans = z.array(floorPlanOverrideSchema).safeParse(doc.floorPlans ?? [])
   if (!floorPlans.success) throw new Error(`Floor plans in ${doc._id} are invalid:\n${z.prettifyError(floorPlans.error)}`)
-  return { _id: doc._id, _type: 'propertyImport', ...parsed.data, extractionCache: doc.extractionCache, floorPlans: floorPlans.data }
+  const offWebsite = offWebsiteSchema.safeParse({ unpublishedAt: doc.unpublishedAt, unpublishedUnits: doc.unpublishedUnits ?? [] })
+  if (!offWebsite.success) throw new Error(`The off-the-website state in ${doc._id} is invalid:\n${z.prettifyError(offWebsite.error)}`)
+  return {
+    _id: doc._id,
+    _type: 'propertyImport',
+    ...parsed.data,
+    extractionCache: doc.extractionCache,
+    floorPlans: floorPlans.data,
+    ...(offWebsite.data.unpublishedAt ? { unpublishedAt: offWebsite.data.unpublishedAt } : {}),
+    unpublishedUnits: offWebsite.data.unpublishedUnits,
+  }
 }
 
 /** Just the settings (no id, no cached answer). */
@@ -103,12 +142,19 @@ export function importSettingsOf(doc: SettingsDoc): ImportSettings {
   return { slug: doc.slug, unitStatus: doc.unitStatus, isHalcyonProject: doc.isHalcyonProject, corrections: doc.corrections }
 }
 
-/** The doc to store: settings, the cache and the replaced floor plans, with stable `_key`s for the corrections. */
-export function settingsDoc(
-  settings: ImportSettings,
-  extractionCache: ExtractionCache | undefined,
-  floorPlans: FloorPlanOverride[]
-): SettingsDoc & { corrections: StoredCorrection[] } {
+/** What an import stores: the settings and the AI answer, with stable `_key`s for the corrections. */
+export type ImportSettingsDoc = ImportSettings & {
+  _id: string
+  _type: 'propertyImport'
+  corrections: StoredCorrection[]
+  extractionCache?: ExtractionCache
+}
+
+/**
+ * The import's part of the settings doc. For a new property this is the whole doc; for an existing one
+ * `writePlan` patches these fields only (`IMPORT_OWNED_SETTINGS`) and leaves the tool state alone.
+ */
+export function settingsDoc(settings: ImportSettings, extractionCache: ExtractionCache | undefined): ImportSettingsDoc {
   return {
     _id: settingsId(settings.slug),
     _type: 'propertyImport',
@@ -117,7 +163,6 @@ export function settingsDoc(
     isHalcyonProject: settings.isHalcyonProject,
     corrections: settings.corrections.map((correction, index) => ({ _key: `correction${index}`, ...correction })),
     ...(extractionCache ? { extractionCache } : {}),
-    floorPlans,
   }
 }
 

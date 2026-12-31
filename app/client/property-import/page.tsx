@@ -12,10 +12,22 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 const STATE_LABELS: Record<PropertySummary['state'], string> = {
-  'not imported': 'Not imported',
-  'draft only': 'Draft, not published',
-  published: 'Published',
-  'unpublished changes': 'Published, with unpublished changes',
+  'not imported': 'No pages yet',
+  'draft only': 'Draft, not on the website yet',
+  published: 'On the website',
+  'unpublished changes': 'On the website, with unpublished changes',
+  'off the website': 'Off the website (drafts kept)',
+}
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium' })
+
+/** "8 units, 7 on the website" for a live property; just the count otherwise. */
+function unitsLine(property: PropertySummary): string | null {
+  const { total, live } = property.units
+  if (total === 0) return null
+  const count = total === 1 ? '1 unit' : `${total} units`
+  const isLive = property.state === 'published' || property.state === 'unpublished changes'
+  return isLive && live < total ? `${count}, ${live} on the website` : count
 }
 
 export default async function PropertyImportPage() {
@@ -42,8 +54,11 @@ export default async function PropertyImportPage() {
               {properties.map((property) => (
                 <li key={property.slug}>
                   <Link href={`/client/property-import/${property.slug}`}>{property.address ?? property.slug}</Link>
+                  <span className={`pg-pi-badge pg-pi-badge--state pg-pi-badge--${property.state.replaceAll(' ', '-')}`}>{STATE_LABELS[property.state]}</span>
                   <span className="pg-pi-list-meta">
-                    /inventory/{property.slug} · {STATE_LABELS[property.state]}
+                    {[`/inventory/${property.slug}`, unitsLine(property), property.lastImportAt && `brochure imported ${shortDate(property.lastImportAt)}`]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </li>
               ))}

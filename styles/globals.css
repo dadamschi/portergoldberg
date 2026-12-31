@@ -8862,7 +8862,7 @@ body:has(.pg-draft-banner) .pg-bro {
    Property import tool (/client/property-import)
    ========================================================================== */
 .pg-pi {
-  max-width: 960px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 32px 20px 80px;
   color: var(--pg-charcoal);
@@ -8945,6 +8945,21 @@ p.pg-pi-errors { padding-left: 16px; }
 .pg-pi-fields li { overflow-wrap: anywhere; }
 .pg-pi-badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: #dbeedd; color: #22562a; vertical-align: middle; }
 .pg-pi-badge--changed { background: #fff1cc; color: #6b4b00; }
+/* Where a property (or a unit) stands: on the website, draft, off the website. */
+.pg-pi-badge--state { margin-left: 0; }
+.pg-pi-badge--unpublished-changes { background: #fff1cc; color: #6b4b00; }
+.pg-pi-badge--draft-only, .pg-pi-badge--not-imported { background: var(--pg-cream); color: var(--pg-charcoal); border: 1px solid var(--pg-border-light); }
+.pg-pi-badge--off-the-website { background: #fdecea; color: #6d1a12; }
+.pg-pi-help a { color: var(--pg-navy); text-decoration: underline; }
+.pg-pi-notes { margin: 0 0 16px; }
+.pg-pi-website { display: grid; gap: 6px; justify-items: start; min-width: 140px; font-size: 0.9rem; }
+/* Seven columns: keep the inputs wide enough to read a price, and scroll sideways before squeezing them. */
+.pg-pi-units-scroll { overflow-x: auto; }
+.pg-pi-units td[data-label='Price'] input { min-width: 8.5em; }
+.pg-pi-units td[data-label='Status'] select { min-width: 9em; }
+.pg-pi-units td[data-label='MLS #'] input { min-width: 6.5em; }
+.pg-pi-units tbody th .pg-pi-badge { display: table; margin: 4px 0 0; }
+.pg-pi-unsaved { display: block; margin-top: 6px; font-size: 0.85rem; font-weight: 700; color: #6b4b00; }
 .pg-pi-previews { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-bottom: 20px; }
 .pg-pi-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .pg-pi-message { margin: 12px 0 0; color: #22562a; font-weight: 700; }
@@ -8952,7 +8967,7 @@ p.pg-pi-errors { padding-left: 16px; }
 .pg-pi-units td .pg-pi-message { display: block; margin-top: 6px; font-size: 0.85rem; }
 
 .pg-pi-units { width: 100%; border-collapse: collapse; }
-.pg-pi-plan { display: flex; gap: 10px; align-items: flex-start; min-width: 260px; }
+.pg-pi-plan { display: flex; gap: 10px; align-items: flex-start; min-width: 210px; }
 .pg-pi-plan-thumb { flex: none; display: block; border: 1px solid var(--pg-border-light); background: #fff; }
 .pg-pi-plan-thumb img { display: block; }
 .pg-pi-plan-info { display: grid; gap: 6px; }

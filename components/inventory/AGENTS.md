@@ -32,6 +32,9 @@ History and general docs go to the Obsidian vault. Schema contract: `studio/sche
   can point at a draft). Card queries project `propertyPageSlug` (null until the development is
   published) and link through `listingCardPath()`. Development card lists and the Halcyon carousel
   drop any development a listing points at, so a property never gets two cards.
+- A property or unit that the import tool took off the website has no published version (its drafts are
+  kept). Pages and card queries must keep reading published documents only, so it 404s and drops out of
+  the grids and the sitemap with no extra filter. Don't add a fallback that reads drafts outside draft mode.
 - Draft content only through `getRequestClient()` (`lib/sanity/fetch-client.ts`): draft mode on AND
   a valid internal-tools session, else redirect to login. Pages must not use `client` directly.
 - Draft mode pages are `noindex` (`propertyMetadata({ draft })`), show `DraftModeBanner`, never cached.
