@@ -1,4 +1,5 @@
 import { defineQuery } from 'next-sanity'
+import { SITE_SETTINGS_DOCUMENT_ID } from '@/studio/lib/site-settings'
 
 // =============================================================================
 // IMAGE FRAGMENT
@@ -410,37 +411,6 @@ export const AGENTS_QUERY = defineQuery(/* groq */ `
 `)
 
 // =============================================================================
-// SITE SETTINGS (Singleton)
-// =============================================================================
-
-export const SITE_SETTINGS_QUERY = defineQuery(/* groq */ `
-  *[_type == "siteSettings"][0] {
-    companyName,
-    affiliation,
-    hero {
-      headline,
-      subheadline
-    },
-    stats[] {
-      display,
-      value,
-      label,
-      description
-    },
-    about {
-      sectionLabel,
-      headline,
-      introParagraphs,
-      tagline
-    },
-    social[] {
-      platform,
-      url
-    }
-  }
-`)
-
-// =============================================================================
 // SELLING PROCESS (Singleton)
 // =============================================================================
 
@@ -604,8 +574,10 @@ export const HALCYON_PAGE_QUERY = defineQuery(/* groq */ `
 // COMBINED HOME PAGE QUERY
 // =============================================================================
 
+// Site Settings is read by id, the same id Studio's Site Settings pane opens
+// (studio/lib/site-settings.js), so a second siteSettings document can never be picked instead.
 export const HOME_PAGE_QUERY = defineQuery(/* groq */ `{
-  "settings": *[_type == "siteSettings"][0] {
+  "settings": *[_type == "siteSettings" && _id == "${SITE_SETTINGS_DOCUMENT_ID}"][0] {
     companyName,
     affiliation,
     hero { headline, subheadline },
