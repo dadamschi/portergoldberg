@@ -2,7 +2,6 @@ import type { PortableTextBlock } from '@portabletext/types'
 import { PortableText } from '@portabletext/react'
 
 type TestimonialData = {
-  _id: string
   clientName: string
   clientTitle?: string
   date?: string

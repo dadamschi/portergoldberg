@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "test:screenshots": "playwright test tests/screenshots.spec.ts",
+    "test:unit": "playwright test -c playwright.unit.config.ts",
     "check:sitemap": "npx ts-node scripts/check-sitemap.ts"
   },
   "dependencies": {
