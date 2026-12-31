@@ -29,7 +29,7 @@ import {
   type WriteResult,
 } from './sanity'
 import { loadSettings, settingsDoc, type ExtractionCache, type ImportSettings } from './settings'
-import { structureProblems, unverifiedStrings } from './verify'
+import { sameBuilding, structureProblems, unverifiedStrings } from './verify'
 
 /** Bump when the prompt or extraction schema changes, so saved answers are not reused. */
 export const EXTRACTION_VERSION = 'v3'
@@ -58,6 +58,21 @@ export class ImportProblemsError extends Error {
   }
 }
 
+/**
+ * The brochure's address is for a different building than the property being updated: most likely the
+ * wrong PDF was chosen. Nothing was written. `allowAddressChange` lets a real address change through.
+ */
+export class AddressChangedError extends Error {
+  constructor(current: string, next: string, slug: string) {
+    super(
+      `This brochure is for "${next}", but this property is "${current}". ` +
+        'If you chose the wrong PDF, choose the right one and import again. ' +
+        `If the address on the brochure really changed, tick "The address on the brochure changed" and import again (the web address stays /inventory/${slug}).`
+    )
+    this.name = 'AddressChangedError'
+  }
+}
+
 export type PdfInput = { fileName: string; bytes: Buffer }
 
 export type ImportInput = {
@@ -70,6 +85,8 @@ export type ImportInput = {
   dryRun: boolean
   /** Ask the model again even when an answer for these PDFs is saved. */
   fresh: boolean
+  /** Import even when the brochure's address is for a different building than the property's (see `AddressChangedError`). */
+  allowAddressChange: boolean
   onProgress: (message: string) => void
 }
 
@@ -145,8 +162,25 @@ export async function runBrochureImport(input: ImportInput): Promise<ImportRepor
   }
   const { value: data, counts } = applyCorrections<BrochureExtraction>(raw, settings.corrections, NOT_COPY)
 
+  // The property as it is now (draft first): its address and what the last import used.
+  const versions = await client.fetch<{ _id: string; address?: string; renderingsFileName?: string }[]>(
+    `*[_id in [$id, "drafts." + $id]]{ _id, address, "renderingsFileName": brochureImport.renderingsFileName }`,
+    { id: devId }
+  )
+  const current = versions.find((doc) => doc._id.startsWith('drafts.')) ?? versions[0]
+  // Nothing is saved, the AI answer included: the saved answer always belongs to the last successful
+  // import (the review reads its unit list), so the confirmed retry asks the model again.
+  if (current?.address && !input.allowAddressChange && !sameBuilding(current.address, data.building.address)) {
+    throw new AddressChangedError(current.address, data.building.address, slug)
+  }
+
   onProgress('Matching agents and images')
   const { refs, warnings } = await listingAgents(client, data)
+  if (current?.renderingsFileName && !renderings) {
+    warnings.push(
+      `The last import also used a renderings PDF (${current.renderingsFileName}) and this one did not, so pictures that came from it are gone from the drafts. To keep them, import again with both PDFs.`
+    )
+  }
   for (const count of counts) {
     if (count.replaced === 0) warnings.push(`Correction "${count.from}" → "${count.to}" did not match anything. Is it still needed?`)
   }
@@ -155,12 +189,16 @@ export async function runBrochureImport(input: ImportInput): Promise<ImportRepor
   onProgress(input.dryRun ? 'Comparing with Sanity (dry run)' : 'Saving drafts to Sanity')
   const result = await writePlan(client, plan, {
     dryRun: input.dryRun,
-    // A new property has no replaced floor plans yet.
-    settings: settingsDoc(settings, cache, stored?.floorPlans ?? []),
-    importInfo: { fileName: brochure.fileName, sha256: brochure.sha256, model: cache.model, importedAt: new Date().toISOString() },
+    settings: settingsDoc(settings, cache),
+    importInfo: {
+      fileName: brochure.fileName,
+      sha256: brochure.sha256,
+      model: cache.model,
+      importedAt: new Date().toISOString(),
+      ...(renderings ? { renderingsFileName: renderings.fileName } : {}),
+    },
   })
-  const docsUnchanged =
-    result.changes.every((change) => change.status === 'unchanged') && result.staleUnits.every((stale) => stale.action !== 'delete draft')
+  const docsUnchanged = result.changes.every((change) => change.status === 'unchanged') && result.staleUnits.every((stale) => !stale.draftDeleted)
 
   return {
     slug,
@@ -179,7 +217,7 @@ export async function runBrochureImport(input: ImportInput): Promise<ImportRepor
     changes: result.changes,
     settingsChanged: result.settingsChanged,
     staleUnits: result.staleUnits,
-    assetsUploaded: input.dryRun || docsUnchanged ? 0 : result.assetsToUpload.length,
+    assetsUploaded: input.dryRun ? 0 : result.assetsToUpload.length,
     assetsReused: result.assetsReused,
   }
 }

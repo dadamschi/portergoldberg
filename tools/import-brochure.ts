@@ -4,7 +4,7 @@
  * set up a new property, then either one to re-import.
  *
  *   npx tsx tools/import-brochure.ts --brochure <pdf> [--renderings <pdf>] --slug <slug> \
- *     [--dataset staging|production] [--dry-run] [--fresh]
+ *     [--dataset staging|production] [--dry-run] [--fresh] [--address-changed]
  *
  * The property's settings (default unit status, Halcyon flag, copy corrections) are read from Sanity
  * (`propertyImport.<slug>`). Default dataset: staging. Production also needs PROPERTY_IMPORT_ALLOW_PRODUCTION=true.
@@ -19,7 +19,7 @@ import { importSettingsOf, loadSettings } from '@/lib/brochure/settings'
 
 const USAGE =
   'Usage: npx tsx tools/import-brochure.ts --brochure <pdf> [--renderings <pdf>] --slug <slug> ' +
-  '[--dataset staging|production] [--dry-run] [--fresh]'
+  '[--dataset staging|production] [--dry-run] [--fresh] [--address-changed]'
 
 function parseCli() {
   const { values } = parseArgs({
@@ -30,6 +30,8 @@ function parseCli() {
       dataset: { type: 'string', default: 'staging' },
       'dry-run': { type: 'boolean', default: false },
       fresh: { type: 'boolean', default: false },
+      // The brochure's address is for a different building on purpose (the import stops otherwise).
+      'address-changed': { type: 'boolean', default: false },
     },
     strict: true,
   })
@@ -41,6 +43,7 @@ function parseCli() {
     dataset: parseDataset(values.dataset),
     dryRun: values['dry-run'],
     fresh: values.fresh,
+    allowAddressChange: values['address-changed'],
   }
 }
 
@@ -64,6 +67,7 @@ async function main() {
     renderings: args.renderings ? await pdfInput(args.renderings) : null,
     dryRun: args.dryRun,
     fresh: args.fresh,
+    allowAddressChange: args.allowAddressChange,
     onProgress: (message) => console.log(`\n== ${message}`),
   })
 
@@ -77,7 +81,9 @@ async function main() {
     console.log(`${change.status.padEnd(9)} ${change.id} (${change.label})`)
     for (const field of change.fields) console.log(`            ${field}`)
   }
-  for (const stale of report.staleUnits) console.log(`stale     ${stale.id}: ${stale.action}`)
+  for (const stale of report.staleUnits) {
+    console.log(`stale     ${stale.id}: ${stale.live ? 'still on the website, left alone (take it off in the tool)' : stale.draftDeleted ? 'draft deleted' : 'left alone'}`)
+  }
   console.log(`Assets: ${report.assetsUploaded} uploaded, ${report.assetsReused} already in the dataset`)
   if (report.outcome === 'dry-run') console.log('Dry run: nothing was written.')
   else if (report.outcome === 'unchanged') console.log('No changes: the drafts already match this brochure.')

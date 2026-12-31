@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { upload } from '@vercel/blob/client'
 import type { ImportReport } from '@/lib/brochure/import'
 import type { ImportEvent, ImportRequest } from '@/lib/brochure/import-events'
@@ -79,12 +79,18 @@ function ReportSummary({ report }: { report: ImportReport }) {
         </li>
         {changed.map((change) => (
           <li key={change.id}>
-            {change.label}: {change.status === 'new' ? 'new' : `${change.fields.length} field(s) changed`}
+            {change.label === 'development' ? 'Building page' : change.label.replace(/^unit /, 'Unit ')}:{' '}
+            {change.status === 'new' ? 'new' : `${change.fields.length} change(s)`}
           </li>
         ))}
         {report.staleUnits.map((stale) => (
           <li key={stale.id}>
-            {stale.id}: no longer in the brochure ({stale.action})
+            Unit {stale.unitNumber} is no longer in the brochure.{' '}
+            {stale.live
+              ? 'It is still on the website. If it should go, use "Take off the website" in the units table.'
+              : stale.draftDeleted
+                ? 'It was never published, so its draft was removed.'
+                : 'It was left as it is.'}
           </li>
         ))}
         {report.settingsChanged && <li>Settings saved.</li>}
@@ -100,7 +106,19 @@ function ReportSummary({ report }: { report: ImportReport }) {
   )
 }
 
-type Props = ({ mode: 'new' } | { mode: 'update'; settings: ImportSettings }) & { uploadsReady: boolean }
+type Props = (
+  | { mode: 'new' }
+  | {
+      mode: 'update'
+      settings: ImportSettings
+      /** The property being updated, as its address: shown on the button so it is clear what gets replaced. */
+      name: string
+      /** The renderings PDF the last import used, if it used one. */
+      lastRenderings: string | null
+    }
+) & { uploadsReady: boolean }
+
+type Uploaded = { pathname: string; fileName: string }
 
 export default function PropertyImportForm(props: Props) {
   const router = useRouter()
@@ -116,8 +134,14 @@ export default function PropertyImportForm(props: Props) {
   const [brochure, setBrochure] = useState<File | null>(null)
   const [renderings, setRenderings] = useState<File | null>(null)
   const [fresh, setFresh] = useState(false)
+  // Offered only after an import stopped because the brochure is for another address.
+  const [addressChangeOffered, setAddressChangeOffered] = useState(false)
+  const [allowAddressChange, setAllowAddressChange] = useState(false)
   const [formErrors, setFormErrors] = useState<string[]>([])
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
+  // Files already in the upload store, so trying again after a failed import does not upload them again.
+  // The server deletes them after a successful import.
+  const uploaded = useRef(new Map<File, Uploaded>())
 
   const running = status.kind === 'running'
 
@@ -126,6 +150,11 @@ export default function PropertyImportForm(props: Props) {
 
   const addStep = (message: string) =>
     setStatus((current) => (current.kind === 'running' ? { kind: 'running', steps: [...current.steps, message] } : current))
+  /** Rewrites the last step while it is still `step` (a late progress event must not overwrite the next step). */
+  const updateStep = (step: string, message: string) =>
+    setStatus((current) =>
+      current.kind === 'running' && current.steps.at(-1)?.startsWith(step) ? { kind: 'running', steps: [...current.steps.slice(0, -1), message] } : current
+    )
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -151,16 +180,25 @@ export default function PropertyImportForm(props: Props) {
     const steps: string[] = []
     setStatus({ kind: 'running', steps })
     try {
-      const uploadOne = async (file: File, role: string, label: string) => {
-        addStep(`Uploading the ${label} (${(file.size / 1024 / 1024).toFixed(1)} MB)`)
+      const uploadOne = async (file: File, role: string, label: string): Promise<Uploaded> => {
+        const earlier = uploaded.current.get(file)
+        if (earlier) {
+          addStep(`Using the ${label} you uploaded a moment ago`)
+          return earlier
+        }
+        const step = `Uploading the ${label} (${(file.size / 1024 / 1024).toFixed(1)} MB)`
+        addStep(step)
         try {
           const blob = await upload(uploadName(file, role), file, {
             access: 'private',
             handleUploadUrl: '/api/property-import/upload',
             contentType: 'application/pdf',
             multipart: file.size > 8 * 1024 * 1024,
+            onUploadProgress: ({ percentage }) => updateStep(step, `${step}: ${Math.round(percentage)}%`),
           })
-          return { pathname: blob.pathname, fileName: file.name }
+          const result = { pathname: blob.pathname, fileName: file.name }
+          uploaded.current.set(file, result)
+          return result
         } catch (error) {
           throw new Error(`The ${label} could not be uploaded. Check the connection and try again. (${error instanceof Error ? error.message : String(error)})`)
         }
@@ -171,12 +209,16 @@ export default function PropertyImportForm(props: Props) {
         brochure: await uploadOne(brochure, 'brochure', 'brochure'),
         renderings: renderings ? await uploadOne(renderings, 'renderings', 'renderings') : null,
         fresh,
+        allowAddressChange,
       }
       const response = await fetch('/api/property-import/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
       })
+      if (response.status === 401) {
+        throw new Error('You are logged out. Open Property Import in a new tab, log in, then come back here and click the import button again.')
+      }
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: string } | null
         throw new Error(body?.error ?? `The import could not start (HTTP ${response.status}).`)
@@ -186,16 +228,27 @@ export default function PropertyImportForm(props: Props) {
         if (importEvent.type === 'progress') addStep(importEvent.message)
         if (importEvent.type === 'failed') {
           finished = true
+          if (importEvent.code === 'address-changed') setAddressChangeOffered(true)
+          // The uploads are gone (they expire after a day): upload them again next time.
+          if (importEvent.code === 'upload-missing') uploaded.current.clear()
           setStatus((current) => ({ kind: 'failed', steps: current.kind === 'running' ? current.steps : [], message: importEvent.message, problems: importEvent.problems }))
         }
         if (importEvent.type === 'done') {
           finished = true
+          // The server deleted the uploads after the import.
+          uploaded.current.clear()
+          setAllowAddressChange(false)
+          setAddressChangeOffered(false)
           setStatus((current) => ({ kind: 'done', steps: current.kind === 'running' ? current.steps : [], report: importEvent.report }))
           if (props.mode === 'new') router.push(`/client/property-import/${importEvent.report.slug}?imported=1`)
           else router.refresh()
         }
       })
-      if (!finished) throw new Error('The import stopped before it finished (the connection closed). Try again.')
+      if (!finished) {
+        throw new Error(
+          'The connection closed before the import reported back. It may still have finished: wait a minute, then reload this page (or look in the Property Import list) before you import again.'
+        )
+      }
     } catch (error) {
       setStatus((current) => ({
         kind: 'failed',
@@ -305,6 +358,11 @@ export default function PropertyImportForm(props: Props) {
         <label className="pg-pi-field">
           <span>Renderings PDF (optional)</span>
           <input type="file" accept="application/pdf,.pdf" onChange={(e) => setRenderings(e.target.files?.[0] ?? null)} />
+          {props.mode === 'update' && props.lastRenderings && (
+            <small>
+              The last import also used {props.lastRenderings}. Choose it again here, or the pictures that came from it will be removed.
+            </small>
+          )}
         </label>
         {props.mode === 'update' && (
           <label className="pg-pi-check">
@@ -312,7 +370,16 @@ export default function PropertyImportForm(props: Props) {
             <span>Ask the AI to read the PDFs again (only if the last answer was wrong)</span>
           </label>
         )}
-        <p className="pg-pi-help">Up to 50 MB each. Settings are saved with a successful import. The import takes a minute or two.</p>
+        {props.mode === 'update' && addressChangeOffered && (
+          <label className="pg-pi-check">
+            <input type="checkbox" checked={allowAddressChange} onChange={(e) => setAllowAddressChange(e.target.checked)} />
+            <span>The address on the brochure changed (import it into this property anyway)</span>
+          </label>
+        )}
+        <p className="pg-pi-help">
+          Up to 50 MB each. Settings are saved with a successful import. The import takes a minute or two.
+          {props.mode === 'update' && ' It only writes drafts: the website does not change until you click Approve & Publish.'}
+        </p>
       </fieldset>
 
       {formErrors.length > 0 && (
@@ -330,7 +397,7 @@ export default function PropertyImportForm(props: Props) {
       )}
 
       <button type="submit" className="pg-pi-button" disabled={running || !props.uploadsReady}>
-        {running ? 'Importing…' : props.mode === 'new' ? 'Import brochure' : 'Re-import brochure'}
+        {running ? 'Importing…' : props.mode === 'new' ? 'Import brochure' : `Re-import brochure for ${props.name}`}
       </button>
 
       {status.kind !== 'idle' && status.steps.length > 0 && (

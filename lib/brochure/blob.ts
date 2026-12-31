@@ -30,6 +30,14 @@ export function blobToken(): string {
   return token
 }
 
+/** The upload is not in the store (any more): uploads expire a day after they are made. */
+export class UploadMissingError extends Error {
+  constructor(what: string) {
+    super(`The uploaded ${what} could not be found. Please choose the file and upload it again.`)
+    this.name = 'UploadMissingError'
+  }
+}
+
 /** What an upload path is for: a brochure PDF, or a floor plan image (`plan-` prefix). */
 export function uploadKind(pathname: string): 'pdf' | 'plan' {
   if (pathname.startsWith(UPLOAD_PREFIX) && !pathname.includes('..')) {
@@ -48,7 +56,7 @@ export function assertUploadPathname(pathname: string): void {
 export async function readUploadedPlan(pathname: string): Promise<Buffer> {
   if (uploadKind(pathname) !== 'plan') throw new Error(`Refusing upload path "${pathname}"`)
   const result = await get(pathname, { access: 'private', token: blobToken(), useCache: false })
-  if (!result || result.statusCode !== 200) throw new Error('The uploaded floor plan could not be found. Please upload it again.')
+  if (!result || result.statusCode !== 200) throw new UploadMissingError('floor plan')
   if (result.blob.size > MAX_PLAN_BYTES) throw new Error('The floor plan is larger than 25 MB.')
   return Buffer.from(await new Response(result.stream).arrayBuffer())
 }
@@ -61,7 +69,7 @@ export async function deleteUploadedPlan(pathname: string): Promise<void> {
 export async function readUploadedPdf(pathname: string): Promise<Buffer> {
   assertUploadPathname(pathname)
   const result = await get(pathname, { access: 'private', token: blobToken(), useCache: false })
-  if (!result || result.statusCode !== 200) throw new Error('The uploaded PDF could not be found. Please upload it again.')
+  if (!result || result.statusCode !== 200) throw new UploadMissingError('PDF')
   if (result.blob.size > MAX_PDF_BYTES) throw new Error('The uploaded PDF is larger than 50 MB.')
   return Buffer.from(await new Response(result.stream).arrayBuffer())
 }

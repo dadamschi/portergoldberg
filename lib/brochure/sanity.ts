@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { createClient, type SanityClient } from '@sanity/client'
 import type { BrochureExtraction } from './extraction'
 import type { PdfDocument, PdfImage } from './pdf'
-import type { FloorPlanOverride, ImportSettings, SettingsDoc } from './settings'
+import { IMPORT_OWNED_SETTINGS, type FloorPlanOverride, type ImportSettings, type ImportSettingsDoc } from './settings'
 
 export type Dataset = 'staging' | 'production'
 
@@ -57,6 +57,15 @@ function key(...parts: (string | number)[]): string {
 }
 
 type Reference = { _type: 'reference'; _ref: string }
+
+/**
+ * A unit's reference to its development while the development may have no published version (a first
+ * import, or a property taken off the website). Weak, so Sanity accepts it; publishing makes it strong.
+ * Studio writes the same shape for a reference to a draft.
+ */
+export function weakDevelopmentReference(devId: string): Reference & { _weak: true; _strengthenOnPublish: { type: 'development' } } {
+  return { _type: 'reference', _ref: devId, _weak: true, _strengthenOnPublish: { type: 'development' } }
+}
 type ImageValue = { _type: 'image'; asset: Reference; alt: string }
 
 /** An asset the import needs. Sanity names assets by content hash, so the id is known before upload. */
@@ -276,8 +285,8 @@ export function planDocuments(input: {
       neighborhood,
       city,
       listingType: 'developmentUnit',
-      // Weak until publish: the development may be a draft only. Studio does the same for draft references.
-      parentDevelopment: { _type: 'reference', _ref: devId, _weak: true, _strengthenOnPublish: { type: 'development' } },
+      // Weak until publish: the development may be a draft only.
+      parentDevelopment: weakDevelopmentReference(devId),
       unitNumber: unit.unitNumber,
       residenceType: type.type,
       slug: { _type: 'slug', current: unitSlug(unit.unitNumber) },
@@ -315,16 +324,6 @@ function dropUndefined(doc: SanityDoc): SanityDoc {
 // ---------------------------------------------------------------------------------------------
 // Diff and write
 // ---------------------------------------------------------------------------------------------
-
-/** Drops `_rev`, `_createdAt`, `_updatedAt` (and other system fields except `_id`, `_type`, `_key`). */
-function withoutSystemFields(doc: SanityDoc): SanityDoc {
-  const out: SanityDoc = { _id: doc._id, _type: doc._type }
-  for (const [field, value] of Object.entries(doc)) {
-    if (field.startsWith('_')) continue
-    out[field] = value
-  }
-  return out
-}
 
 export function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
@@ -375,12 +374,40 @@ function diff(existing: SanityDoc | null, planned: SanityDoc, owned: readonly st
   return { id: planned._id, label, status: fields.length > 0 ? 'changed' : 'unchanged', fields }
 }
 
+/** A unit of this development that the brochure no longer has. */
+export type StaleUnit = {
+  /** Published id. */
+  id: string
+  unitNumber: string
+  /** Still on the website. The import leaves it alone; take it off in the tool's units table. */
+  live: boolean
+  /** It was never published (or is off the website), so its draft was deleted. */
+  draftDeleted: boolean
+}
+
 export type WriteResult = {
   changes: DocChange[]
   settingsChanged: boolean
-  staleUnits: { id: string; action: 'delete draft' | 'left alone (published)' }[]
+  staleUnits: StaleUnit[]
   assetsToUpload: PlannedAsset[]
   assetsReused: number
+}
+
+/** Units pointing at the development that are not in the plan, one entry per unit. */
+export function findStaleUnits(current: { _id: string; unitNumber?: string }[], plannedDraftIds: Set<string>): StaleUnit[] {
+  const byId = new Map<string, StaleUnit>()
+  for (const doc of current) {
+    if (doc._id.startsWith('versions.')) continue
+    const isDraft = doc._id.startsWith('drafts.')
+    const id = isDraft ? doc._id.slice('drafts.'.length) : doc._id
+    if (plannedDraftIds.has(`drafts.${id}`)) continue
+    const unit = byId.get(id) ?? { id, unitNumber: doc.unitNumber ?? id, live: false, draftDeleted: false }
+    if (isDraft) unit.draftDeleted = id.startsWith('listing-brochure-')
+    else unit.live = true
+    byId.set(id, unit)
+  }
+  // A unit that is still live keeps its draft too: the tool keeps a draft of every live page.
+  return [...byId.values()].map((unit) => (unit.live ? { ...unit, draftDeleted: false } : unit))
 }
 
 async function existingDoc(client: SanityClient, draftId: string): Promise<SanityDoc | null> {
@@ -391,13 +418,16 @@ async function existingDoc(client: SanityClient, draftId: string): Promise<Sanit
 
 /**
  * Compares the plan with the dataset and, unless `dryRun`, uploads missing assets and writes the drafts in
- * one transaction. Units of this development that the brochure no longer has: drafts made by this tool are
- * deleted; anything published is left alone and reported.
+ * one transaction. Units of this development that the brochure no longer has: a draft that was never
+ * published is deleted; a unit that is live is left alone and reported.
+ *
+ * The slow part (asset uploads) runs first and the current documents are read right before the write, so
+ * a price or status saved in the tool while the import ran is kept.
  */
 export async function writePlan(
   client: SanityClient,
   plan: Plan,
-  options: { dryRun: boolean; importInfo: Record<string, string>; settings: SettingsDoc }
+  options: { dryRun: boolean; importInfo: Record<string, string>; settings: ImportSettingsDoc }
 ): Promise<WriteResult> {
   const docs = [
     { planned: plan.development, owned: DEVELOPMENT_FIELDS, createOnly: [] as readonly string[], label: 'development' },
@@ -405,6 +435,18 @@ export async function writePlan(
   ]
   for (const { planned } of docs) {
     if (!planned._id.startsWith('drafts.')) throw new Error(`Refusing to write ${planned._id}: the import writes drafts only`)
+  }
+
+  const assetIds = plan.assets.map((asset) => asset.id)
+  const present = new Set(await client.fetch<string[]>(`*[_id in $ids]._id`, { ids: assetIds }))
+  const assetsToUpload = plan.assets.filter((asset) => !present.has(asset.id))
+  if (!options.dryRun) {
+    for (const asset of assetsToUpload) {
+      const uploaded = await client.assets.upload(asset.kind, asset.bytes, { filename: asset.filename, contentType: asset.contentType })
+      if (uploaded._id !== asset.id) {
+        throw new Error(`Sanity stored ${asset.filename} as ${uploaded._id}, expected ${asset.id}. The asset id scheme changed; update planDocuments.`)
+      }
+    }
   }
 
   const existing = await Promise.all(docs.map(({ planned }) => existingDoc(client, planned._id)))
@@ -418,34 +460,32 @@ export async function writePlan(
   const changes = docs.map(({ planned, owned, label }, index) => diff(existing[index], planned, owned, label))
 
   const devPublishedId = plan.development._id.slice('drafts.'.length)
-  const plannedUnitIds = new Set(plan.units.map((unit) => unit._id))
-  const currentUnits = await client.fetch<string[]>(`*[_type == "listing" && parentDevelopment._ref == $id]._id`, { id: devPublishedId })
-  const staleUnits = currentUnits
-    .filter((id) => !plannedUnitIds.has(id.startsWith('drafts.') ? id : `drafts.${id}`))
-    .map((id) => ({
-      id,
-      action: id.startsWith(`drafts.listing-brochure-`) ? ('delete draft' as const) : ('left alone (published)' as const),
-    }))
+  const currentUnits = await client.fetch<{ _id: string; unitNumber?: string }[]>(
+    `*[_type == "listing" && parentDevelopment._ref == $id]{ _id, unitNumber }`,
+    { id: devPublishedId }
+  )
+  const staleUnits = findStaleUnits(currentUnits, new Set(plan.units.map((unit) => unit._id)))
 
-  const assetIds = plan.assets.map((asset) => asset.id)
-  const present = new Set(await client.fetch<string[]>(`*[_id in $ids]._id`, { ids: assetIds }))
-  const assetsToUpload = plan.assets.filter((asset) => !present.has(asset.id))
-  const storedSettings = await client.getDocument<SettingsDoc>(options.settings._id)
-  const settingsChanged = !storedSettings || stable(withoutSystemFields(storedSettings)) !== stable(options.settings)
+  const storedSettings = await client.getDocument<Record<string, unknown>>(options.settings._id)
+  const nextSettings: Record<string, unknown> = options.settings
+  const settingsChanged = !storedSettings || IMPORT_OWNED_SETTINGS.some((field) => stable(storedSettings[field]) !== stable(nextSettings[field]))
   const result: WriteResult = { changes, settingsChanged, staleUnits, assetsToUpload, assetsReused: plan.assets.length - assetsToUpload.length }
 
-  const docsUnchanged = changes.every((change) => change.status === 'unchanged') && staleUnits.every((s) => s.action !== 'delete draft')
+  const docsUnchanged = changes.every((change) => change.status === 'unchanged') && staleUnits.every((stale) => !stale.draftDeleted)
   if (options.dryRun || (docsUnchanged && !settingsChanged)) return result
 
-  for (const asset of assetsToUpload) {
-    const uploaded = await client.assets.upload(asset.kind, asset.bytes, { filename: asset.filename, contentType: asset.contentType })
-    if (uploaded._id !== asset.id) {
-      throw new Error(`Sanity stored ${asset.filename} as ${uploaded._id}, expected ${asset.id}. The asset id scheme changed; update planDocuments.`)
-    }
-  }
-
   const transaction = client.transaction()
-  transaction.createOrReplace(options.settings)
+  if (storedSettings) {
+    // Only the import's own fields: replaced floor plans and what is off the website stay as they are now.
+    const owned = Object.fromEntries(IMPORT_OWNED_SETTINGS.filter((field) => nextSettings[field] !== undefined).map((field) => [field, nextSettings[field]]))
+    const deleted = new Set(staleUnits.filter((stale) => stale.draftDeleted).map((stale) => stale.id))
+    const held = Array.isArray(storedSettings.unpublishedUnits) ? storedSettings.unpublishedUnits.filter((id): id is string => typeof id === 'string') : []
+    transaction.patch(options.settings._id, {
+      set: held.some((id) => deleted.has(id)) ? { ...owned, unpublishedUnits: held.filter((id) => !deleted.has(id)) } : owned,
+    })
+  } else {
+    transaction.create(options.settings)
+  }
   if (!docsUnchanged) {
     docs.forEach(({ planned, owned, createOnly }, index) => {
       // Unchanged docs get no draft, so the review only lists what this import changed.
@@ -456,7 +496,7 @@ export async function writePlan(
     })
   }
   for (const stale of staleUnits) {
-    if (stale.action === 'delete draft') transaction.delete(stale.id)
+    if (stale.draftDeleted) transaction.delete(`drafts.${stale.id}`)
   }
   await transaction.commit({ visibility: 'sync' })
   return result
